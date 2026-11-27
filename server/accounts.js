@@ -302,6 +302,22 @@ export function updateUserAvatar(userId, avatarId) {
   return { user: getUserById(userId) };
 }
 
+export function changeUserPassword({ userId, currentPassword, newPassword }) {
+  const row = ensureDb().prepare('SELECT * FROM users WHERE id = ?').get(userId);
+  if (!row) return { error: 'Compte introuvable.' };
+  if (!verifyPassword(currentPassword, row)) {
+    return { error: 'Mot de passe actuel incorrect.' };
+  }
+  const strengthError = validatePasswordStrength(newPassword);
+  if (strengthError) return { error: strengthError };
+
+  const { hash, salt, params } = hashPassword(newPassword);
+  ensureDb()
+    .prepare('UPDATE users SET passwordHash = ?, passwordSalt = ?, passwordParams = ?, mustResetPassword = 0 WHERE id = ?')
+    .run(hash, salt, params, userId);
+  return { user: getUserById(userId) };
+}
+
 export function authenticateAccount(identifier, password) {
   const row = getUserByIdentifier(identifier);
   if (!row) return { error: 'Identifiant ou mot de passe incorrect.' };
@@ -516,7 +532,7 @@ export function ensureGlobalAdmin({
   const d = ensureDb();
   const existing = d.prepare('SELECT * FROM users WHERE isAdmin = 1 LIMIT 1').get();
   if (existing) {
-    if (password && String(password).trim() && !verifyPassword(String(password), existing)) {
+    if (!existing.passwordHash && password && String(password).trim()) {
       const { hash, salt, params } = hashPassword(String(password));
       d.prepare('UPDATE users SET passwordHash = ?, passwordSalt = ?, passwordParams = ?, mustResetPassword = 0 WHERE id = ?')
         .run(hash, salt, params, existing.id);

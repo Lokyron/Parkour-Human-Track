@@ -46,6 +46,7 @@ import { buildOtpAuthUri, generateTotpSecret, verifyTotp } from './totp.js';
 import {
   addClaimMessage,
   authenticateAccount,
+  changeUserPassword,
   consumePasswordResetToken,
   createAccount,
   createClaim,
@@ -1006,6 +1007,23 @@ app.patch('/api/me/avatar', (req, res) => {
   const result = updateUserAvatar(req.user.id, req.body?.avatarId);
   if (result.error) return res.status(400).json({ error: result.error });
   res.json({ user: selfUser(result.user) });
+});
+
+app.post('/api/me/password', (req, res) => {
+  if (!req.user || req.user.guest) {
+    return res.status(401).json({ error: 'Authentification requise.' });
+  }
+  const { currentPassword, newPassword, newPasswordConfirm } = req.body || {};
+  if (newPassword !== newPasswordConfirm) {
+    return res.status(400).json({ error: 'Les deux nouveaux mots de passe ne correspondent pas.' });
+  }
+  const result = changeUserPassword({
+    userId: req.user.id,
+    currentPassword,
+    newPassword,
+  });
+  if (result.error) return res.status(400).json({ error: result.error });
+  res.json({ ok: true, user: selfUser(result.user) });
 });
 
 app.get('/api/me/claims', (req, res) => {

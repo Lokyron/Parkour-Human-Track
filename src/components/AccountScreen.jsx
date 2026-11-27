@@ -37,6 +37,10 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onUserUp
   const [deleteConfirm, setDeleteConfirm] = useState('');
   const [deleteError, setDeleteError] = useState('');
   const [deletingAccount, setDeletingAccount] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [newPasswordConfirm, setNewPasswordConfirm] = useState('');
+  const [pwdFeedback, setPwdFeedback] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -70,7 +74,27 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onUserUp
       });
     });
 
-    return () => {
+    async function handleChangePassword(e) {
+    e.preventDefault();
+    setPwdFeedback('');
+    try {
+      const res = await fetch('/api/me/password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword, newPassword, newPasswordConfirm }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Modification impossible.');
+      setCurrentPassword('');
+      setNewPassword('');
+      setNewPasswordConfirm('');
+      setPwdFeedback('Mot de passe mis à jour.');
+    } catch (err) {
+      setPwdFeedback(err.message);
+    }
+  }
+
+  return () => {
       cancelled = true;
       s.disconnect();
     };
@@ -216,6 +240,26 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onUserUp
     }
   }
 
+  async function handleChangePassword(e) {
+    e.preventDefault();
+    setPwdFeedback('');
+    try {
+      const res = await fetch('/api/me/password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword, newPassword, newPasswordConfirm }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Modification impossible.');
+      setCurrentPassword('');
+      setNewPassword('');
+      setNewPasswordConfirm('');
+      setPwdFeedback('Mot de passe mis à jour.');
+    } catch (err) {
+      setPwdFeedback(err.message);
+    }
+  }
+
   return (
     <div className="min-h-screen px-4 py-6 max-w-2xl mx-auto space-y-5">
       <button
@@ -240,6 +284,42 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onUserUp
           <p className="text-xs text-muted mb-2">Avatar du profil</p>
           <AvatarPicker value={user.avatarId || 'ghost'} onChange={handleAvatarChange} />
         </div>
+        <form onSubmit={handleChangePassword} className="space-y-2.5 pt-3 border-t border-violet/20">
+          <p className="text-xs font-semibold text-ink">Changer mon mot de passe</p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <input
+              type="password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              placeholder="Actuel *"
+              autoComplete="current-password"
+              className="neon-input text-xs"
+              required
+            />
+            <input
+              type="password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="Nouveau (10+ car.) *"
+              autoComplete="new-password"
+              className="neon-input text-xs"
+              required
+            />
+            <input
+              type="password"
+              value={newPasswordConfirm}
+              onChange={(e) => setNewPasswordConfirm(e.target.value)}
+              placeholder="Confirmer *"
+              autoComplete="new-password"
+              className="neon-input text-xs"
+              required
+            />
+          </div>
+          {pwdFeedback && <p className="text-xs text-cyan">{pwdFeedback}</p>}
+          <button type="submit" className="btn-cyber btn-ghost px-4 min-h-9 text-xs">
+            Mettre à jour le mot de passe
+          </button>
+        </form>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-muted pt-1">
           {user.email && (
             <div className="flex items-center gap-2">
@@ -346,6 +426,26 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onUserUp
     } catch (err) {
       setDeleteError(err.message);
       setDeletingAccount(false);
+    }
+  }
+
+  async function handleChangePassword(e) {
+    e.preventDefault();
+    setPwdFeedback('');
+    try {
+      const res = await fetch('/api/me/password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword, newPassword, newPasswordConfirm }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Modification impossible.');
+      setCurrentPassword('');
+      setNewPassword('');
+      setNewPasswordConfirm('');
+      setPwdFeedback('Mot de passe mis à jour.');
+    } catch (err) {
+      setPwdFeedback(err.message);
     }
   }
 

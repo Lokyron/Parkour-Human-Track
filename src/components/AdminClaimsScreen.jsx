@@ -15,9 +15,10 @@ import {
   Send,
   Shield,
   Trash2,
+  User,
   Users,
 } from 'lucide-react';
-import { AvatarBadge } from './AvatarBadge.jsx';
+import { AvatarBadge, AvatarPicker } from './AvatarBadge.jsx';
 
 const STATUS_BADGE = {
   open: { label: 'Ouverte', cls: 'badge-danger' },
@@ -43,6 +44,9 @@ export default function AdminClaimsScreen({ user, onUserUpdated, onBack, onLogou
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [totpSetup, setTotpSetup] = useState(null); // { secret, otpauthUri }
   const [totpCode, setTotpCode] = useState('');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [newPasswordConfirm, setNewPasswordConfirm] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -195,6 +199,41 @@ export default function AdminClaimsScreen({ user, onUserUpdated, onBack, onLogou
     }
   }
 
+  async function handleChangeAdminPassword(e) {
+    e.preventDefault();
+    setError('');
+    setAdminNotice('');
+    try {
+      const res = await fetch('/api/me/password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword, newPassword, newPasswordConfirm }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Modification impossible.');
+      setCurrentPassword('');
+      setNewPassword('');
+      setNewPasswordConfirm('');
+      setAdminNotice('Mot de passe administrateur mis à jour.');
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleAdminAvatarChange(nextAvatarId) {
+    try {
+      const res = await fetch('/api/me/avatar', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ avatarId: nextAvatarId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.user) onUserUpdated?.(data.user);
+    } catch {
+      // ignore
+    }
+  }
+
   const selectedClaim = claims.find((c) => c.id === selectedId) || claims[0] || null;
   const openCount = claims.filter((c) => c.status !== 'resolved').length;
   const filteredUsers = usersList.filter((u) => {
@@ -257,7 +296,7 @@ export default function AdminClaimsScreen({ user, onUserUpdated, onBack, onLogou
             onClick={() => setTab('security')}
             className={`btn-cyber px-3.5 min-h-10 text-xs inline-flex items-center gap-1.5 ${tab === 'security' ? 'btn-primary' : 'btn-ghost'}`}
           >
-            <KeyRound className="w-4 h-4" /> 2FA ({user?.totpEnabled ? 'ON' : 'OFF'})
+            <User className="w-4 h-4" /> Mon compte
           </button>
           {onLogout && (
             <button
@@ -512,15 +551,64 @@ export default function AdminClaimsScreen({ user, onUserUpdated, onBack, onLogou
       )}
 
       {tab === 'security' && (
-        <section className="panel p-5 space-y-4 max-w-lg">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-sm font-bold text-ink">
-              Double authentification administrateur (TOTP)
-            </h2>
-            <span className={`badge ${user?.totpEnabled ? 'badge-cyan' : 'badge-muted'}`}>
-              {user?.totpEnabled ? 'Activée' : 'Désactivée'}
-            </span>
-          </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <section className="panel p-5 space-y-4">
+            <div className="flex items-center gap-3">
+              <AvatarBadge avatarId={user?.avatarId} size="lg" />
+              <div>
+                <h2 className="font-display text-base font-bold text-ink">{user?.pseudo || 'Admin'}</h2>
+                <p className="text-xs text-muted">{user?.email || 'admin@humantrack.local'}</p>
+              </div>
+            </div>
+            <div>
+              <p className="text-xs text-muted mb-2">Avatar du profil</p>
+              <AvatarPicker value={user?.avatarId || 'ghost'} onChange={handleAdminAvatarChange} />
+            </div>
+
+            <form onSubmit={handleChangeAdminPassword} className="space-y-3 pt-3 border-t border-violet/20">
+              <h3 className="font-display text-sm font-bold text-ink">Changer mon mot de passe</h3>
+              <input
+                type="password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                placeholder="Mot de passe actuel *"
+                autoComplete="current-password"
+                className="neon-input w-full text-xs"
+                required
+              />
+              <input
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Nouveau mot de passe (10+ car., 3 types) *"
+                autoComplete="new-password"
+                className="neon-input w-full text-xs"
+                required
+              />
+              <input
+                type="password"
+                value={newPasswordConfirm}
+                onChange={(e) => setNewPasswordConfirm(e.target.value)}
+                placeholder="Confirmer le nouveau mot de passe *"
+                autoComplete="new-password"
+                className="neon-input w-full text-xs"
+                required
+              />
+              <button type="submit" className="btn-cyber btn-primary px-4 min-h-10 text-xs">
+                Mettre à jour le mot de passe
+              </button>
+            </form>
+          </section>
+
+          <section className="panel p-5 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-sm font-bold text-ink">
+                Double authentification administrateur (TOTP)
+              </h2>
+              <span className={`badge ${user?.totpEnabled ? 'badge-cyan' : 'badge-muted'}`}>
+                {user?.totpEnabled ? 'Activée' : 'Désactivée'}
+              </span>
+            </div>
 
           {!user?.totpEnabled && !totpSetup && (
             <div className="space-y-3">
@@ -584,7 +672,8 @@ export default function AdminClaimsScreen({ user, onUserUpdated, onBack, onLogou
               </div>
             </form>
           )}
-        </section>
+          </section>
+        </div>
       )}
 
       {deleteTarget && (
