@@ -122,12 +122,22 @@ radar, et la géolocalisation comme le scan doivent continuer à fonctionner dep
 
 ## 5. Mises à jour
 
+L'image est construite par GitHub Actions et publiée sur
+`ghcr.io/lokyron/parkour-human-track` à chaque poussée sur `main`. Le LXC ne compile rien :
+
 ```bash
 cd /opt/parkour-human-track
-git pull
-# incrémenter APP_VERSION dans .env
-docker compose up -d --build
-docker image prune -f
+./update.sh
+```
+
+Le script récupère la dernière image, relance le conteneur, purge les couches orphelines et
+affiche la version en ligne. `APP_VERSION` est gravée dans l'image au moment du build, donc il
+n'y a plus rien à modifier dans `.env` à chaque mise à jour.
+
+Pour revenir à une version précédente, épingler son tag :
+
+```bash
+PHT_TAG=0.5.0 docker compose up -d
 ```
 
 `docker stop` envoie SIGTERM : l'app sauvegarde l'état en mémoire avant de s'arrêter.

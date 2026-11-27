@@ -1,0 +1,50 @@
+name: Image Docker
+
+# Publie ghcr.io/lokyron/parkour-human-track à chaque poussée sur main.
+# Le tag :latest suit main ; un tag de version (v0.5.1) publie aussi ce numéro.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Lire la version du package.json
+        id: version
+        run: echo "value=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Vérifier le service worker
+        run: |
+          npm ci
+          npm run build
+          npm run test:sw
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Construire et publier
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          # Le LXC du Home Lab est en amd64 : inutile de construire d'autres architectures.
+          platforms: linux/amd64
+          build-args: APP_VERSION=${{ steps.version.outputs.value }}
+          tags: |
+            ghcr.io/lokyron/parkour-human-track:latest
+            ghcr.io/lokyron/parkour-human-track:${{ steps.version.outputs.value }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

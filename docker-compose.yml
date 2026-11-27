@@ -1,10 +1,14 @@
 services:
   parkour-human-track:
+    # Image publiée par GitHub Actions à chaque poussée sur main.
+    image: ghcr.io/lokyron/parkour-human-track:${PHT_TAG:-latest}
+    # `docker compose up -d` récupère toujours la dernière image : mettre à jour
+    # revient donc à relancer le service, sans rien reconstruire sur le LXC.
+    pull_policy: always
     build:
       context: .
       args:
         APP_VERSION: ${APP_VERSION:-dev}
-    image: parkour-human-track:${APP_VERSION:-dev}
     container_name: parkour-human-track
     init: true
     restart: unless-stopped
