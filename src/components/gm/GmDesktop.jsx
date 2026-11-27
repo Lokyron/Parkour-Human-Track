@@ -267,9 +267,12 @@ export default function GmDesktop({
                 <Play className="w-4 h-4" /> Lancer la partie
               </button>
               <SettingsPanel
-                settings={game.settings}
-                onChange={(patch) => actions.updateSettings(patch)}
-                isRunning={false}
+                game={game}
+                editable={true}
+                onUpdate={(patch) => actions.updateSettings(patch)}
+                onSetZone={(zone) => actions.setZone(zone)}
+                pickMode={pickMode}
+                setPickMode={setPickMode}
               />
             </div>
           )}
