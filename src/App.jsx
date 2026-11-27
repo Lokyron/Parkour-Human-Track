@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
-import AuthScreen from './components/AuthScreen.jsx';
+import AccountScreen from './components/AccountScreen.jsx';
+import AuthForms from './components/AuthForms.jsx';
 import DashboardScreen from './components/DashboardScreen.jsx';
 import GameRoom from './components/GameRoom.jsx';
+import LandingScreen from './components/LandingScreen.jsx';
 import { registerServiceWorker } from './pwa.js';
 
 export default function App() {
   const [user, setUser] = useState(null);
   const [checking, setChecking] = useState(true);
   const [activeGameId, setActiveGameId] = useState(null);
+  const [showAccount, setShowAccount] = useState(false);
   const [captureNotice, setCaptureNotice] = useState(null);
   const [applyUpdate, setApplyUpdate] = useState(null);
   const [initialCapture] = useState(() => {
@@ -18,6 +21,16 @@ export default function App() {
   const [initialJoinCode] = useState(() => {
     const join = new URLSearchParams(window.location.search).get('join');
     return join ? join.toUpperCase() : '';
+  });
+  const [initialResetToken] = useState(() => {
+    const reset = new URLSearchParams(window.location.search).get('reset');
+    return reset || '';
+  });
+  const [authMode, setAuthMode] = useState(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (q.get('reset')) return 'reset';
+    if (q.get('join')) return 'guest';
+    return null;
   });
 
   // Service worker : installé une fois, il ne reprend la main que sur demande.
@@ -74,8 +87,9 @@ export default function App() {
 
   function handleAuthenticated(u, gameId) {
     setUser(u);
+    setAuthMode(null);
     if (gameId) setActiveGameId(gameId);
-    if (initialJoinCode) window.history.replaceState(null, '', '/');
+    if (initialJoinCode || initialResetToken) window.history.replaceState(null, '', '/');
   }
 
   async function handleLogout() {
@@ -86,6 +100,8 @@ export default function App() {
     }
     setUser(null);
     setActiveGameId(null);
+    setShowAccount(false);
+    setAuthMode(null);
   }
 
   if (checking) {
@@ -127,7 +143,28 @@ export default function App() {
   );
 
   if (!user) {
-    return <>{banner}{updateBanner}<AuthScreen onAuthenticated={handleAuthenticated} initialJoinCode={initialJoinCode} /></>;
+    if (!authMode) {
+      return (
+        <>
+          {banner}
+          {updateBanner}
+          <LandingScreen onSelectMode={(mode) => setAuthMode(mode)} />
+        </>
+      );
+    }
+    return (
+      <>
+        {banner}
+        {updateBanner}
+        <AuthForms
+          initialMode={authMode}
+          initialJoinCode={initialJoinCode}
+          initialResetToken={initialResetToken}
+          onAuthenticated={handleAuthenticated}
+          onBack={initialResetToken ? undefined : () => setAuthMode(null)}
+        />
+      </>
+    );
   }
 
   if (activeGameId) {
@@ -140,16 +177,27 @@ export default function App() {
     );
   }
 
+  if (showAccount && !user.guest) {
+    return (
+      <>
+        {banner}
+        {updateBanner}
+        <AccountScreen user={user} onBack={() => setShowAccount(false)} />
+      </>
+    );
+  }
+
   return (
     <>
-    {banner}
-    {updateBanner}
-    <DashboardScreen
-      user={user}
-      onLogout={handleLogout}
-      onJoinGame={(code) => setActiveGameId(code)}
-      initialJoinCode={initialJoinCode}
-    />
+      {banner}
+      {updateBanner}
+      <DashboardScreen
+        user={user}
+        onLogout={handleLogout}
+        onJoinGame={(code) => setActiveGameId(code)}
+        onOpenAccount={() => setShowAccount(true)}
+        initialJoinCode={initialJoinCode}
+      />
     </>
   );
 }

@@ -441,9 +441,71 @@ body::before {
 /* Qui préfère moins de mouvement n'a que l'essentiel. */
 @media (prefers-reduced-motion: reduce) {
   /* `animate-pulse` ne sert qu'aux alertes de zone et de proximité : on peut la couper. */
-  .glitch-text, .shake, .animate-fade-in, .qr-laser, .damage-flash, .animate-pulse {
+  .glitch-text, .shake, .animate-fade-in, .qr-laser, .damage-flash, .animate-pulse,
+  .pht-bg-orb, .pht-bg-grid {
     animation: none !important;
   }
+}
+
+/* Fond animé décoratif de la page d'accueil (CSS uniquement) */
+@keyframes phtOrbFloatA {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(28px, -22px, 0) scale(1.08); }
+}
+@keyframes phtOrbFloatB {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(-24px, 26px, 0) scale(1.06); }
+}
+.pht-bg-wrap {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+.pht-bg-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(0, 229, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(168, 85, 247, 0.04) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: radial-gradient(ellipse at 50% 30%, rgba(0, 0, 0, 0.85), transparent 78%);
+}
+.pht-bg-orb {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(72px);
+  opacity: 0.24;
+  will-change: transform;
+}
+.pht-bg-orb-cyan {
+  width: 320px;
+  height: 320px;
+  top: -80px;
+  left: -60px;
+  background: var(--cyan);
+  animation: phtOrbFloatA 16s ease-in-out infinite;
+}
+.pht-bg-orb-violet {
+  width: 340px;
+  height: 340px;
+  bottom: -100px;
+  right: -80px;
+  background: var(--violet);
+  animation: phtOrbFloatB 20s ease-in-out infinite;
+}
+.pht-bg-orb-magenta {
+  width: 220px;
+  height: 220px;
+  top: 42%;
+  right: 12%;
+  background: var(--magenta);
+  opacity: 0.14;
+  animation: phtOrbFloatA 24s ease-in-out infinite reverse;
+}
+.pht-bg-paused .pht-bg-orb {
+  animation-play-state: paused;
 }
 
 /* ------------------------------------------------------------------

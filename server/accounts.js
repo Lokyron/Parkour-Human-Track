@@ -1,0 +1,450 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { DATA_DIR } from './store.js';
+
+// Paramètres scrypt stockés par enregistrement pour pouvoir les durcir plus tard
+// sans invalider les mots de passe existants.
+const DEFAULT_SCRYPT = { N: 32768, r: 8, p: 1, keylen: 64 };
+const SCRYPT_MAXMEM = 64 * 1024 * 1024;
+const RESET_TTL_MS = 60 * 60 * 1000;
+
+// 200 mots de passe les plus courants (vérification insensible à la casse).
+const COMMON_PASSWORDS = new Set([
+  '123456', 'password', '12345678', 'qwerty', '123456789', '12345', '1234', '111111',
+  '1234567', 'dragon', '123123', 'baseball', 'abc123', 'football', 'monkey', 'letmein',
+  '696969', 'shadow', 'master', '666666', 'qwertyuiop', '123321', 'mustang', '1234567890',
+  'michael', '654321', 'pussy', 'superman', '1qaz2wsx', '7777777', 'fuckyou', '121212',
+  '000000', 'qazwsx', '123qwe', 'killer', 'trustno1', 'jordan', 'jennifer', 'zxcvbnm',
+  'asdfgh', 'hunter', 'buster', 'soccer', 'harley', 'batman', 'andrew', 'tigger',
+  'sunshine', 'iloveyou', 'fuckme', '2000', 'charlie', 'robert', 'thomas', 'hockey',
+  'ranger', 'daniel', 'starwars', 'klaster', '112233', 'george', 'asshole', 'computer',
+  'michelle', 'jessica', 'pepper', '1111', 'zxcvbn', '555555', '11111111', '131313',
+  'freedom', '777777', 'pass', 'fuck', 'maggie', '159753', 'aaaaaa', 'ginger',
+  'princess', 'joshua', 'cheese', 'amanda', 'summer', 'love', 'ashley', '6969',
+  'nicole', 'chelsea', 'biteme', 'matthew', 'access', 'yankees', '987654321', 'dallas',
+  'austin', 'thunder', 'taylor', 'matrix', 'azerty', 'azertyuiop', 'motdepasse',
+  'bonjour', 'soleil', 'marseille', 'paris', 'france', 'loulou', 'chocolat', 'camille',
+  'nicolas', 'antoine', 'alexandre', 'maxime', 'claire', 'thomas123', 'admin', 'admin123',
+  'administrator', 'root', 'toor', 'passw0rd', 'password1', 'password123', 'qwerty123',
+  'azerty123', 'welcome', 'welcome1', 'changeme', 'default', 'guest', 'test1234',
+  'testing', '123456789a', 'a123456789', 'qwerty12345', 'azerty12345', '00000000',
+  '12341234', '99999999', '88888888', '77777777', '66666666', '55555555', '44444444',
+  '33333333', '22222222', 'aaaaaaaa', 'password!', 'Password1', 'Password123',
+  'Qwerty123', 'Azerty123', 'Letmein1', 'Welcome1', 'Football1', 'Baseball1',
+  'Superman1', 'Dragon123', 'Monkey123', 'Shadow123', 'Master123', 'Sunshine1',
+  'Princess1', 'Iloveyou1', 'Computer1', 'Parkour123', 'Parkour1234', 'HumanTrack',
+  '1q2w3e4r', '1q2w3e4r5t', 'q1w2e3r4', 'zaq12wsx', 'xsw23edc', 'vfr45tgb',
+  '12345qwert', '12345azert', 'pass1234', 'pass12345', 'secret123', 'secret1234',
+  'monmotdepasse', 'jetaime', 'liberté', 'etoile', 'lapin', 'tigrou', 'voiture',
+  'football123', 'olympique', 'psg12345', 'om123456', 'lyon1234', 'bordeaux',
+  'toulouse', 'nantes12', 'strasbourg', 'rennes12', 'montpellier', 'grenoble',
+].map((p) => p.toLowerCase()));
+
+let db = null;
+
+function ensureDb(dbPath) {
+  if (db) return db;
+  const target = dbPath || path.join(DATA_DIR, 'accounts.db');
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  db = new DatabaseSync(target);
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA foreign_keys = ON;
+
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      firstName TEXT NOT NULL,
+      lastName TEXT NOT NULL DEFAULT '',
+      pseudo TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      phone TEXT NOT NULL DEFAULT '',
+      platformRole TEXT NOT NULL DEFAULT 'organizer',
+      isAdmin INTEGER NOT NULL DEFAULT 0,
+      passwordHash TEXT,
+      passwordSalt TEXT,
+      passwordParams TEXT,
+      mustResetPassword INTEGER NOT NULL DEFAULT 0,
+      emailVerifiedAt INTEGER,
+      createdAt INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS password_resets (
+      tokenHash TEXT PRIMARY KEY,
+      userId TEXT NOT NULL,
+      expiresAt INTEGER NOT NULL,
+      usedAt INTEGER,
+      FOREIGN KEY (userId) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS game_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      gameId TEXT NOT NULL,
+      code TEXT NOT NULL,
+      name TEXT NOT NULL,
+      userId TEXT NOT NULL,
+      role TEXT NOT NULL,
+      gameRole TEXT,
+      outcome TEXT NOT NULL,
+      startedAt INTEGER,
+      finishedAt INTEGER NOT NULL,
+      statsJson TEXT NOT NULL DEFAULT '{}',
+      UNIQUE (gameId, userId)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_game_history_user ON game_history (userId, finishedAt DESC);
+    CREATE INDEX IF NOT EXISTS idx_password_resets_user ON password_resets (userId);
+  `);
+  return db;
+}
+
+export function initAccountsDb(customPath) {
+  return ensureDb(customPath);
+}
+
+export function closeAccountsDb() {
+  if (db) {
+    db.close();
+    db = null;
+  }
+}
+
+export function validatePasswordStrength(password) {
+  if (typeof password !== 'string' || password.length < 10) {
+    return 'Le mot de passe doit contenir au moins 10 caractères.';
+  }
+  if (password.length > 128) {
+    return 'Le mot de passe est trop long (128 caractères maximum).';
+  }
+  let classes = 0;
+  if (/[a-z]/.test(password)) classes += 1;
+  if (/[A-Z]/.test(password)) classes += 1;
+  if (/[0-9]/.test(password)) classes += 1;
+  if (/[^a-zA-Z0-9]/.test(password)) classes += 1;
+  if (classes < 3) {
+    return 'Le mot de passe doit combiner au moins 3 types de caractères parmi : minuscules, majuscules, chiffres, caractères spéciaux.';
+  }
+  if (COMMON_PASSWORDS.has(password.toLowerCase())) {
+    return 'Ce mot de passe est trop courant. Choisis-en un plus personnel.';
+  }
+  return null;
+}
+
+function hashPassword(password, params = DEFAULT_SCRYPT) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, params.keylen, {
+    N: params.N,
+    r: params.r,
+    p: params.p,
+    maxmem: SCRYPT_MAXMEM,
+  });
+  return {
+    hash: derived.toString('hex'),
+    salt,
+    params: JSON.stringify(params),
+  };
+}
+
+function verifyPassword(password, row) {
+  if (!row?.passwordHash || !row?.passwordSalt) return false;
+  let params = DEFAULT_SCRYPT;
+  try {
+    if (row.passwordParams) params = JSON.parse(row.passwordParams);
+  } catch {
+    params = DEFAULT_SCRYPT;
+  }
+  const derived = crypto.scryptSync(password, row.passwordSalt, params.keylen || 64, {
+    N: params.N || DEFAULT_SCRYPT.N,
+    r: params.r || DEFAULT_SCRYPT.r,
+    p: params.p || DEFAULT_SCRYPT.p,
+    maxmem: SCRYPT_MAXMEM,
+  });
+  const expected = Buffer.from(row.passwordHash, 'hex');
+  return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
+}
+
+function rowToUser(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    firstName: row.firstName,
+    lastName: row.lastName || '',
+    pseudo: row.pseudo,
+    email: row.email,
+    phone: row.phone || '',
+    platformRole: row.platformRole || 'organizer',
+    isAdmin: Boolean(row.isAdmin),
+    mustResetPassword: Boolean(row.mustResetPassword),
+    emailVerifiedAt: row.emailVerifiedAt || null,
+    createdAt: row.createdAt,
+    guest: false,
+  };
+}
+
+export function getUserById(id) {
+  if (!id) return null;
+  const row = ensureDb().prepare('SELECT * FROM users WHERE id = ?').get(id);
+  return rowToUser(row);
+}
+
+export function getUserByIdentifier(identifier) {
+  const clean = String(identifier || '').trim();
+  if (!clean) return null;
+  const row = ensureDb()
+    .prepare('SELECT * FROM users WHERE email = ? OR pseudo = ?')
+    .get(clean, clean);
+  return row || null;
+}
+
+export function getUserByEmail(email) {
+  const clean = String(email || '').trim().toLowerCase();
+  if (!clean) return null;
+  return ensureDb().prepare('SELECT * FROM users WHERE email = ?').get(clean) || null;
+}
+
+export function listRegisteredUsers() {
+  const rows = ensureDb().prepare('SELECT * FROM users ORDER BY createdAt DESC').all();
+  return rows.map(rowToUser);
+}
+
+export function createAccount({ firstName, lastName, pseudo, email, phone, password }) {
+  const d = ensureDb();
+  const cleanFirst = String(firstName || '').trim().slice(0, 40);
+  const cleanLast = String(lastName || '').trim().slice(0, 40);
+  const cleanPseudo = String(pseudo || '').trim().slice(0, 30);
+  const cleanEmail = String(email || '').trim().toLowerCase().slice(0, 120);
+  const cleanPhone = String(phone || '').trim().slice(0, 30);
+
+  if (!cleanFirst || !cleanLast || !cleanPseudo || !cleanEmail) {
+    return { error: 'Tous les champs obligatoires doivent être remplis.' };
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return { error: 'Adresse e-mail invalide.' };
+  }
+  if (!/^[a-zA-Z0-9À-ÿ_.-]{2,30}$/.test(cleanPseudo)) {
+    return { error: 'Le pseudo doit contenir 2 à 30 caractères (lettres, chiffres, _ . -).' };
+  }
+
+  const strengthError = validatePasswordStrength(password);
+  if (strengthError) return { error: strengthError };
+
+  const existingEmail = d.prepare('SELECT id FROM users WHERE email = ?').get(cleanEmail);
+  if (existingEmail) return { error: 'Cette adresse e-mail est déjà utilisée.' };
+
+  const existingPseudo = d.prepare('SELECT id FROM users WHERE pseudo = ?').get(cleanPseudo);
+  if (existingPseudo) return { error: 'Ce pseudo est déjà pris.' };
+
+  const id = crypto.randomUUID();
+  const now = Date.now();
+  const { hash, salt, params } = hashPassword(password);
+
+  d.prepare(`
+    INSERT INTO users (
+      id, firstName, lastName, pseudo, email, phone, platformRole, isAdmin,
+      passwordHash, passwordSalt, passwordParams, mustResetPassword, createdAt
+    ) VALUES (?, ?, ?, ?, ?, ?, 'organizer', 0, ?, ?, ?, 0, ?)
+  `).run(id, cleanFirst, cleanLast, cleanPseudo, cleanEmail, cleanPhone, hash, salt, params, now);
+
+  return { user: getUserById(id) };
+}
+
+export function authenticateAccount(identifier, password) {
+  const row = getUserByIdentifier(identifier);
+  if (!row) return { error: 'Identifiant ou mot de passe incorrect.' };
+  if (row.mustResetPassword || !row.passwordHash) {
+    return { error: 'Ce compte doit réinitialiser son mot de passe avant de se connecter.' };
+  }
+  if (!verifyPassword(password, row)) {
+    return { error: 'Identifiant ou mot de passe incorrect.' };
+  }
+  return { user: rowToUser(row) };
+}
+
+function hashToken(rawToken) {
+  return crypto.createHash('sha256').update(String(rawToken || '')).digest('hex');
+}
+
+export function createPasswordResetToken(email) {
+  const row = getUserByEmail(email);
+  if (!row) return null;
+  const rawToken = crypto.randomBytes(32).toString('base64url');
+  const tokenHash = hashToken(rawToken);
+  const expiresAt = Date.now() + RESET_TTL_MS;
+  ensureDb()
+    .prepare('INSERT INTO password_resets (tokenHash, userId, expiresAt, usedAt) VALUES (?, ?, ?, NULL)')
+    .run(tokenHash, row.id, expiresAt);
+  return { token: rawToken, user: rowToUser(row), expiresAt };
+}
+
+export function consumePasswordResetToken(rawToken, newPassword) {
+  const strengthError = validatePasswordStrength(newPassword);
+  if (strengthError) return { error: strengthError };
+
+  const d = ensureDb();
+  const tokenHash = hashToken(rawToken);
+  const entry = d.prepare('SELECT * FROM password_resets WHERE tokenHash = ?').get(tokenHash);
+  if (!entry || entry.usedAt !== null || entry.expiresAt < Date.now()) {
+    return { error: 'Ce lien de réinitialisation est invalide ou expiré.' };
+  }
+
+  const { hash, salt, params } = hashPassword(newPassword);
+  const now = Date.now();
+  d.prepare(`
+    UPDATE users
+    SET passwordHash = ?, passwordSalt = ?, passwordParams = ?, mustResetPassword = 0
+    WHERE id = ?
+  `).run(hash, salt, params, entry.userId);
+  d.prepare('UPDATE password_resets SET usedAt = ? WHERE tokenHash = ?').run(now, tokenHash);
+
+  return { user: getUserById(entry.userId) };
+}
+
+// Migration au premier démarrage : les comptes non-invités présents dans data.json
+// sont copiés dans SQLite sans mot de passe et marqués à réinitialiser.
+export function migrateFromStore(store) {
+  if (!store || !Array.isArray(store.users)) return 0;
+  const d = ensureDb();
+  let migrated = 0;
+  const insert = d.prepare(`
+    INSERT OR IGNORE INTO users (
+      id, firstName, lastName, pseudo, email, phone, platformRole, isAdmin,
+      passwordHash, passwordSalt, passwordParams, mustResetPassword, createdAt
+    ) VALUES (?, ?, ?, ?, ?, '', ?, ?, NULL, NULL, NULL, 1, ?)
+  `);
+
+  for (const u of store.users) {
+    if (!u || u.guest || u.isAdmin) continue;
+    const exists = d.prepare('SELECT id FROM users WHERE id = ?').get(u.id);
+    if (exists) continue;
+    const pseudoBase = (u.pseudo || u.firstName || 'joueur').replace(/[^a-zA-Z0-9À-ÿ_.-]/g, '').slice(0, 20) || 'joueur';
+    const pseudo = `${pseudoBase}_${String(u.id).slice(0, 6)}`;
+    const email = (u.email && String(u.email).trim().toLowerCase()) || `${u.id}@migrated.local`;
+    insert.run(
+      u.id,
+      u.firstName || pseudoBase,
+      u.lastName || '',
+      pseudo,
+      email,
+      u.platformRole || 'organizer',
+      u.isAdmin ? 1 : 0,
+      u.createdAt || Date.now()
+    );
+    migrated += 1;
+  }
+  return migrated;
+}
+
+export function recordGameHistory(game, accountLookup) {
+  if (!game || !game.id) return;
+  const d = ensureDb();
+  const stmt = d.prepare(`
+    INSERT OR IGNORE INTO game_history (
+      gameId, code, name, userId, role, gameRole, outcome, startedAt, finishedAt, statsJson
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  const finishedAt = game.finishedAt || Date.now();
+  const startedAt = game.startedAt || null;
+  const seen = new Set();
+
+  for (const p of Object.values(game.players || {})) {
+    if (!p?.userId) continue;
+    const acc = accountLookup ? accountLookup(p.userId) : getUserById(p.userId);
+    if (!acc || acc.guest) continue;
+    seen.add(p.userId);
+
+    let outcome = 'finished';
+    if (p.extracted) outcome = 'extracted';
+    else if (p.captured) outcome = 'captured';
+    else if (p.eliminated) outcome = 'eliminated';
+    else if (game.winner === p.gameRole) outcome = 'won';
+    else if (game.winner && game.winner !== 'draw') outcome = 'lost';
+
+    const role = (game.gmUserId || game.organizerId) === p.userId ? 'organizer' : 'player';
+    stmt.run(
+      game.id,
+      game.id,
+      game.name || game.id,
+      p.userId,
+      role,
+      p.gameRole || null,
+      outcome,
+      startedAt,
+      finishedAt,
+      JSON.stringify(p.stats || {})
+    );
+  }
+
+  const gmId = game.gmUserId || game.organizerId;
+  if (gmId && !seen.has(gmId)) {
+    const gmAcc = accountLookup ? accountLookup(gmId) : getUserById(gmId);
+    if (gmAcc && !gmAcc.guest) {
+      stmt.run(
+        game.id,
+        game.id,
+        game.name || game.id,
+        gmId,
+        'gm',
+        null,
+        'finished',
+        startedAt,
+        finishedAt,
+        '{}'
+      );
+    }
+  }
+}
+
+export function getUserHistory(userId, limit = 50) {
+  const rows = ensureDb()
+    .prepare('SELECT * FROM game_history WHERE userId = ? ORDER BY finishedAt DESC LIMIT ?')
+    .all(userId, limit);
+
+  return rows.map((r) => {
+    let stats = {};
+    try {
+      stats = JSON.parse(r.statsJson || '{}');
+    } catch {
+      stats = {};
+    }
+    return {
+      id: r.id,
+      gameId: r.gameId,
+      code: r.code,
+      name: r.name,
+      role: r.role,
+      gameRole: r.gameRole,
+      outcome: r.outcome,
+      startedAt: r.startedAt,
+      finishedAt: r.finishedAt,
+      stats,
+    };
+  });
+}
+
+export function getUserAggregateStats(userId) {
+  const history = getUserHistory(userId, 500);
+  const summary = {
+    totalGames: history.length,
+    wins: 0,
+    extractions: 0,
+    captures: 0,
+    distanceMeters: 0,
+    movingSeconds: 0,
+    asHunter: 0,
+    asHunted: 0,
+    asGm: 0,
+  };
+  for (const h of history) {
+    if (h.outcome === 'won' || h.outcome === 'extracted') summary.wins += 1;
+    if (h.outcome === 'extracted') summary.extractions += 1;
+    if (h.role === 'gm') summary.asGm += 1;
+    if (h.gameRole === 'hunter') summary.asHunter += 1;
+    if (h.gameRole === 'hunted') summary.asHunted += 1;
+    summary.captures += Number(h.stats?.capturesCount || 0);
+    summary.distanceMeters += Number(h.stats?.distanceMeters || 0);
+    summary.movingSeconds += Number(h.stats?.movingSeconds || 0);
+  }
+  return summary;
+}

@@ -12,7 +12,8 @@
     "icons": "node tools/make-icons.mjs public",
     "test:sw": "node tools/sw-test.mjs",
     "test:zone": "node tools/test-zone.mjs",
-    "test": "npm run test:sw && npm run test:zone"
+    "test:accounts": "node tools/test-accounts.mjs",
+    "test": "npm run test:sw && npm run test:zone && npm run test:accounts"
   },
   "dependencies": {
     "@fontsource/jetbrains-mono": "^5.3.0",

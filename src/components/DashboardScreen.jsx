@@ -18,6 +18,7 @@ export default function DashboardScreen({
   user,
   onLogout,
   onJoinGame,
+  onOpenAccount,
   initialJoinCode = '',
 }) {
   const [joinCode, setJoinCode] = useState(initialJoinCode);
@@ -36,7 +37,7 @@ export default function DashboardScreen({
   const [deleteError, setDeleteError] = useState('');
   const [notice, setNotice] = useState('');
 
-  const isOrganizer = user.platformRole === 'organizer';
+  const isOrganizer = !user.guest && user.platformRole === 'organizer';
 
   async function refreshData() {
     try {
@@ -175,21 +176,39 @@ export default function DashboardScreen({
           </div>
           <div>
             <p className="brand-title text-sm font-semibold">
-              {user.firstName} {user.lastName}
+              {user.pseudo || `${user.firstName} ${user.lastName}`.trim()}
             </p>
             <p className="text-xs text-muted">
-              {isOrganizer ? 'Organisateur' : 'Participant'}
+              {user.guest ? 'Invité' : isOrganizer ? 'Compte joueur / organisateur' : 'Participant'}
             </p>
           </div>
         </div>
-        <button
-          onClick={onLogout}
-          className="btn-cyber btn-ghost inline-flex items-center gap-1.5 text-xs min-h-[44px] px-3 cursor-pointer"
-        >
-          <LogOut className="w-3.5 h-3.5" />
-          Déconnexion
-        </button>
+        <div className="flex items-center gap-2">
+          {!user.guest && !user.isAdmin && onOpenAccount && (
+            <button
+              type="button"
+              onClick={onOpenAccount}
+              className="btn-cyber btn-ghost inline-flex items-center gap-1.5 text-xs min-h-[44px] px-3 cursor-pointer"
+            >
+              <User className="w-3.5 h-3.5" />
+              Mon compte
+            </button>
+          )}
+          <button
+            onClick={onLogout}
+            className="btn-cyber btn-ghost inline-flex items-center gap-1.5 text-xs min-h-[44px] px-3 cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            Déconnexion
+          </button>
+        </div>
       </header>
+
+      {user.guest && (
+        <div className="text-xs text-amber-200 bg-amber-500/10 border border-amber-400/30 rounded-xl px-3.5 py-2.5">
+          Mode invité{'\u00a0'}: ton historique de parties n’est pas conservé. Déconnecte-toi et crée un compte pour garder tes statistiques ou organiser des parties.
+        </div>
+      )}
 
       {error && (
         <div className="text-xs text-danger bg-danger/10 border border-danger/40 rounded-xl px-3.5 py-2.5">

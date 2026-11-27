@@ -38,6 +38,19 @@ import {
   setSessionCookie,
   userIdFromCookieHeader,
 } from './auth.js';
+import {
+  authenticateAccount,
+  consumePasswordResetToken,
+  createAccount,
+  createPasswordResetToken,
+  getUserAggregateStats,
+  getUserById,
+  getUserHistory,
+  initAccountsDb,
+  listRegisteredUsers,
+  migrateFromStore,
+  recordGameHistory,
+} from './accounts.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3001;
@@ -146,12 +159,15 @@ const io = new Server(server, {
 let store;
 try {
   store = loadStore();
+  initAccountsDb();
+  migrateFromStore(store);
 } catch {
   process.exit(1);
 }
 
 function findUser(id) {
-  return id ? store.users.find((u) => u.id === id) || null : null;
+  if (!id) return null;
+  return getUserById(id) || store.users.find((u) => u.id === id) || null;
 }
 
 function getOrganizerUser() {
@@ -177,9 +193,18 @@ function publicUser(u) {
     id: u.id,
     firstName: u.firstName,
     lastName: u.lastName || '',
+    pseudo: u.pseudo || u.firstName,
     platformRole: u.platformRole,
     isAdmin: Boolean(u.isAdmin),
     guest: Boolean(u.guest),
+  };
+}
+
+function selfUser(u) {
+  return {
+    ...publicUser(u),
+    email: u.email || '',
+    phone: u.phone || '',
   };
 }
 
@@ -204,8 +229,8 @@ app.use((req, _res, next) => {
 });
 
 function requireOrganizer(req, res, next) {
-  if (!req.user || req.user.platformRole !== 'organizer') {
-    return res.status(403).json({ error: 'Réservé à l’organisateur.' });
+  if (!req.user || req.user.guest || req.user.platformRole !== 'organizer') {
+    return res.status(403).json({ error: 'Un compte est requis pour organiser ou piloter une partie.' });
   }
   next();
 }
@@ -215,6 +240,8 @@ function newPlayer(user, gameRole, connected) {
     userId: user.id,
     firstName: user.firstName,
     lastName: user.lastName || '',
+    pseudo: user.pseudo || user.firstName,
+    phone: user.phone || '',
     gameRole: gameRole === 'hunted' ? 'hunted' : 'hunter',
     captured: false,
     connected,
@@ -450,6 +477,7 @@ function finishGame(game, winner, reason) {
     // atReunion est calculé pendant la partie : on repart de zéro pour que le regroupement soit réel.
     p.atReunion = false;
   }
+  recordGameHistory(game, findUser);
   saveStore(store);
 }
 
@@ -665,7 +693,90 @@ app.get('/api/health', (_req, res) => {
 // --- Authentification ---
 
 app.get('/api/auth/me', (req, res) => {
-  res.json({ user: req.user ? publicUser(req.user) : null });
+  res.json({ user: req.user ? selfUser(req.user) : null });
+});
+
+app.post('/api/auth/register', (req, res) => {
+  const key = `register:${req.ip}`;
+  if (isRateLimited(key)) {
+    return res.status(429).json({ error: 'Trop de tentatives. Réessaie dans quelques minutes.' });
+  }
+  const { firstName, lastName, pseudo, email, phone, password, passwordConfirm } = req.body || {};
+  if (password !== passwordConfirm) {
+    recordFailure(key);
+    return res.status(400).json({ error: 'Les deux mots de passe ne correspondent pas.' });
+  }
+  const result = createAccount({ firstName, lastName, pseudo, email, phone, password });
+  if (result.error) {
+    recordFailure(key);
+    return res.status(400).json({ error: result.error });
+  }
+  clearFailures(key);
+  setSessionCookie(req, res, result.user.id, ADMIN_SESSION_MS);
+  res.status(201).json({ user: selfUser(result.user) });
+});
+
+app.post('/api/auth/login', (req, res) => {
+  const key = `login:${req.ip}`;
+  if (isRateLimited(key)) {
+    return res.status(429).json({ error: 'Trop de tentatives. Réessaie dans quelques minutes.' });
+  }
+  const { identifier, password } = req.body || {};
+  const result = authenticateAccount(identifier, password);
+  if (result.error) {
+    recordFailure(key);
+    return res.status(401).json({ error: result.error });
+  }
+  clearFailures(key);
+  setSessionCookie(req, res, result.user.id, ADMIN_SESSION_MS);
+  res.json({ user: selfUser(result.user) });
+});
+
+app.post('/api/auth/password/forgot', (req, res) => {
+  const key = `forgot:${req.ip}`;
+  if (isRateLimited(key)) {
+    return res.status(429).json({ error: 'Trop de tentatives. Réessaie dans quelques minutes.' });
+  }
+  recordFailure(key);
+  const created = createPasswordResetToken(req.body?.email);
+  if (created) {
+    const origin = (process.env.PUBLIC_ORIGIN || '').trim() || `http://localhost:${PORT}`;
+    console.log(`[auth] Lien de réinitialisation pour ${created.user.email} : ${origin}/?reset=${created.token}`);
+  }
+  res.json({
+    ok: true,
+    message: 'Si un compte correspond à cette adresse, un lien de réinitialisation a été généré.',
+  });
+});
+
+app.post('/api/auth/password/reset', (req, res) => {
+  const key = `reset:${req.ip}`;
+  if (isRateLimited(key)) {
+    return res.status(429).json({ error: 'Trop de tentatives. Réessaie dans quelques minutes.' });
+  }
+  const { token, password, passwordConfirm } = req.body || {};
+  if (password !== passwordConfirm) {
+    recordFailure(key);
+    return res.status(400).json({ error: 'Les deux mots de passe ne correspondent pas.' });
+  }
+  const result = consumePasswordResetToken(token, password);
+  if (result.error) {
+    recordFailure(key);
+    return res.status(400).json({ error: result.error });
+  }
+  clearFailures(key);
+  setSessionCookie(req, res, result.user.id, ADMIN_SESSION_MS);
+  res.json({ ok: true, user: selfUser(result.user) });
+});
+
+app.get('/api/me/history', (req, res) => {
+  if (!req.user || req.user.guest) {
+    return res.status(401).json({ error: 'Connecte-toi avec un compte pour consulter ton historique.' });
+  }
+  res.json({
+    history: getUserHistory(req.user.id),
+    stats: getUserAggregateStats(req.user.id),
+  });
 });
 
 app.post('/api/auth/admin', (req, res) => {
@@ -680,7 +791,7 @@ app.post('/api/auth/admin', (req, res) => {
   clearFailures(ip);
   const admin = getOrganizerUser();
   setSessionCookie(req, res, admin.id, ADMIN_SESSION_MS);
-  res.json({ user: publicUser(admin) });
+  res.json({ user: selfUser(admin) });
 });
 
 app.post('/api/auth/logout', (req, res) => {
@@ -735,7 +846,7 @@ app.post('/api/games/:code/join', (req, res) => {
 });
 
 app.get('/api/users', requireOrganizer, (_req, res) => {
-  res.json({ users: store.users.map(publicUser) });
+  res.json({ users: listRegisteredUsers().map(publicUser) });
 });
 
 app.get('/api/games', requireOrganizer, (req, res) => {
