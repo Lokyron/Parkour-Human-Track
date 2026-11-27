@@ -131,8 +131,12 @@ cd /opt/parkour-human-track
 ```
 
 Le script récupère la dernière image, relance le conteneur, purge les couches orphelines et
-affiche la version en ligne. `APP_VERSION` est gravée dans l'image au moment du build, donc il
-n'y a plus rien à modifier dans `.env` à chaque mise à jour.
+affiche la version en ligne.
+
+`APP_VERSION` est gravée dans l'image au moment du build : **elle ne doit pas figurer dans
+`.env`**. Compose passe ce fichier au conteneur (`env_file`), donc une valeur qui y traîne
+écrase celle de l'image et `/api/health` annonce une version périmée alors que le code déployé
+est bien le dernier.
 
 Pour revenir à une version précédente, épingler son tag :
 
