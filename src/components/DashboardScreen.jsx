@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ScanButton } from './QrScanner.jsx';
 import { AvatarBadge } from './AvatarBadge.jsx';
+import MobileBottomNav from './MobileBottomNav.jsx';
 import {
   Plus,
   LogIn,
@@ -22,7 +23,9 @@ export default function DashboardScreen({
   onOpenAccount,
   onOpenAdminClaims,
   initialJoinCode = '',
+  initialTab = 'home',
 }) {
+  const [mobileTab, setMobileTab] = useState(initialJoinCode ? 'join' : initialTab);
   const [joinCode, setJoinCode] = useState(initialJoinCode);
   const [gameName, setGameName] = useState('');
   const [durationMinutes, setDurationMinutes] = useState(30);
@@ -153,7 +156,7 @@ export default function DashboardScreen({
   }
 
   return (
-    <div className="min-h-screen max-w-2xl mx-auto px-4 py-6 space-y-6 animate-fade-in">
+    <div className="min-h-screen max-w-2xl mx-auto px-4 py-6 pb-24 md:pb-8 space-y-6 animate-fade-in">
       <header className="panel flex items-center justify-between gap-3 px-4 py-3">
         <div className="flex items-center gap-3">
           <AvatarBadge
@@ -214,7 +217,7 @@ export default function DashboardScreen({
         </div>
       )}
 
-      <section className="panel p-5 space-y-3 animate-fade-in">
+      <section className={`${mobileTab === 'join' ? 'block' : 'hidden'} md:block panel p-5 space-y-3 animate-fade-in`}>
         <h2 className="text-base font-semibold text-ink flex items-center gap-2">
           <LogIn className="w-4 h-4 text-cyan" />
           Rejoindre une partie
@@ -245,7 +248,7 @@ export default function DashboardScreen({
       </section>
 
       {isOrganizer && (
-        <section className="panel p-5 space-y-4 animate-fade-in">
+        <section className={`${mobileTab === 'create' ? 'block' : 'hidden'} md:block panel p-5 space-y-4 animate-fade-in`}>
           <h2 className="text-base font-semibold text-ink flex items-center gap-2">
             <Plus className="w-4 h-4 text-violet" />
             Créer une nouvelle partie
@@ -353,7 +356,7 @@ export default function DashboardScreen({
       )}
 
       {(games.length > 0 || notice) && (
-        <section className="space-y-2.5 animate-fade-in">
+        <section className={`${mobileTab === 'home' ? 'block' : 'hidden'} md:block space-y-2.5 animate-fade-in`}>
           <h3 className="hud-label px-1">
             Parties actives & récentes
           </h3>
@@ -465,6 +468,16 @@ export default function DashboardScreen({
           </div>
         </section>
       )}
+
+      <MobileBottomNav
+        activeTab={mobileTab}
+        isOrganizer={isOrganizer}
+        isGuest={Boolean(user.guest)}
+        onSelect={(tab) => {
+          if (tab === 'account') onOpenAccount?.();
+          else setMobileTab(tab);
+        }}
+      />
     </div>
   );
 }

@@ -61,6 +61,7 @@ function AppContent() {
   const [initialRoute] = useState(() => parseRoute());
   const [activeGameId, setActiveGameId] = useState(() => initialRoute.routeGameId);
   const [activeGameIsGm, setActiveGameIsGm] = useState(false);
+  const [dashboardTab, setDashboardTab] = useState('home');
   const [view, setView] = useState(() => {
     if (initialRoute.path === '/compte') return 'account';
     if (initialRoute.path === '/admin') return 'admin';
@@ -359,7 +360,8 @@ function AppContent() {
         {banner}
         {updateBanner}
         <AdminClaimsScreen
-          onBack={() => {
+          onBack={(nextTab) => {
+            if (typeof nextTab === 'string') setDashboardTab(nextTab);
             setView('dashboard');
             navigate('/');
           }}
@@ -384,7 +386,8 @@ function AppContent() {
             setAuthMode(null);
             navigate('/', { replace: true });
           }}
-          onBack={() => {
+          onBack={(nextTab) => {
+            if (typeof nextTab === 'string') setDashboardTab(nextTab);
             setView('dashboard');
             navigate('/');
           }}
@@ -410,6 +413,7 @@ function AppContent() {
           navigate('/admin');
         }}
         initialJoinCode={initialRoute.join}
+        initialTab={dashboardTab}
       />
     </>
   );
