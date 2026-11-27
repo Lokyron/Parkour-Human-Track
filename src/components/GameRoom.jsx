@@ -26,6 +26,7 @@ import {
   ScanLine,
   LifeBuoy,
   BatteryLow,
+  Radar,
 } from 'lucide-react';
 import GameMap from './GameMap.jsx';
 import SettingsPanel, { FeedbackToggle } from './SettingsPanel.jsx';
@@ -50,6 +51,17 @@ const ZONE_TIER_STYLE = {
   1: { box: 'bg-amber-500/20 border-amber-500 text-amber-100', chrono: 'text-amber-300', bar: 'bg-amber-400' },
   2: { box: 'bg-orange-500/25 border-orange-500 text-orange-100', chrono: 'text-orange-300', bar: 'bg-orange-400' },
   3: { box: 'bg-danger/30 border-danger text-ink animate-pulse', chrono: 'text-danger', bar: 'bg-danger' },
+};
+
+// Alerte de proximité du chassé : le serveur ne donne qu'un palier (m), jamais la distance ni la direction
+const PROXIMITY_RANK = { 25: 1, 10: 2, 5: 3, 2: 4 };
+const PROXIMITY_HYSTERESIS_MS = 2000;
+const PROXIMITY_BUZZ = { 10: 'zone-1', 5: 'zone-2', 2: 'zone-3' };
+const PROXIMITY_STYLE = {
+  25: { box: 'bg-violet/10 border-violet/50 text-ink', icon: 'text-violet', text: 'Quelqu’un rôde dans le secteur' },
+  10: { box: 'bg-orange-500/20 border-orange-500 text-orange-100', icon: 'text-orange-300', text: 'Un chasseur à moins de 10 m' },
+  5: { box: 'bg-danger/25 border-danger text-ink', icon: 'text-danger', text: 'Il est à moins de 5 m' },
+  2: { box: 'bg-danger/40 border-danger text-ink animate-pulse', icon: 'text-danger', text: 'IL EST SUR TOI' },
 };
 
 const ZONE_TIER_COPY = {
@@ -129,6 +141,9 @@ export default function GameRoom({ gameId, user, onLeave }) {
   const [traces, setTraces] = useState([]); // [{ userId, points }]
   const [tracesRetry, setTracesRetry] = useState(0);
   const [hiddenTraces, setHiddenTraces] = useState(() => new Set());
+  const [shownBand, setShownBand] = useState(null); // palier de proximité affiché (avec hystérésis)
+  const shownBandRef = useRef(null);
+  const bandTimerRef = useRef(null);
   const lastZoneTierRef = useRef(0);
   const zoneActiveRef = useRef(false);
   const tracesRequestedRef = useRef(-1);
@@ -154,6 +169,7 @@ export default function GameRoom({ gameId, user, onLeave }) {
 
   useEffect(() => {
     const s = io({ transports: ['websocket', 'polling'] });
+    let deletedTimer = null;
     setSocket(s);
 
     s.on('connect', () => {
@@ -241,12 +257,18 @@ export default function GameRoom({ gameId, user, onLeave }) {
     s.on('game:revealed', () => {
       setNotice({ tone: 'info', text: 'Les statistiques et les parcours sont révélés !' });
     });
+    s.on('game:deleted', (payload) => {
+      if (payload?.gameId && payload.gameId !== gameId) return;
+      setNotice({ tone: 'warn', text: 'L’organisateur a supprimé cette partie' });
+      deletedTimer = setTimeout(() => onLeave(), 2500);
+    });
     s.on('game:phase', ({ phase }) => {
       if (phase === 'hunt') setNotice({ tone: 'info', text: 'La chasse commence !' });
       if (phase === 'extraction') setNotice({ tone: 'info', text: 'Le point d’extraction est apparu !' });
     });
 
     return () => {
+      clearTimeout(deletedTimer);
       s.disconnect();
     };
   }, [gameId, user.id]);
@@ -374,6 +396,43 @@ export default function GameRoom({ gameId, user, onLeave }) {
     const id = setTimeout(() => setNotice(null), 7000);
     return () => clearTimeout(id);
   }, [notice]);
+
+  // Proximité : uniquement pour un chassé encore en jeu ; absent ou invalide = silence
+  const rawBand =
+    game?.status === 'running' &&
+    meInGame &&
+    meInGame.gameRole === 'hunted' &&
+    !meInGame.eliminated &&
+    !meInGame.extracted &&
+    !meInGame.captured &&
+    PROXIMITY_RANK[game.proximityBand]
+      ? game.proximityBand
+      : null;
+  useEffect(() => {
+    clearTimeout(bandTimerRef.current);
+    const shownRank = PROXIMITY_RANK[shownBandRef.current] || 0;
+    const rank = PROXIMITY_RANK[rawBand] || 0;
+    if (rank >= shownRank) {
+      // Palier identique ou resserré : on affiche tout de suite, et on ne vibre que si ça se resserre
+      if (rank > shownRank) {
+        const type = PROXIMITY_BUZZ[rawBand];
+        if (type) buzz(type);
+      }
+      shownBandRef.current = rawBand;
+      setShownBand(rawBand);
+    } else if (rawBand === null && !(game?.status === 'running' && meInGame)) {
+      // Plus en jeu : pas de rémanence
+      shownBandRef.current = null;
+      setShownBand(null);
+    } else {
+      // Palier élargi : on garde le bandeau un instant pour éviter le clignotement autour d'un seuil
+      bandTimerRef.current = setTimeout(() => {
+        shownBandRef.current = rawBand;
+        setShownBand(rawBand);
+      }, PROXIMITY_HYSTERESIS_MS);
+    }
+    return () => clearTimeout(bandTimerRef.current);
+  }, [rawBand]);
 
   // Effets visuels de perte de vie (flash rouge + tremblement du HUD)
   useEffect(() => {
@@ -680,6 +739,24 @@ export default function GameRoom({ gameId, user, onLeave }) {
           )}
         </div>
       </header>
+
+      {/* Alerte de proximité (chassé) : intensité seule, aucune direction ni distance précise */}
+      {shownBand && PROXIMITY_STYLE[shownBand] && (
+        <>
+          {shownBand === 2 && (
+            <div className="pointer-events-none fixed inset-0 z-40 border-8 border-danger/70 animate-pulse" aria-hidden="true" />
+          )}
+          <div
+            className={`sticky top-2 z-30 panel border px-4 py-3 flex items-center gap-3 animate-fade-in ${PROXIMITY_STYLE[shownBand].box}`}
+            role="alert"
+          >
+            <Radar className={`w-5 h-5 shrink-0 ${PROXIMITY_STYLE[shownBand].icon}`} />
+            <p className={`font-display font-bold ${shownBand === 2 ? 'text-lg' : 'text-sm'}`}>
+              {PROXIMITY_STYLE[shownBand].text}
+            </p>
+          </div>
+        </>
+      )}
 
       {/* Alertes en cours : en tête pour l'organisateur */}
       {isOrganizer && helpAlerts.length > 0 && (

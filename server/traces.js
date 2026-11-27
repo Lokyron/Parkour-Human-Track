@@ -139,3 +139,19 @@ export function purgeOldTraces(games, now = Date.now()) {
   }
   return removed;
 }
+
+// Suppression explicite du tracé d'une partie, quand l'organisateur supprime la partie.
+// C'est son droit sur ses propres données : la conservation d'un an est un plafond,
+// pas une obligation de garder.
+export function deleteTraces(gameId) {
+  pending.delete(gameId);
+  const file = fileOf(gameId);
+  if (!file) return false;
+  try {
+    fs.unlinkSync(file);
+    return true;
+  } catch (err) {
+    if (err.code !== 'ENOENT') console.error(`Erreur suppression tracé ${gameId}:`, err);
+    return false;
+  }
+}

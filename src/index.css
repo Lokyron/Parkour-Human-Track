@@ -440,7 +440,8 @@ body::before {
 
 /* Qui préfère moins de mouvement n'a que l'essentiel. */
 @media (prefers-reduced-motion: reduce) {
-  .glitch-text, .shake, .animate-fade-in, .qr-laser, .damage-flash {
+  /* `animate-pulse` ne sert qu'aux alertes de zone et de proximité : on peut la couper. */
+  .glitch-text, .shake, .animate-fade-in, .qr-laser, .damage-flash, .animate-pulse {
     animation: none !important;
   }
 }

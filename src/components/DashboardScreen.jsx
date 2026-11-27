@@ -11,6 +11,7 @@ import {
   ArrowRight,
   Timer,
   Radar,
+  Trash2,
 } from 'lucide-react';
 
 export default function DashboardScreen({
@@ -30,6 +31,10 @@ export default function DashboardScreen({
   const [users, setUsers] = useState([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
+  const [deleteError, setDeleteError] = useState('');
+  const [notice, setNotice] = useState('');
 
   const isOrganizer = user.platformRole === 'organizer';
 
@@ -55,6 +60,55 @@ export default function DashboardScreen({
   useEffect(() => {
     refreshData();
   }, [user.id]);
+
+  useEffect(() => {
+    if (!notice) return undefined;
+    const t = setTimeout(() => setNotice(''), 4000);
+    return () => clearTimeout(t);
+  }, [notice]);
+
+  function askDelete(id) {
+    setDeleteError('');
+    setNotice('');
+    setConfirmDeleteId(id);
+  }
+
+  function cancelDelete() {
+    setDeleteError('');
+    setConfirmDeleteId(null);
+  }
+
+  async function handleDeleteGame(g) {
+    setDeleteError('');
+    setDeletingId(g.id);
+    try {
+      const res = await fetch(`/api/games/${g.id}`, { method: 'DELETE' });
+      let data = {};
+      try {
+        data = await res.json();
+      } catch {
+        data = {};
+      }
+      if (!res.ok) {
+        if (res.status === 404) {
+          refreshData();
+          throw new Error(data.error || 'Partie introuvable.');
+        }
+        throw new Error(data.error || 'Suppression impossible.');
+      }
+      setGames((prev) => prev.filter((x) => x.id !== g.id));
+      setConfirmDeleteId(null);
+      setNotice(`Partie « ${g.name} » supprimée.`);
+    } catch (err) {
+      setDeleteError(
+        err instanceof TypeError
+          ? 'Connexion au serveur impossible. Réessaie dans un instant.'
+          : err.message
+      );
+    } finally {
+      setDeletingId(null);
+    }
+  }
 
   async function handleCreateGame(e) {
     e.preventDefault();
@@ -281,53 +335,116 @@ export default function DashboardScreen({
         </section>
       )}
 
-      {games.length > 0 && (
+      {(games.length > 0 || notice) && (
         <section className="space-y-2.5 animate-fade-in">
           <h3 className="hud-label px-1">
             Parties actives & récentes
           </h3>
+          {notice && (
+            <div
+              role="status"
+              className="text-xs text-cyan bg-cyan/10 border border-cyan/40 rounded-xl px-3.5 py-2.5"
+            >
+              {notice}
+            </div>
+          )}
           <div className="space-y-2 animate-fade-in">
-            {games.map((g) => (
-              <button
-                key={g.id}
-                onClick={() => onJoinGame(g.id)}
-                className="card-sub w-full flex items-center justify-between gap-3 px-4 py-3 text-left transition cursor-pointer hover:border-cyan/50"
-              >
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-tech text-sm font-bold tracking-widest text-cyan bg-cyan/10 border border-cyan/30 px-2 py-0.5 rounded-md">
-                      {g.id}
-                    </span>
-                    <span className="text-sm font-medium text-ink">
-                      {g.name}
-                    </span>
-                  </div>
-                  <p className="text-xs text-muted mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span
-                      className={`badge ${
-                        g.status === 'running'
-                          ? 'badge-violet'
-                          : g.status === 'finished'
-                            ? 'badge-muted'
-                            : 'badge-cyan'
-                      }`}
+            {games.map((g) => {
+              const running = g.status === 'running';
+              const confirming = confirmDeleteId === g.id;
+              const deleting = deletingId === g.id;
+              return (
+                <div
+                  key={g.id}
+                  className={`card-sub transition ${confirming ? 'border-danger/50' : 'hover:border-cyan/50'}`}
+                >
+                  <div className="flex items-center gap-1 pr-2">
+                    <button
+                      onClick={() => onJoinGame(g.id)}
+                      className="flex-1 min-w-0 flex items-center justify-between gap-3 pl-4 pr-2 py-3 text-left cursor-pointer"
                     >
-                      {g.status === 'running'
-                        ? 'En cours'
-                        : g.status === 'finished'
-                          ? 'Terminée'
-                          : 'En attente'}
-                    </span>
-                    <span className="font-tech text-ink">{g.playerCount} joueur(s)</span>
-                    <span>
-                      • {Math.round((g.durationSeconds || 1800) / 60)} min • Ping{' '}
-                      {Math.round(g.pingIntervalSeconds / 60)} min
-                    </span>
-                  </p>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-tech text-sm font-bold tracking-widest text-cyan bg-cyan/10 border border-cyan/30 px-2 py-0.5 rounded-md">
+                            {g.id}
+                          </span>
+                          <span className="text-sm font-medium text-ink">
+                            {g.name}
+                          </span>
+                        </div>
+                        <p className="text-xs text-muted mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <span
+                            className={`badge ${
+                              g.status === 'running'
+                                ? 'badge-violet'
+                                : g.status === 'finished'
+                                  ? 'badge-muted'
+                                  : 'badge-cyan'
+                            }`}
+                          >
+                            {g.status === 'running'
+                              ? 'En cours'
+                              : g.status === 'finished'
+                                ? 'Terminée'
+                                : 'En attente'}
+                          </span>
+                          <span className="font-tech text-ink">{g.playerCount} joueur(s)</span>
+                          <span>
+                            • {Math.round((g.durationSeconds || 1800) / 60)} min • Ping{' '}
+                            {Math.round(g.pingIntervalSeconds / 60)} min
+                          </span>
+                        </p>
+                      </div>
+                      <ArrowRight className="w-4 h-4 text-cyan shrink-0" />
+                    </button>
+                    {isOrganizer && (
+                      <button
+                        type="button"
+                        onClick={() => askDelete(g.id)}
+                        disabled={running || confirming}
+                        title={running ? 'Termine la partie avant de la supprimer' : 'Supprimer la partie'}
+                        aria-label={`Supprimer la partie ${g.name}`}
+                        className="shrink-0 w-11 h-11 inline-flex items-center justify-center rounded-lg text-muted transition hover:text-danger hover:bg-danger/10 disabled:opacity-30 disabled:hover:text-muted disabled:hover:bg-transparent cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+
+                  {confirming && (
+                    <div className="border-t border-danger/40 bg-danger/10 px-4 py-3 space-y-2.5 rounded-b-xl">
+                      <p className="text-xs text-danger">
+                        <strong>{g.name}</strong> et son tracé GPS seront définitivement supprimés.
+                        Cette action est irréversible.
+                      </p>
+                      {deleteError && (
+                        <p role="alert" className="text-xs text-danger font-semibold">
+                          {deleteError}
+                        </p>
+                      )}
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={cancelDelete}
+                          disabled={deleting}
+                          className="btn-cyber btn-ghost flex-1 min-h-[44px] text-xs cursor-pointer"
+                        >
+                          Annuler
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteGame(g)}
+                          disabled={deleting}
+                          className="btn-cyber btn-danger flex-1 min-h-[44px] text-xs cursor-pointer"
+                        >
+                          {deleting ? 'Suppression...' : 'Supprimer définitivement'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
-                <ArrowRight className="w-4 h-4 text-cyan shrink-0" />
-              </button>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}

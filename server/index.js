@@ -26,7 +26,7 @@ import {
   tickZone,
   zoneAt,
 } from './rules.js';
-import { appendTracePoint, flushTraces, purgeOldTraces, readTraces, readTracesSync } from './traces.js';
+import { appendTracePoint, deleteTraces, flushTraces, purgeOldTraces, readTraces, readTracesSync } from './traces.js';
 import {
   ADMIN_SESSION_MS,
   PLAYER_SESSION_MS,
@@ -260,6 +260,32 @@ function pointView(point, viewerPos) {
   return { lat: point.lat, lng: point.lng, distanceMeters: distanceTo(viewerPos, point) };
 }
 
+// Alerte de proximité du chassé.
+//
+// On ne renvoie **jamais** la distance exacte, seulement un palier. Avec une distance au
+// mètre près, deux relevés depuis deux positions connues suffisent à situer le chasseur par
+// intersection de cercles : le chassé saurait où il est, ce qui est exactement l'inverse de
+// l'effet recherché. Un palier ne donne qu'un anneau, et il se périme dès que l'autre bouge.
+const PROXIMITY_BANDS = [2, 5, 10, 25];
+
+function proximityBandFor(game, viewer, viewerPos) {
+  if (game.status !== 'running' || !viewerPos) return null;
+  if (!viewer || viewer.gameRole !== 'hunted' || !isInPlay(viewer) || viewer.paused) return null;
+
+  let nearest = Infinity;
+  for (const p of Object.values(game.players)) {
+    if (p.gameRole !== 'hunter' || !p.livePos || !isInPlay(p) || p.paused) continue;
+    const d = haversineMeters(viewerPos.lat, viewerPos.lng, p.livePos.lat, p.livePos.lng);
+    if (d < nearest) nearest = d;
+  }
+  if (!Number.isFinite(nearest)) return null;
+
+  for (const band of PROXIMITY_BANDS) {
+    if (nearest <= band) return band;
+  }
+  return null;
+}
+
 function sanitizeGameForUser(game, viewerUserId) {
   const now = Date.now();
   const s = settingsOf(game);
@@ -337,6 +363,9 @@ function sanitizeGameForUser(game, viewerUserId) {
     id: game.id,
     name: game.name,
     organizerId: game.organizerId,
+    // Palier de proximité du chasseur le plus proche, pour le chassé seul. Jamais de distance
+    // exacte, jamais de direction : il sait qu'on le serre, pas d'où ça vient.
+    proximityBand: proximityBandFor(game, viewerPlayer, viewerPos),
     settings: s,
     pingIntervalSeconds: s.pingIntervalSeconds,
     currentPingIntervalSeconds: getEffectivePingIntervalSec(game, now),
@@ -726,6 +755,34 @@ app.get('/api/games', requireOrganizer, (req, res) => {
       };
     });
   res.json({ games: list });
+});
+
+// Suppression d'une partie par son organisateur, avec son tracé GPS.
+// La conservation d'un an est un plafond, pas une obligation : l'organisateur reste
+// maître de ses propres parties. Une partie en cours n'est pas supprimable — il faut
+// d'abord la terminer, sinon les joueurs se retrouveraient dans le vide.
+app.delete('/api/games/:code', requireOrganizer, (req, res) => {
+  const code = String(req.params.code || '').toUpperCase();
+  const game = store.games[code];
+  if (!game || game.organizerId !== req.user.id) {
+    return res.status(404).json({ error: 'Partie introuvable.' });
+  }
+  if (game.status === 'running') {
+    return res.status(409).json({
+      error: 'Cette partie est en cours : termine-la avant de la supprimer.',
+    });
+  }
+
+  // Prévenir ceux qui ont encore l'écran ouvert, avant de couper.
+  io.to(`game:${code}`).emit('game:deleted', { gameId: code });
+  for (const socketId of io.sockets.adapter.rooms.get(`game:${code}`) || []) {
+    io.sockets.sockets.get(socketId)?.leave(`game:${code}`);
+  }
+
+  delete store.games[code];
+  deleteTraces(code);
+  saveStore(store);
+  res.json({ ok: true });
 });
 
 app.post('/api/games', requireOrganizer, (req, res) => {
