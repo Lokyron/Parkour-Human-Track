@@ -235,6 +235,18 @@ function requireOrganizer(req, res, next) {
   next();
 }
 
+function managerUserId(game) {
+  if (!game) return null;
+  if (game.gmUserId) return game.gmUserId;
+  return game.organizerId || null;
+}
+
+function requireGameMaster(game, userId) {
+  if (!game || !userId) return false;
+  if (game.gmUserId) return game.gmUserId === userId;
+  return game.organizerId === userId;
+}
+
 function newPlayer(user, gameRole, connected) {
   return {
     userId: user.id,
@@ -318,9 +330,9 @@ function sanitizeGameForUser(game, viewerUserId) {
   const s = settingsOf(game);
   const isFinished = game.status === 'finished';
   const viewerPlayer = game.players[viewerUserId];
-  const isOrganizerUser = game.organizerId === viewerUserId;
+  const isManager = requireGameMaster(game, viewerUserId);
   // Un organisateur qui joue voit la partie comme un joueur.
-  const isSpectator = isOrganizerUser && !viewerPlayer;
+  const isSpectator = isManager && !viewerPlayer;
   const viewerRole = viewerPlayer?.gameRole || null;
   const viewerOut = viewerPlayer && !isInPlay(viewerPlayer);
   const viewerPos = viewerPlayer?.livePos || null;
@@ -344,6 +356,9 @@ function sanitizeGameForUser(game, viewerUserId) {
       userId: p.userId,
       firstName: p.firstName,
       lastName: p.lastName,
+      pseudo: p.pseudo || p.firstName,
+      phone: isManager ? p.phone || '' : undefined,
+      guest: Boolean(findUser(p.userId)?.guest),
       gameRole: p.gameRole,
       captured: Boolean(p.captured),
       capturedAt: p.capturedAt || null,
@@ -365,7 +380,7 @@ function sanitizeGameForUser(game, viewerUserId) {
       // Détresse : objet complet pour l'organisateur (même s'il joue : la sécurité prime, et le joueur en détresse
       // est sorti du jeu) et l'intéressé, sans position pour les autres.
       help: p.help
-        ? isOrganizerUser || isSelf
+        ? isManager || isSelf
           ? p.help
           : { firstName: p.firstName, at: p.help.at }
         : null,
@@ -390,6 +405,9 @@ function sanitizeGameForUser(game, viewerUserId) {
     id: game.id,
     name: game.name,
     organizerId: game.organizerId,
+    gmUserId: game.gmUserId ?? null,
+    gmHistory: game.gmHistory || [],
+    canManage: isManager,
     // Palier de proximité du chasseur le plus proche, pour le chassé seul. Jamais de distance
     // exacte, jamais de direction : il sait qu'on le serre, pas d'où ça vient.
     proximityBand: proximityBandFor(game, viewerPlayer, viewerPos),
@@ -616,8 +634,9 @@ setInterval(() => {
       ) {
         p._unreachableNotified = true;
         // Un organisateur qui joue ne reçoit pas la position (rien ne la justifie côté sécurité).
-        const organizerSpectates = !game.players[game.organizerId];
-        emitToUser(game.id, game.organizerId, 'player:unreachable', {
+        const mgrId = managerUserId(game);
+        const organizerSpectates = mgrId && !game.players[mgrId];
+        emitToUser(game.id, mgrId, 'player:unreachable', {
           userId: p.userId,
           firstName: p.firstName,
           lastSeenAt: p.lastSeenAt,
@@ -804,11 +823,14 @@ app.post('/api/games/:code/join', (req, res) => {
   const code = String(req.params.code || '').toUpperCase();
   const game = store.games[code];
   if (!game) return res.status(404).json({ error: 'Partie introuvable.' });
-  const isMember = req.user && (game.players[req.user.id] || game.organizerId === req.user.id);
+  const isMember = req.user && (game.players[req.user.id] || requireGameMaster(game, req.user.id));
   if (game.status !== 'lobby' && !isMember) {
     return res.status(409).json({
       error: game.status === 'finished' ? 'Cette partie est terminée.' : 'Cette partie a déjà commencé.',
     });
+  }
+  if (req.user && game.gmUserId && req.user.id === game.gmUserId) {
+    return res.status(403).json({ error: 'Le Game Master ne peut pas rejoindre la partie comme joueur.' });
   }
 
   let user = req.user;
@@ -837,7 +859,8 @@ app.post('/api/games/:code/join', (req, res) => {
     setSessionCookie(req, res, user.id, PLAYER_SESSION_MS);
   }
 
-  if (user.id !== game.organizerId && !game.players[user.id] && game.status === 'lobby') {
+  const canPlayAsManager = !requireGameMaster(game, user.id) || settingsOf(game).organizerPlays;
+  if (canPlayAsManager && !game.players[user.id] && game.status === 'lobby') {
     game.players[user.id] = newPlayer(user, 'hunter', false);
   }
   saveStore(store);
@@ -851,7 +874,7 @@ app.get('/api/users', requireOrganizer, (_req, res) => {
 
 app.get('/api/games', requireOrganizer, (req, res) => {
   const list = Object.values(store.games)
-    .filter((g) => g.organizerId === req.user.id)
+    .filter((g) => requireGameMaster(g, req.user.id))
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
     .map((g) => {
       const s = settingsOf(g);
@@ -875,7 +898,7 @@ app.get('/api/games', requireOrganizer, (req, res) => {
 app.delete('/api/games/:code', requireOrganizer, (req, res) => {
   const code = String(req.params.code || '').toUpperCase();
   const game = store.games[code];
-  if (!game || game.organizerId !== req.user.id) {
+  if (!game || !requireGameMaster(game, req.user.id)) {
     return res.status(404).json({ error: 'Partie introuvable.' });
   }
   if (game.status === 'running') {
@@ -908,11 +931,14 @@ app.post('/api/games', requireOrganizer, (req, res) => {
     zone && isValidLatLng(Number(zone.centerLat), Number(zone.centerLng)) &&
     Number(zone.radiusMeters) >= 25 && Number(zone.radiusMeters) <= 20000;
 
+  const settings = mergeSettings({}, body);
   const game = {
     id: code,
     name: (String(body.name || '').trim() || `Chasse ${code}`).slice(0, 80),
     organizerId: organizer.id,
-    settings: mergeSettings({}, body),
+    gmUserId: settings.organizerPlays ? null : organizer.id,
+    gmHistory: [],
+    settings,
     zone: validZone
       ? { centerLat: Number(zone.centerLat), centerLng: Number(zone.centerLng), radiusMeters: Number(zone.radiusMeters) }
       : null,
@@ -954,7 +980,7 @@ app.get('/api/games/:code', (req, res) => {
 app.get('/api/games/:code/traces', async (req, res) => {
   const game = store.games[String(req.params.code || '').toUpperCase()];
   if (!game) return res.status(404).json({ error: 'Partie introuvable.' });
-  const isMember = req.user && (game.players[req.user.id] || game.organizerId === req.user.id);
+  const isMember = req.user && (game.players[req.user.id] || requireGameMaster(game, req.user.id));
   if (!isMember) return res.status(403).json({ error: 'Réservé aux participants de la partie.' });
   if (!game.revealed) return res.status(403).json({ error: 'Les tracés seront visibles après la révélation.' });
   try {
@@ -1025,7 +1051,7 @@ io.on('connection', (socket) => {
   // Renvoie la partie si l'émetteur en est l'organisateur, sinon null.
   function organizerGame(gameId) {
     const game = store.games[String(gameId || '').toUpperCase()];
-    if (!game || socket.data.userId !== game.organizerId) return null;
+    if (!game || !requireGameMaster(game, socket.data.userId)) return null;
     return game;
   }
 
@@ -1062,12 +1088,17 @@ io.on('connection', (socket) => {
       socket.emit('game:error', { message: 'Partie ou utilisateur introuvable.' });
       return;
     }
+    const isManager = requireGameMaster(game, user.id);
+    const isMember = Boolean(game.players[user.id] || isManager);
+    if (game.status !== 'lobby' && !isMember) {
+      socket.emit('game:error', { message: 'Accès refusé à cette partie.' });
+      return;
+    }
     socket.data.gameId = code;
     socket.join(`game:${code}`);
 
     if (!game.players[user.id]) {
-      const isOrg = user.id === game.organizerId;
-      if (game.status === 'lobby' && (!isOrg || settingsOf(game).organizerPlays)) {
+      if (game.status === 'lobby' && (!isManager || settingsOf(game).organizerPlays) && user.id !== game.gmUserId) {
         game.players[user.id] = newPlayer(user, 'hunter', true);
       }
     } else {
@@ -1087,13 +1118,18 @@ io.on('connection', (socket) => {
     const before = settingsOf(game).organizerPlays;
     game.settings = mergeSettings(game.settings, settings || {});
     if (typeof name === 'string' && name.trim()) game.name = name.trim().slice(0, 80);
-    // Activer / désactiver « je joue aussi » ajoute ou retire l'organisateur des joueurs.
-    if (before !== game.settings.organizerPlays) {
-      const org = findUser(game.organizerId);
+    // Si le rôle GM a été délégué, on ne peut plus revenir à « je joue aussi ».
+    if (Array.isArray(game.gmHistory) && game.gmHistory.length > 0) {
+      game.settings.organizerPlays = false;
+    } else if (before !== game.settings.organizerPlays) {
+      const mgrId = managerUserId(game);
+      const org = findUser(mgrId);
       if (game.settings.organizerPlays && org && !game.players[org.id]) {
+        game.gmUserId = null;
         game.players[org.id] = newPlayer(org, 'hunter', true);
-      } else if (!game.settings.organizerPlays) {
-        delete game.players[game.organizerId];
+      } else if (!game.settings.organizerPlays && mgrId) {
+        game.gmUserId = mgrId;
+        delete game.players[mgrId];
       }
     }
     saveStore(store);
@@ -1142,9 +1178,36 @@ io.on('connection', (socket) => {
     broadcastGame(game.id);
   });
 
+  socket.on('game:delegateGm', ({ gameId, targetUserId } = {}) => {
+    const game = organizerGame(gameId);
+    if (!game || game.status !== 'lobby') return;
+    const targetId = String(targetUserId || '');
+    if (!targetId || targetId === game.gmUserId || !game.players[targetId]) {
+      socket.emit('game:error', { message: 'Le joueur cible doit avoir rejoint le salon.' });
+      return;
+    }
+    const targetUser = findUser(targetId);
+    if (!targetUser || targetUser.guest) {
+      socket.emit('game:error', { message: 'Seul un joueur disposant d’un compte peut devenir Game Master.' });
+      return;
+    }
+    if (!Array.isArray(game.gmHistory)) game.gmHistory = [];
+    game.gmHistory.push({ from: socket.data.userId, to: targetId, at: Date.now() });
+    game.gmUserId = targetId;
+    game.settings = settingsOf(game);
+    game.settings.organizerPlays = false;
+    delete game.players[targetId];
+    saveStore(store);
+    broadcastGame(game.id);
+  });
+
   socket.on('game:start', ({ gameId }) => {
     const game = organizerGame(gameId);
     if (!game || game.status !== 'lobby') return;
+    if (game.gmUserId && game.players[game.gmUserId]) {
+      socket.emit('game:error', { message: 'Le Game Master ne peut pas figurer parmi les joueurs.' });
+      return;
+    }
     const s = settingsOf(game);
 
     if (!game.zone) {
@@ -1306,7 +1369,8 @@ io.on('connection', (socket) => {
       if (room) {
         for (const sid of room) {
           const s = io.sockets.sockets.get(sid);
-          const isSpectatingOrganizer = s?.data.userId === game.organizerId && !game.players[game.organizerId];
+          const mgrId = managerUserId(game);
+          const isSpectatingOrganizer = s?.data.userId === mgrId && !game.players[mgrId];
           if (s && (s.data.userId === userId || isSpectatingOrganizer)) {
             s.emit('game:state', sanitizeGameForUser(game, s.data.userId));
           }
@@ -1330,7 +1394,8 @@ io.on('connection', (socket) => {
     };
     setPaused(p, true, now);
     saveStore(store);
-    emitToUser(game.id, game.organizerId, 'help:raised', {
+    const mgrId = managerUserId(game);
+    emitToUser(game.id, mgrId, 'help:raised', {
       userId: p.userId,
       firstName: p.firstName,
       lat: p.help.lat,
@@ -1342,7 +1407,7 @@ io.on('connection', (socket) => {
     const room = io.sockets.adapter.rooms.get(`game:${game.id}`);
     for (const sid of room || []) {
       const s = io.sockets.sockets.get(sid);
-      if (s && s.data.userId !== p.userId && s.data.userId !== game.organizerId) {
+      if (s && s.data.userId !== p.userId && s.data.userId !== mgrId) {
         s.emit('help:notice', { firstName: p.firstName });
       }
     }
@@ -1351,9 +1416,8 @@ io.on('connection', (socket) => {
 
   // Levée de la détresse : organisateur seul (identité de session), pour un joueur donné.
   socket.on('player:help:clear', ({ gameId, targetUserId } = {}) => {
-    const game = store.games[String(gameId || '').toUpperCase()];
+    const game = organizerGame(gameId);
     if (!game) return;
-    if (socket.data.userId !== game.organizerId) return;
     const p = game.players[String(targetUserId || '')];
     if (!p || !p.help) return;
     p.help = null;

@@ -148,7 +148,8 @@ export default function GameRoom({ gameId, user, onLeave }) {
   const zoneActiveRef = useRef(false);
   const tracesRequestedRef = useRef(-1);
 
-  const isOrganizer = game?.organizerId === user.id;
+  const [delegateTarget, setDelegateTarget] = useState(null);
+  const isOrganizer = Boolean(game?.canManage);
   const meInGame = game?.players?.find((p) => p.userId === user.id);
 
   useEffect(() => {
@@ -1425,6 +1426,16 @@ export default function GameRoom({ gameId, user, onLeave }) {
                         {p.eliminated ? 'Remettre en jeu' : 'Éliminer'}
                       </button>
                     )}
+                    {isOrganizer && game.status === 'lobby' && p.userId !== user.id && !p.guest && (
+                      <button
+                        type="button"
+                        onClick={() => setDelegateTarget(p)}
+                        className="btn-cyber btn-ghost min-h-[36px] px-2.5 text-[11px] text-violet"
+                        title="Transférer définitivement les droits de Game Master"
+                      >
+                        Déléguer GM
+                      </button>
+                    )}
                     {isOrganizer && game.status === 'lobby' && p.userId !== user.id && (
                       <button
                         type="button"
@@ -1603,6 +1614,48 @@ export default function GameRoom({ gameId, user, onLeave }) {
           </div>
           <p className="text-sm text-muted mt-6">ou entre le code sur {typeof window !== 'undefined' ? window.location.host : ''}</p>
           <p className="font-tech text-5xl font-bold tracking-[0.3em] text-cyan mt-2">{game.id}</p>
+        </div>
+      )}
+
+      {delegateTarget && (
+        <div
+          className="fixed inset-0 z-[2100] bg-deep/90 backdrop-blur-md flex items-center justify-center px-4"
+          onClick={() => setDelegateTarget(null)}
+        >
+          <div
+            className="panel max-w-sm w-full p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="font-display text-base font-bold text-ink">
+              Déléguer le rôle de Game Master
+            </h3>
+            <p className="text-xs text-muted leading-relaxed">
+              Tu es sur le point de transférer la gestion complète de cette partie à{' '}
+              <strong className="text-ink">
+                {delegateTarget.pseudo || `${delegateTarget.firstName} ${delegateTarget.lastName}`.trim()}
+              </strong>
+              . Ce transfert est <strong className="text-danger">définitif et irréversible</strong>{'\u00a0'}: tu perdras immédiatement tes droits de gestion sans retour possible, et cette personne quittera la liste des joueurs pour piloter la partie.
+            </p>
+            <div className="flex gap-2 justify-end">
+              <button
+                type="button"
+                onClick={() => setDelegateTarget(null)}
+                className="btn-cyber btn-ghost px-4 min-h-10 text-xs"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  socket?.emit('game:delegateGm', { gameId, targetUserId: delegateTarget.userId });
+                  setDelegateTarget(null);
+                }}
+                className="btn-cyber btn-danger px-4 min-h-10 text-xs"
+              >
+                Confirmer le transfert
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
