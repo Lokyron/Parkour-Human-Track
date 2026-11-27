@@ -538,3 +538,45 @@ export function updateClaim({ id, status, adminNote }) {
   if (!res.changes) return null;
   return ensureDb().prepare('SELECT * FROM claims WHERE id = ?').get(id);
 }
+
+export function deleteUserHistoryEntry(userId, historyId) {
+  const res = ensureDb()
+    .prepare('DELETE FROM game_history WHERE id = ? AND userId = ?')
+    .run(Number(historyId), userId);
+  return res.changes > 0;
+}
+
+export function deleteAllUserHistory(userId) {
+  const res = ensureDb()
+    .prepare('DELETE FROM game_history WHERE userId = ?')
+    .run(userId);
+  return res.changes;
+}
+
+export function purgeOldGameHistory(maxAgeMs = 365 * 24 * 3600 * 1000) {
+  const cutoff = Date.now() - maxAgeMs;
+  const res = ensureDb()
+    .prepare('DELETE FROM game_history WHERE finishedAt < ?')
+    .run(cutoff);
+  return res.changes;
+}
+
+export function exportUserData(userId) {
+  const user = getUserById(userId);
+  if (!user) return null;
+  return {
+    exportedAt: new Date().toISOString(),
+    account: user,
+    gameHistory: getUserHistory(userId, 1000),
+    claims: listUserClaims(userId),
+  };
+}
+
+export function deleteUserAccount(userId) {
+  const d = ensureDb();
+  d.prepare('DELETE FROM game_history WHERE userId = ?').run(userId);
+  d.prepare('DELETE FROM password_resets WHERE userId = ?').run(userId);
+  d.prepare('DELETE FROM claims WHERE userId = ?').run(userId);
+  const res = d.prepare('DELETE FROM users WHERE id = ?').run(userId);
+  return res.changes > 0;
+}

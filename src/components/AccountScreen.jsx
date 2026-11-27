@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Award, Compass, Flag, History, Mail, MessageSquareWarning, Phone, User } from 'lucide-react';
+import { ArrowLeft, Award, Compass, Download, Flag, History, Mail, MessageSquareWarning, Phone, Trash2, User } from 'lucide-react';
 
 const OUTCOME_LABEL = {
   won: { label: 'Victoire', cls: 'badge-cyan' },
@@ -22,7 +22,7 @@ function formatDuration(seconds) {
   return `${m} min ${String(s).padStart(2, '0')} s`;
 }
 
-export default function AccountScreen({ user, onBack }) {
+export default function AccountScreen({ user, onBack, onAccountDeleted, onOpenLegal }) {
   const [loading, setLoading] = useState(true);
   const [history, setHistory] = useState([]);
   const [stats, setStats] = useState(null);
@@ -31,6 +31,9 @@ export default function AccountScreen({ user, onBack }) {
   const [claimGameId, setClaimGameId] = useState('');
   const [claimMessage, setClaimMessage] = useState('');
   const [claimFeedback, setClaimFeedback] = useState('');
+  const [deleteConfirm, setDeleteConfirm] = useState('');
+  const [deleteError, setDeleteError] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -55,7 +58,48 @@ export default function AccountScreen({ user, onBack }) {
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
-    return () => {
+    async function handleDeleteHistoryItem(id) {
+    try {
+      const res = await fetch(`/api/me/history/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (res.ok) setHistory((prev) => prev.filter((item) => item.id !== id));
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleClearHistory() {
+    try {
+      const res = await fetch('/api/me/history', { method: 'DELETE' });
+      if (res.ok) setHistory([]);
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleDeleteAccount(e) {
+    e.preventDefault();
+    setDeleteError('');
+    if (deleteConfirm.trim().toUpperCase() !== 'SUPPRIMER') {
+      setDeleteError('Saisis exactement le mot SUPPRIMER pour valider.');
+      return;
+    }
+    setDeletingAccount(true);
+    try {
+      const res = await fetch('/api/me', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirm: deleteConfirm.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Suppression impossible.');
+      onAccountDeleted?.();
+    } catch (err) {
+      setDeleteError(err.message);
+      setDeletingAccount(false);
+    }
+  }
+
+  return () => {
       cancelled = true;
     };
   }, [user.id]);
@@ -82,6 +126,47 @@ export default function AccountScreen({ user, onBack }) {
       setClaimFeedback('Réclamation envoyée à l’administrateur.');
     } catch (err) {
       setClaimFeedback(err.message);
+    }
+  }
+
+  async function handleDeleteHistoryItem(id) {
+    try {
+      const res = await fetch(`/api/me/history/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (res.ok) setHistory((prev) => prev.filter((item) => item.id !== id));
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleClearHistory() {
+    try {
+      const res = await fetch('/api/me/history', { method: 'DELETE' });
+      if (res.ok) setHistory([]);
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleDeleteAccount(e) {
+    e.preventDefault();
+    setDeleteError('');
+    if (deleteConfirm.trim().toUpperCase() !== 'SUPPRIMER') {
+      setDeleteError('Saisis exactement le mot SUPPRIMER pour valider.');
+      return;
+    }
+    setDeletingAccount(true);
+    try {
+      const res = await fetch('/api/me', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirm: deleteConfirm.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Suppression impossible.');
+      onAccountDeleted?.();
+    } catch (err) {
+      setDeleteError(err.message);
+      setDeletingAccount(false);
     }
   }
 
@@ -145,12 +230,26 @@ export default function AccountScreen({ user, onBack }) {
       )}
 
       <section className="panel p-5 space-y-3">
-        <div className="flex items-center gap-2">
-          <History className="w-4 h-4 text-cyan" />
-          <h2 className="font-display text-sm font-semibold tracking-wider text-ink">
-            Historique des parties
-          </h2>
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
+            <History className="w-4 h-4 text-cyan" />
+            <h2 className="font-display text-sm font-semibold tracking-wider text-ink">
+              Historique des parties
+            </h2>
+          </div>
+          {history.length > 0 && (
+            <button
+              type="button"
+              onClick={handleClearHistory}
+              className="text-[11px] text-danger hover:underline cursor-pointer"
+            >
+              Tout effacer
+            </button>
+          )}
         </div>
+        <p className="text-[11px] text-muted">
+          Les données de chaque partie sont conservées au maximum 1 an et supprimables à tout moment.
+        </p>
 
         {loading && <p className="text-xs text-muted">Chargement...</p>}
         {error && <p className="text-xs text-danger">{error}</p>}
@@ -161,7 +260,48 @@ export default function AccountScreen({ user, onBack }) {
         <div className="space-y-2.5">
           {history.map((item) => {
             const out = OUTCOME_LABEL[item.outcome] || OUTCOME_LABEL.finished;
-            return (
+            async function handleDeleteHistoryItem(id) {
+    try {
+      const res = await fetch(`/api/me/history/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (res.ok) setHistory((prev) => prev.filter((item) => item.id !== id));
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleClearHistory() {
+    try {
+      const res = await fetch('/api/me/history', { method: 'DELETE' });
+      if (res.ok) setHistory([]);
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleDeleteAccount(e) {
+    e.preventDefault();
+    setDeleteError('');
+    if (deleteConfirm.trim().toUpperCase() !== 'SUPPRIMER') {
+      setDeleteError('Saisis exactement le mot SUPPRIMER pour valider.');
+      return;
+    }
+    setDeletingAccount(true);
+    try {
+      const res = await fetch('/api/me', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirm: deleteConfirm.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Suppression impossible.');
+      onAccountDeleted?.();
+    } catch (err) {
+      setDeleteError(err.message);
+      setDeletingAccount(false);
+    }
+  }
+
+  return (
               <div key={item.id} className="card-sub p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
@@ -188,12 +328,22 @@ export default function AccountScreen({ user, onBack }) {
                     )}
                   </div>
                 </div>
-                <div className="text-[11px] text-muted">
-                  {new Date(item.finishedAt).toLocaleDateString('fr-FR', {
-                    day: '2-digit',
-                    month: '2-digit',
-                    year: 'numeric',
-                  })}
+                <div className="flex items-center gap-3 text-[11px] text-muted">
+                  <span>
+                    {new Date(item.finishedAt).toLocaleDateString('fr-FR', {
+                      day: '2-digit',
+                      month: '2-digit',
+                      year: 'numeric',
+                    })}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteHistoryItem(item.id)}
+                    className="p-1.5 rounded text-muted hover:text-danger cursor-pointer"
+                    title="Supprimer cette partie de mon historique"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </div>
             );
@@ -261,6 +411,64 @@ export default function AccountScreen({ user, onBack }) {
           </div>
         )}
       </section>
+
+      <section className="panel p-5 space-y-4">
+        <h2 className="font-display text-sm font-semibold tracking-wider text-ink">
+          Mes données personnelles (RGPD)
+        </h2>
+        <div className="flex flex-wrap items-center gap-3">
+          <a
+            href="/api/me/export"
+            download="human-track-donnees.json"
+            className="btn-cyber btn-ghost px-4 min-h-10 text-xs inline-flex items-center gap-1.5"
+          >
+            <Download className="w-3.5 h-3.5 text-cyan" /> Exporter mes données (JSON)
+          </a>
+          <button
+            type="button"
+            onClick={() => onOpenLegal?.('privacy')}
+            className="text-xs text-muted hover:text-cyan cursor-pointer"
+          >
+            Politique de confidentialité
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenLegal?.('legal')}
+            className="text-xs text-muted hover:text-cyan cursor-pointer"
+          >
+            Mentions légales
+          </button>
+        </div>
+      </section>
+
+      {!user.isAdmin && (
+        <section className="panel border-danger/40 p-5 space-y-3">
+          <h2 className="font-display text-sm font-semibold tracking-wider text-danger">
+            Supprimer mon compte
+          </h2>
+          <p className="text-xs text-muted leading-relaxed">
+            La suppression de ton compte efface définitivement ton profil, ton historique de parties et tes réclamations. Pour confirmer, saisis le mot <strong className="text-ink">SUPPRIMER</strong> ci-dessous.
+          </p>
+          <form onSubmit={handleDeleteAccount} className="flex flex-col sm:flex-row gap-2.5">
+            <input
+              type="text"
+              value={deleteConfirm}
+              onChange={(e) => setDeleteConfirm(e.target.value)}
+              placeholder="Saisis SUPPRIMER"
+              className="neon-input flex-1 text-xs font-tech uppercase"
+              required
+            />
+            <button
+              type="submit"
+              disabled={deletingAccount || deleteConfirm.trim().toUpperCase() !== 'SUPPRIMER'}
+              className="btn-cyber btn-danger px-4 min-h-10 text-xs disabled:opacity-40"
+            >
+              {deletingAccount ? 'Suppression...' : 'Supprimer définitivement'}
+            </button>
+          </form>
+          {deleteError && <p className="text-xs text-danger">{deleteError}</p>}
+        </section>
+      )}
     </div>
   );
 }

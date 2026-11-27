@@ -28,7 +28,7 @@ const FEATURES = [
   },
 ];
 
-export default function LandingScreen({ onSelectMode }) {
+export default function LandingScreen({ onSelectMode, onOpenLegal }) {
   return (
     <div className="relative min-h-screen flex flex-col">
       <AnimatedBg />
@@ -171,6 +171,26 @@ export default function LandingScreen({ onSelectMode }) {
             </article>
           ))}
         </section>
+
+        <footer className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-violet/20 text-[11px] text-muted">
+          <span>Human Track • Jeu géolocalisé</span>
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              onClick={() => onOpenLegal?.('legal')}
+              className="hover:text-cyan cursor-pointer"
+            >
+              Mentions légales
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenLegal?.('privacy')}
+              className="hover:text-cyan cursor-pointer"
+            >
+              Confidentialité et RGPD
+            </button>
+          </div>
+        </footer>
       </div>
     </div>
   );

@@ -7,6 +7,7 @@ import DashboardScreen from './components/DashboardScreen.jsx';
 import GameRoom from './components/GameRoom.jsx';
 import GmWorkspace from './components/gm/GmWorkspace.jsx';
 import LandingScreen from './components/LandingScreen.jsx';
+import LegalScreen from './components/LegalScreen.jsx';
 import { registerServiceWorker } from './pwa.js';
 
 const AUTH_PATH_TO_MODE = {
@@ -66,6 +67,11 @@ function AppContent() {
     return 'dashboard';
   });
   const [authMode, setAuthMode] = useState(() => initialRoute.authMode);
+  const [legalTab, setLegalTab] = useState(() => {
+    if (initialRoute.path === '/mentions-legales') return 'legal';
+    if (initialRoute.path === '/confidentialite') return 'privacy';
+    return null;
+  });
   const [captureNotice, setCaptureNotice] = useState(null);
   const [applyUpdate, setApplyUpdate] = useState(null);
 
@@ -81,6 +87,9 @@ function AppContent() {
       const r = parseRoute();
       setAuthMode(r.authMode);
       setActiveGameId(r.routeGameId);
+      if (r.path === '/mentions-legales') setLegalTab('legal');
+      else if (r.path === '/confidentialite') setLegalTab('privacy');
+      else setLegalTab(null);
       if (r.path === '/compte') setView('account');
       else if (r.path === '/admin') setView('admin');
       else setView('dashboard');
@@ -165,6 +174,18 @@ function AppContent() {
       .catch(() => setUser(null))
       .finally(() => setChecking(false));
   }, [initialRoute, navigate]);
+
+  function openLegal(tab) {
+    setLegalTab(tab);
+    navigate(tab === 'privacy' ? '/confidentialite' : '/mentions-legales');
+  }
+
+  function closeLegal() {
+    setLegalTab(null);
+    if (user && view === 'account') navigate('/compte');
+    else if (authMode) navigate(MODE_TO_AUTH_PATH[authMode] || '/connexion');
+    else navigate('/');
+  }
 
   function openAuthMode(mode) {
     setAuthMode(mode);
@@ -251,13 +272,23 @@ function AppContent() {
     </div>
   );
 
+  if (legalTab) {
+    return (
+      <>
+        {banner}
+        {updateBanner}
+        <LegalScreen tab={legalTab} onSwitchTab={openLegal} onBack={closeLegal} />
+      </>
+    );
+  }
+
   if (!user) {
     if (!authMode) {
       return (
         <>
           {banner}
           {updateBanner}
-          <LandingScreen onSelectMode={openAuthMode} />
+          <LandingScreen onSelectMode={openAuthMode} onOpenLegal={openLegal} />
         </>
       );
     }
@@ -270,6 +301,7 @@ function AppContent() {
           initialJoinCode={initialRoute.join}
           initialResetToken={initialRoute.reset}
           onAuthenticated={handleAuthenticated}
+          onOpenLegal={openLegal}
           onBack={
             initialRoute.reset
               ? undefined
@@ -329,6 +361,14 @@ function AppContent() {
         {updateBanner}
         <AccountScreen
           user={user}
+          onOpenLegal={openLegal}
+          onAccountDeleted={() => {
+            setUser(null);
+            setActiveGameId(null);
+            setView('dashboard');
+            setAuthMode(null);
+            navigate('/', { replace: true });
+          }}
           onBack={() => {
             setView('dashboard');
             navigate('/');

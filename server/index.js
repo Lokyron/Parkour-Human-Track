@@ -46,7 +46,11 @@ import {
   createAccount,
   createClaim,
   createPasswordResetToken,
+  deleteAllUserHistory,
+  deleteUserAccount,
+  deleteUserHistoryEntry,
   ensureGlobalAdmin,
+  exportUserData,
   getUserAggregateStats,
   getUserById,
   getUserHistory,
@@ -55,6 +59,7 @@ import {
   listRegisteredUsers,
   listUserClaims,
   migrateFromStore,
+  purgeOldGameHistory,
   recordGameHistory,
   updateClaim,
 } from './accounts.js';
@@ -169,6 +174,7 @@ try {
   initAccountsDb();
   migrateFromStore(store);
   ensureGlobalAdmin();
+  purgeOldGameHistory();
 } catch {
   process.exit(1);
 }
@@ -818,6 +824,57 @@ app.get('/api/me/history', (req, res) => {
     history: getUserHistory(req.user.id),
     stats: getUserAggregateStats(req.user.id),
   });
+});
+
+app.delete('/api/me/history/:id', (req, res) => {
+  if (!req.user || req.user.guest) {
+    return res.status(401).json({ error: 'Authentification requise.' });
+  }
+  const ok = deleteUserHistoryEntry(req.user.id, req.params.id);
+  if (!ok) return res.status(404).json({ error: 'Entrée introuvable.' });
+  res.json({ ok: true });
+});
+
+app.delete('/api/me/history', (req, res) => {
+  if (!req.user || req.user.guest) {
+    return res.status(401).json({ error: 'Authentification requise.' });
+  }
+  const deleted = deleteAllUserHistory(req.user.id);
+  res.json({ ok: true, deleted });
+});
+
+app.get('/api/me/export', (req, res) => {
+  if (!req.user || req.user.guest) {
+    return res.status(401).json({ error: 'Authentification requise.' });
+  }
+  const payload = exportUserData(req.user.id);
+  if (!payload) return res.status(404).json({ error: 'Compte introuvable.' });
+  res.setHeader('Content-Disposition', 'attachment; filename="human-track-donnees.json"');
+  res.json(payload);
+});
+
+app.delete('/api/me', (req, res) => {
+  if (!req.user || req.user.guest) {
+    return res.status(401).json({ error: 'Authentification requise.' });
+  }
+  if (req.user.isAdmin) {
+    return res.status(403).json({ error: 'Le compte administrateur global ne peut pas être supprimé ici.' });
+  }
+  const confirm = String(req.body?.confirm || '').trim().toUpperCase();
+  if (confirm !== 'SUPPRIMER') {
+    return res.status(400).json({ error: 'Saisis le mot SUPPRIMER pour confirmer la suppression du compte.' });
+  }
+  const userId = req.user.id;
+  for (const game of Object.values(store.games)) {
+    if (game.status === 'lobby' && game.players?.[userId]) {
+      delete game.players[userId];
+      broadcastGame(game.id);
+    }
+  }
+  deleteUserAccount(userId);
+  saveStore(store);
+  clearSessionCookie(req, res);
+  res.json({ ok: true });
 });
 
 app.get('/api/me/claims', (req, res) => {

@@ -22,6 +22,7 @@ export default function AuthForms({
   initialResetToken = '',
   onAuthenticated,
   onBack,
+  onOpenLegal,
 }) {
   const [mode, setMode] = useState(initialMode);
   useEffect(() => {
@@ -42,6 +43,7 @@ export default function AuthForms({
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [passwordConfirm, setPasswordConfirm] = useState('');
+  const [rgpdAccepted, setRgpdAccepted] = useState(false);
 
   // Invité
   const [code, setCode] = useState(initialJoinCode);
@@ -108,6 +110,10 @@ export default function AuthForms({
       setError('Les deux mots de passe ne correspondent pas.');
       return;
     }
+    if (!rgpdAccepted) {
+      setError('Merci d’accepter la politique de confidentialité pour créer un compte.');
+      return;
+    }
     setLoading(true);
     try {
       const data = await post('/api/auth/register', {
@@ -152,6 +158,10 @@ export default function AuthForms({
     }
     if (password !== passwordConfirm) {
       setError('Les deux mots de passe ne correspondent pas.');
+      return;
+    }
+    if (!rgpdAccepted) {
+      setError('Merci d’accepter la politique de confidentialité pour créer un compte.');
       return;
     }
     setLoading(true);
@@ -310,6 +320,26 @@ export default function AuthForms({
             <label className="block text-xs font-medium text-muted mb-1">Confirmer le mot de passe *</label>
             <input type="password" value={passwordConfirm} onChange={(e) => setPasswordConfirm(e.target.value)} autoComplete="new-password" className={inputClass} required />
           </div>
+          <label className="flex items-start gap-2.5 text-[11px] text-muted leading-relaxed cursor-pointer">
+            <input
+              type="checkbox"
+              checked={rgpdAccepted}
+              onChange={(e) => setRgpdAccepted(e.target.checked)}
+              className="mt-0.5 accent-cyan"
+              required
+            />
+            <span>
+              J’ai au moins 15 ans (ou l’autorisation de mon représentant légal) et j’accepte la{' '}
+              <button
+                type="button"
+                onClick={() => onOpenLegal?.('privacy')}
+                className="text-cyan underline cursor-pointer"
+              >
+                politique de confidentialité (RGPD)
+              </button>{' '}
+              ainsi que le traitement de ma géolocalisation pendant les parties (conservée au maximum 1 an).
+            </span>
+          </label>
           {error && (
             <div className="text-xs text-danger bg-danger/10 border border-danger/30 rounded-xl px-3 py-2">
               {error}
@@ -364,6 +394,26 @@ export default function AuthForms({
             <label className="block text-xs font-medium text-muted mb-1">Confirmer le mot de passe *</label>
             <input type="password" value={passwordConfirm} onChange={(e) => setPasswordConfirm(e.target.value)} autoComplete="new-password" className={inputClass} required />
           </div>
+          <label className="flex items-start gap-2.5 text-[11px] text-muted leading-relaxed cursor-pointer">
+            <input
+              type="checkbox"
+              checked={rgpdAccepted}
+              onChange={(e) => setRgpdAccepted(e.target.checked)}
+              className="mt-0.5 accent-cyan"
+              required
+            />
+            <span>
+              J’ai au moins 15 ans (ou l’autorisation de mon représentant légal) et j’accepte la{' '}
+              <button
+                type="button"
+                onClick={() => onOpenLegal?.('privacy')}
+                className="text-cyan underline cursor-pointer"
+              >
+                politique de confidentialité (RGPD)
+              </button>{' '}
+              ainsi que le traitement de ma géolocalisation pendant les parties (conservée au maximum 1 an).
+            </span>
+          </label>
           {error && <div className="text-xs text-danger bg-danger/10 border border-danger/30 rounded-xl px-3 py-2">{error}</div>}
           <button type="submit" disabled={loading} className="btn-cyber btn-primary w-full min-h-11 disabled:opacity-50">
             {loading ? 'Validation...' : 'Enregistrer le mot de passe'}
