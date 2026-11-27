@@ -703,8 +703,15 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
     return 'En jeu';
   };
 
+  const roleThemeClass =
+    game.status === 'running' && myRole === 'hunter'
+      ? 'theme-hunter'
+      : game.status === 'running' && myRole === 'hunted'
+        ? 'theme-hunted'
+        : '';
+
   return (
-    <div className="min-h-screen max-w-4xl mx-auto px-3 py-4 flex flex-col gap-4">
+    <div className={`min-h-screen max-w-4xl mx-auto px-3 py-4 flex flex-col gap-4 ${roleThemeClass}`}>
       <header className="panel flex items-center justify-between gap-2 px-3.5 py-2.5">
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
           <button
@@ -760,6 +767,28 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
           )}
         </div>
       </header>
+
+      {game.status === 'running' && myRole && (
+        <div
+          className={`rounded-2xl px-4 py-3 flex items-center justify-between gap-3 ${
+            myRole === 'hunted' ? 'role-banner-hunted' : 'role-banner-hunter'
+          }`}
+        >
+          <div>
+            <p className="font-display text-sm font-extrabold tracking-wider text-ink">
+              {myRole === 'hunted' ? 'VOUS ÊTES CHASSÉ' : 'VOUS ÊTES CHASSEUR'}
+            </p>
+            <p className="text-xs text-ink/80">
+              {myRole === 'hunted'
+                ? 'Esquivez les chasseurs et rejoignez le point d’extraction.'
+                : 'Traquez les cibles et scannez leur QR code.'}
+            </p>
+          </div>
+          <span className={`badge ${myRole === 'hunted' ? 'badge-danger' : 'badge-cyan'}`}>
+            {myRole === 'hunted' ? 'CHASSÉ' : 'CHASSEUR'}
+          </span>
+        </div>
+      )}
 
       {/* Alerte de proximité (chassé) : intensité seule, aucune direction ni distance précise */}
       {shownBand && PROXIMITY_STYLE[shownBand] && (

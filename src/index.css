@@ -559,6 +559,64 @@ body::before {
   animation-play-state: paused;
 }
 
+/* ==================================================================
+   Thèmes de rôle en partie : Chasseur (bleu néon) vs Chassé (rouge/rose/violet/orange)
+   ================================================================== */
+.theme-hunter {
+  background:
+    radial-gradient(circle at 20% 0%, rgba(0, 140, 255, 0.22), transparent 55%),
+    radial-gradient(circle at 90% 90%, rgba(0, 229, 255, 0.16), transparent 50%);
+}
+.theme-hunter .panel,
+.theme-hunter .hud-box {
+  background: rgba(7, 16, 38, 0.86);
+  border-color: rgba(0, 174, 255, 0.42);
+  box-shadow: 0 8px 28px rgba(0, 18, 48, 0.55);
+}
+.theme-hunter .hud-val {
+  color: #38bdf8;
+  text-shadow: 0 0 12px rgba(56, 189, 248, 0.45);
+}
+.theme-hunter .btn-primary {
+  background: linear-gradient(135deg, #0088ff, #00e5ff);
+  color: #020817;
+  box-shadow: 0 0 24px rgba(0, 174, 255, 0.45);
+}
+
+.theme-hunted {
+  background:
+    radial-gradient(circle at 15% 0%, rgba(255, 42, 95, 0.24), transparent 52%),
+    radial-gradient(circle at 85% 25%, rgba(168, 85, 247, 0.2), transparent 50%),
+    radial-gradient(circle at 50% 100%, rgba(255, 107, 43, 0.2), transparent 55%);
+}
+.theme-hunted .panel,
+.theme-hunted .hud-box {
+  background: rgba(24, 9, 28, 0.86);
+  border-color: rgba(236, 72, 153, 0.42);
+  box-shadow: 0 8px 28px rgba(24, 4, 26, 0.6);
+}
+.theme-hunted .hud-val {
+  background: linear-gradient(90deg, #ff2a5f, #ec4899, #ff7a2f);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.theme-hunted .btn-primary {
+  background: linear-gradient(135deg, #ff2a5f, #ec4899, #ff6b2b);
+  color: #ffffff;
+  box-shadow: 0 0 24px rgba(255, 42, 95, 0.45);
+}
+
+.role-banner-hunter {
+  background: linear-gradient(135deg, rgba(0, 120, 255, 0.26), rgba(0, 229, 255, 0.16));
+  border: 1px solid rgba(0, 212, 255, 0.55);
+  box-shadow: 0 0 22px rgba(0, 168, 255, 0.22);
+}
+.role-banner-hunted {
+  background: linear-gradient(135deg, rgba(255, 42, 95, 0.28), rgba(168, 85, 247, 0.22), rgba(255, 107, 43, 0.2));
+  border: 1px solid rgba(255, 80, 140, 0.6);
+  box-shadow: 0 0 22px rgba(255, 42, 95, 0.25);
+}
+
 /* ------------------------------------------------------------------
    Leaflet, habillé pour le thème
    ------------------------------------------------------------------ */
