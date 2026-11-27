@@ -1185,7 +1185,7 @@ export default function GameRoom({ gameId, user, onLeave }) {
                 title={
                   connectedCount < MIN_PLAYERS
                     ? `Il faut au moins ${MIN_PLAYERS} joueurs connectés (actuellement ${connectedCount})`
-                    : `Il faut au moins ${(game.huntedCount || 1) + 1} joueurs connectés pour ${game.huntedCount || 1} chassé(s)`
+                    : `${game.huntedCount || 1} chassé(s) réglé(s) pour ${connectedCount} joueur(s) : réduis le nombre de chassés à ${Math.max(1, connectedCount - 1)} au plus`
                 }
                 className="btn-cyber btn-primary inline-flex items-center gap-1.5 min-h-[44px] px-3.5 text-xs disabled:opacity-40"
               >

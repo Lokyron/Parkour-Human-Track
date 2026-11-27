@@ -998,7 +998,11 @@ io.on('connection', (socket) => {
       return;
     }
     if (connected.length <= wanted) {
-      socket.emit('game:error', { message: `Il faut au moins ${wanted + 1} joueurs connectés pour ${wanted} chassé(s).` });
+      // Le réglage est en cause, pas le nombre de joueurs : le message doit le dire, sinon
+      // l'organisateur cherche des joueurs en plus au lieu de baisser le nombre de chassés.
+      socket.emit('game:error', {
+        message: `Réglage impossible : ${wanted} chassé(s) pour ${connected.length} joueur(s) connecté(s). Il faut au moins un chasseur : réduis le nombre de chassés à ${connected.length - 1} au plus.`,
+      });
       return;
     }
     for (const p of Object.values(game.players)) {

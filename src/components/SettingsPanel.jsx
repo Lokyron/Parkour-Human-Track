@@ -3,7 +3,7 @@ import { Settings2, MapPin, CircleDot, Flag } from 'lucide-react';
 import { buzz, canVibrate, isEnabled, setEnabled, unlockAudio } from '../feedback.js';
 
 // Champ numérique qui n'envoie la valeur qu'à la validation (sortie du champ ou Entrée).
-function NumberField({ label, value, unit, onCommit, disabled, step = 1, min = 0, hint }) {
+function NumberField({ label, value, unit, onCommit, disabled, step = 1, min = 0, hint, hintTone }) {
   const [draft, setDraft] = useState(String(value ?? ''));
   const [focused, setFocused] = useState(false);
 
@@ -39,7 +39,11 @@ function NumberField({ label, value, unit, onCommit, disabled, step = 1, min = 0
         {unit && <span className="font-tech text-[11px] text-muted shrink-0">{unit}</span>}
         </div>
       </div>
-      {hint && <span className="block text-[10px] text-muted mt-1">{hint}</span>}
+      {hint && (
+        <span className={`block text-[10px] mt-1 ${hintTone === 'danger' ? 'text-danger font-medium' : 'text-muted'}`}>
+          {hint}
+        </span>
+      )}
     </label>
   );
 }
@@ -99,6 +103,10 @@ function Group({ title, children }) {
 export default function SettingsPanel({ game, editable, onUpdate, onSetZone, pickMode, setPickMode }) {
   const s = game.settings;
   const zone = game.zone;
+  // Un nombre de chassés supérieur au nombre de joueurs rend la partie impossible à lancer.
+  // Le dire ici, au moment du réglage, plutôt que de laisser l'organisateur buter dessus.
+  const connectedCount = (game.players || []).filter((p) => p.connected).length;
+  const tooManyHunted = (s.huntedCount || 1) >= connectedCount && connectedCount > 0;
   const set = (patch) => onUpdate(patch);
   const ro = !editable;
 
@@ -144,7 +152,19 @@ export default function SettingsPanel({ game, editable, onUpdate, onSetZone, pic
       </div>
 
       <Group title="Joueurs et durée">
-        <NumberField label="Nombre de chassés" value={s.huntedCount} min={1} disabled={ro} onCommit={(v) => set({ huntedCount: v })} />
+        <NumberField
+          label="Nombre de chassés"
+          value={s.huntedCount}
+          min={1}
+          disabled={ro}
+          onCommit={(v) => set({ huntedCount: v })}
+          hint={
+            tooManyHunted
+              ? `${s.huntedCount} chassés pour ${connectedCount} joueur(s) connecté(s) : il faut au moins un chasseur, donc réduis ce nombre pour pouvoir lancer.`
+              : undefined
+          }
+          hintTone={tooManyHunted ? 'danger' : undefined}
+        />
         <NumberField label="Durée de chasse" unit="min" value={min(s.durationSeconds)} step={1} disabled={ro} onCommit={(v) => set({ durationSeconds: v * 60 })} />
         <NumberField label="Ping des chassés" unit="min" value={min(s.pingIntervalSeconds)} step={0.5} disabled={ro} onCommit={(v) => set({ pingIntervalSeconds: v * 60 })} />
         <div className="sm:col-span-2">
