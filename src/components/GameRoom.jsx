@@ -33,6 +33,7 @@ import SettingsPanel, { FeedbackToggle } from './SettingsPanel.jsx';
 import EndStats, { normalizeTraces, traceColor } from './EndStats.jsx';
 import { ScanButton } from './QrScanner.jsx';
 import { buzz, unlockAudio } from '../feedback.js';
+import { useAlerts } from './AlertProvider.jsx';
 
 // Doit rester aligné sur MIN_PLAYERS de server/rules.js : le serveur refuse de toute façon,
 // le bouton est grisé avant pour que l'organisateur comprenne pourquoi.
@@ -149,6 +150,7 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
   const tracesRequestedRef = useRef(-1);
 
   const [delegateTarget, setDelegateTarget] = useState(null);
+  const { enqueueAlert, bindSocket } = useAlerts();
   const isOrganizer = Boolean(game?.canManage);
   const meInGame = game?.players?.find((p) => p.userId === user.id);
 
@@ -172,6 +174,8 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
     const s = io({ transports: ['websocket', 'polling'] });
     let deletedTimer = null;
     setSocket(s);
+    bindSocket(s, gameId);
+    s.on('alert:push', (alert) => enqueueAlert(alert));
 
     s.on('connect', () => {
       // Un événement de zone reçu avant la coupure est périmé : à la reconnexion, l'état de partie fait foi

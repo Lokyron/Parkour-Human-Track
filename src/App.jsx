@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import AccountScreen from './components/AccountScreen.jsx';
+import { AlertProvider } from './components/AlertProvider.jsx';
 import AuthForms from './components/AuthForms.jsx';
 import DashboardScreen from './components/DashboardScreen.jsx';
 import GameRoom from './components/GameRoom.jsx';
@@ -8,6 +9,14 @@ import LandingScreen from './components/LandingScreen.jsx';
 import { registerServiceWorker } from './pwa.js';
 
 export default function App() {
+  return (
+    <AlertProvider>
+      <AppContent />
+    </AlertProvider>
+  );
+}
+
+function AppContent() {
   const [user, setUser] = useState(null);
   const [checking, setChecking] = useState(true);
   const [activeGameId, setActiveGameId] = useState(null);

@@ -27,6 +27,7 @@ import {
   zoneAt,
 } from './rules.js';
 import { appendTracePoint, deleteTraces, flushTraces, purgeOldTraces, readTraces, readTracesSync } from './traces.js';
+import { ackAlert, getPendingAlertsForUser, pushAlert, summarizeAlertsForGm } from './alerts.js';
 import {
   ADMIN_SESSION_MS,
   PLAYER_SESSION_MS,
@@ -408,6 +409,7 @@ function sanitizeGameForUser(game, viewerUserId) {
     gmUserId: game.gmUserId ?? null,
     gmHistory: game.gmHistory || [],
     canManage: isManager,
+    alertsSummary: isManager ? summarizeAlertsForGm(game) : undefined,
     // Palier de proximité du chasseur le plus proche, pour le chassé seul. Jamais de distance
     // exacte, jamais de direction : il sait qu'on le serre, pas d'où ça vient.
     proximityBand: proximityBandFor(game, viewerPlayer, viewerPos),
@@ -1034,6 +1036,23 @@ app.post('/api/capture', (req, res) => {
   eliminate(target, 'capture', Date.now(), hunter.userId);
   hunter.captures = (hunter.captures || 0) + 1;
   notifyElimination(game, target);
+  pushAlert({
+    game,
+    targets: [target.userId],
+    type: 'captured',
+    title: 'Capturé !',
+    body: `Tu as été capturé par ${hunter.pseudo || hunter.firstName}.`,
+    emitToUser,
+  });
+  const otherIds = Object.keys(game.players).filter((id) => id !== target.userId);
+  pushAlert({
+    game,
+    targets: otherIds,
+    type: 'capture',
+    title: 'Capture !',
+    body: `${target.pseudo || target.firstName} a été capturé par ${hunter.pseudo || hunter.firstName}.`,
+    emitToUser,
+  });
   checkWinConditions(game);
   saveStore(store);
   broadcastGame(game.id);
@@ -1111,6 +1130,16 @@ io.on('connection', (socket) => {
     // Son propre tracé, pour le retrouver après une reconnexion.
     const me = game.players[user.id];
     if (me && game.status !== 'lobby') socket.emit('trace:self', { points: me._trace || [] });
+    for (const pending of getPendingAlertsForUser(game, user.id)) {
+      socket.emit('alert:push', pending);
+    }
+  });
+
+  socket.on('alert:ack', ({ gameId, alertId } = {}, callback) => {
+    const game = store.games[String(gameId || '').toUpperCase()];
+    const ok = ackAlert({ game, alertId, userId: socket.data.userId });
+    if (typeof callback === 'function') callback({ ok });
+    if (ok) broadcastGame(game.id);
   });
 
   // Tous les réglages restent modifiables jusqu'au lancement.
@@ -1332,6 +1361,14 @@ io.on('connection', (socket) => {
     if (game.settings.finalRadiusMeters > nextRadius) {
       game.settings.finalRadiusMeters = nextRadius;
     }
+    pushAlert({
+      game,
+      targets: Object.keys(game.players),
+      type: 'zone-shrink',
+      title: 'Zone réduite',
+      body: `La zone de jeu vient d’être réduite à ${nextRadius} m.`,
+      emitToUser,
+    });
     saveStore(store);
     broadcastGame(game.id);
   });
@@ -1348,6 +1385,16 @@ io.on('connection', (socket) => {
         centerLng: Number(zone.centerLng),
         radiusMeters: Number(zone.radiusMeters),
       };
+      if (game.status === 'running') {
+        pushAlert({
+          game,
+          targets: Object.keys(game.players),
+          type: 'zone-changed',
+          title: 'Zone modifiée',
+          body: 'Le Game Master a redéfini la zone de jeu.',
+          emitToUser,
+        });
+      }
       saveStore(store);
       broadcastGame(game.id);
     }
@@ -1375,6 +1422,22 @@ io.on('connection', (socket) => {
       lives: Math.max(1, p.lives || 0),
     });
     clearZoneTier(p);
+    pushAlert({
+      game,
+      targets: [p.userId],
+      type: 'reinstated',
+      title: 'Réintégré',
+      body: 'Vous avez été réintégré dans la partie.',
+      emitToUser,
+    });
+    pushAlert({
+      game,
+      targets: Object.keys(game.players).filter((id) => id !== p.userId),
+      type: 'reinstated-other',
+      title: 'Joueur réintégré',
+      body: `Attention\u00a0: ${p.pseudo || p.firstName} a été réintégré.`,
+      emitToUser,
+    });
     saveStore(store);
     broadcastGame(game.id);
   });
@@ -1385,6 +1448,14 @@ io.on('connection', (socket) => {
     const cleanTitle = String(title || 'Annonce Game Master').trim().slice(0, 80);
     const cleanBody = String(body || '').trim().slice(0, 400);
     if (!cleanBody) return;
+    pushAlert({
+      game,
+      targets: Object.keys(game.players),
+      type: 'gm-announce',
+      title: cleanTitle,
+      body: cleanBody,
+      emitToUser,
+    });
     io.to(`game:${game.id}`).emit('gm:announce', {
       title: cleanTitle,
       body: cleanBody,
@@ -1408,6 +1479,14 @@ io.on('connection', (socket) => {
     if (eliminated) {
       eliminate(p, 'organizer');
       notifyElimination(game, p);
+      pushAlert({
+        game,
+        targets: [p.userId],
+        type: 'eliminated-admin',
+        title: 'Éliminé',
+        body: 'Tu as été éliminé par le Game Master.',
+        emitToUser,
+      });
       checkWinConditions(game);
     } else {
       Object.assign(p, { eliminated: false, eliminationReason: null, captured: false, capturedBy: null, lives: Math.max(1, p.lives || 0) });

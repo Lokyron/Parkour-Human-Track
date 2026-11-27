@@ -15,7 +15,14 @@ const PATTERNS = {
   'zone-2': [100, 80, 100, 80, 100],
   'zone-3': [400, 120, 400],
   eliminated: [600],
-  captured: [300],
+  'eliminated-admin': [450, 100, 450],
+  capture: [180, 70, 180],
+  captured: [300, 100, 300],
+  reinstated: [120, 60, 120, 60, 220],
+  'reinstated-other': [150, 80, 150],
+  'zone-shrink': [250, 80, 250],
+  'zone-changed': [180, 80, 180],
+  'gm-announce': [160, 80, 160, 80, 160],
   extracted: [120, 60, 120],
   ping: [80],
   help: [150, 100, 150],
@@ -27,7 +34,14 @@ const TONES = {
   'zone-2': [[740, 120], [740, 120], [740, 120]],
   'zone-3': [[520, 260], [400, 320]],
   eliminated: [[320, 500]],
-  captured: [[660, 180]],
+  'eliminated-admin': [[320, 350], [260, 400]],
+  capture: [[780, 140], [980, 180]],
+  captured: [[520, 220], [380, 320]],
+  reinstated: [[660, 120], [880, 120], [1100, 180]],
+  'reinstated-other': [[720, 140], [880, 160]],
+  'zone-shrink': [[540, 180], [440, 220]],
+  'zone-changed': [[620, 160], [740, 160]],
+  'gm-announce': [[760, 140], [760, 140], [920, 180]],
   extracted: [[880, 110], [1180, 160]],
   ping: [[1040, 70]],
   help: [[600, 140], [600, 140]],
@@ -95,8 +109,8 @@ function playTones(tones) {
  * Signale un événement au joueur sans qu'il ait à regarder l'écran.
  * Ne remplace jamais l'affichage : c'est un rappel, pas le message.
  */
-export function buzz(kind) {
-  if (!isEnabled()) return;
+export function buzz(kind, { critical = false } = {}) {
+  if (!critical && !isEnabled()) return;
 
   const pattern = PATTERNS[kind];
   let vibrated = false;

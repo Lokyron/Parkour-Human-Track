@@ -321,6 +321,22 @@ export default function GmDesktop({
             </button>
           </form>
 
+          {Array.isArray(game.alertsSummary) && game.alertsSummary.length > 0 && (
+            <div className="card-sub p-3 space-y-2">
+              <p className="text-xs font-medium text-ink">Accusés de réception</p>
+              <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                {game.alertsSummary.slice(-5).reverse().map((a) => (
+                  <div key={a.id} className="flex items-center justify-between text-[11px] text-muted">
+                    <span className="truncate pr-2">{a.title}</span>
+                    <span className="font-tech text-cyan shrink-0">
+                      {a.ackedUserIds.length}/{a.targetsCount}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {commsSlot}
         </section>
       </div>
