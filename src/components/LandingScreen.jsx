@@ -129,10 +129,9 @@ export default function LandingScreen({ onSelectMode, onOpenLegal }) {
             >
               <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[70px] h-[70px] rounded-full border border-cyan/20" />
               <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[140px] h-[140px] rounded-full border border-dashed border-cyan/20" />
-              <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[210px] h-[210px] rounded-full border border-violet/25" />
-              <div
-                className="ht-radar-sweep ht-radar-sweep-fast absolute left-1/2 top-1/2 w-[240px] h-[240px] -ml-[120px] -mt-[120px]"
-              />
+              <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[210px] h-[210px] rounded-full border border-violet/25">
+                <div className="ht-radar-sweep ht-radar-sweep-fast" />
+              </div>
               <div className="ht-gps-blip" style={{ top: '26%', left: '20%' }}>
                 <span className="ht-gps-dot" />
                 <span>CHASSEUR-1</span>

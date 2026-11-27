@@ -392,9 +392,7 @@
 
     .mini-sweep {
       position: absolute;
-      left: 50%; top: 50%;
-      width: 240px; height: 240px;
-      margin-left: -120px; margin-top: -120px;
+      inset: 0;
       border-radius: 9999px;
       background: conic-gradient(from 0deg, rgba(0, 229, 255, 0.35) 0deg, transparent 55deg);
       animation: radarSpin 4.5s linear infinite;
@@ -562,8 +560,7 @@
         <div class="mini-radar">
           <div class="mini-ring r1"></div>
           <div class="mini-ring r2"></div>
-          <div class="mini-ring r3"></div>
-          <div class="mini-sweep"></div>
+          <div class="mini-ring r3"><div class="mini-sweep"></div></div>
           <div class="gps-blip" style="top: 26%; left: 22%;">
             <span class="gps-dot"></span>
             <span>CHASSEUR-1</span>
