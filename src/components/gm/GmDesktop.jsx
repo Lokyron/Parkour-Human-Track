@@ -133,9 +133,9 @@ export default function GmDesktop({
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-[1.35fr_1fr_0.95fr] gap-3 flex-1 min-h-0">
+      <div className="grid grid-cols-1 lg:grid-cols-[1.3fr_1fr_1fr] gap-3 flex-1 min-h-0">
         {/* Panneau 1 : Carte haute visibilité */}
-        <section className="panel p-3 flex flex-col gap-2.5 min-h-[460px]">
+        <section className="panel p-3 flex flex-col gap-2.5 min-h-[460px] min-w-0 overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-xs font-semibold tracking-wider text-cyan uppercase flex items-center gap-1.5">
               <MapPin className="w-4 h-4" /> Carte tactique
@@ -185,7 +185,7 @@ export default function GmDesktop({
         </section>
 
         {/* Panneau 2 : Liste détaillée des joueurs */}
-        <section className="panel p-3 flex flex-col gap-2.5 overflow-y-auto max-h-[78vh]">
+        <section className="panel p-3 flex flex-col gap-2.5 overflow-y-auto overflow-x-hidden max-h-[78vh] min-w-0">
           <h2 className="font-display text-xs font-semibold tracking-wider text-ink uppercase">
             Joueurs ({players.length})
           </h2>
@@ -256,19 +256,20 @@ export default function GmDesktop({
         </section>
 
         {/* Panneau 3 : Console de pilotage et communications */}
-        <section className="panel p-3 flex flex-col gap-3 overflow-y-auto max-h-[78vh]">
+        <section className="panel p-3 flex flex-col gap-3 overflow-y-auto overflow-x-hidden max-h-[78vh] min-w-0">
           <h2 className="font-display text-xs font-semibold tracking-wider text-violet uppercase flex items-center gap-1.5">
-            <Monitor className="w-4 h-4" /> Console de commandement
+            <Monitor className="w-4 h-4 shrink-0" /> Console de commandement
           </h2>
 
           {game.status === 'lobby' && (
-            <div className="space-y-3">
+            <div className="space-y-3 min-w-0">
               <button type="button" onClick={actions.startGame} className="btn-cyber btn-primary w-full min-h-11">
                 <Play className="w-4 h-4" /> Lancer la partie
               </button>
               <SettingsPanel
                 game={game}
                 editable={true}
+                compact={true}
                 onUpdate={(patch) => actions.updateSettings(patch)}
                 onSetZone={(zone) => actions.setZone(zone)}
                 pickMode={pickMode}

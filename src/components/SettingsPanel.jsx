@@ -91,16 +91,16 @@ export function FeedbackToggle() {
 
 const min = (sec) => Math.round(((sec || 0) / 60) * 10) / 10;
 
-function Group({ title, children }) {
+function Group({ title, compact = false, children }) {
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-2.5 min-w-0">
       <p className="hud-label text-violet">{title}</p>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">{children}</div>
+      <div className={`grid grid-cols-1 ${compact ? '' : 'sm:grid-cols-2'} gap-2`}>{children}</div>
     </div>
   );
 }
 
-export default function SettingsPanel({ game, editable, onUpdate, onSetZone, pickMode, setPickMode }) {
+export default function SettingsPanel({ game, editable, compact = false, onUpdate, onSetZone, pickMode, setPickMode }) {
   const s = game.settings;
   const zone = game.zone;
   // Un nombre de chassés supérieur au nombre de joueurs rend la partie impossible à lancer.
@@ -111,7 +111,7 @@ export default function SettingsPanel({ game, editable, onUpdate, onSetZone, pic
   const ro = !editable;
 
   return (
-    <section className="panel p-4 space-y-5 animate-fade-in">
+    <section className="panel p-4 space-y-5 animate-fade-in min-w-0 overflow-hidden">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-ink flex items-center gap-2">
           <Settings2 className="w-4 h-4 text-cyan" />
@@ -151,7 +151,7 @@ export default function SettingsPanel({ game, editable, onUpdate, onSetZone, pic
         </div>
       </div>
 
-      <Group title="Joueurs et durée">
+      <Group compact={compact} title="Joueurs et durée">
         <NumberField
           label="Nombre de chassés"
           value={s.huntedCount}
@@ -172,7 +172,7 @@ export default function SettingsPanel({ game, editable, onUpdate, onSetZone, pic
         </div>
       </Group>
 
-      <Group title="Ralliement des chasseurs">
+      <Group compact={compact} title="Ralliement des chasseurs">
         <NumberField
           label="Temps pour rejoindre le point"
           unit="min"
@@ -184,14 +184,14 @@ export default function SettingsPanel({ game, editable, onUpdate, onSetZone, pic
         />
       </Group>
 
-      <Group title="Rétrécissement de la zone">
+      <Group compact={compact} title="Rétrécissement de la zone">
         <NumberField label="Nombre de paliers" value={s.shrinkSteps} min={0} disabled={ro} onCommit={(v) => set({ shrinkSteps: v })} hint="0 = zone fixe" />
         <NumberField label="Diamètre final" unit="m" step={10} value={s.finalRadiusMeters * 2} disabled={ro} onCommit={(v) => set({ finalRadiusMeters: v / 2 })} />
         <NumberField label="Durée d’un plateau" unit="min" step={0.5} value={min(s.holdSeconds)} disabled={ro} onCommit={(v) => set({ holdSeconds: v * 60 })} />
         <NumberField label="Durée d’un rétrécissement" unit="min" step={0.5} value={min(s.shrinkSeconds)} disabled={ro} onCommit={(v) => set({ shrinkSeconds: v * 60 })} />
       </Group>
 
-      <Group title="Tolérances">
+      <Group compact={compact} title="Tolérances">
         <NumberField
           label="Sortie de zone"
           unit="m"
@@ -210,7 +210,7 @@ export default function SettingsPanel({ game, editable, onUpdate, onSetZone, pic
         />
       </Group>
 
-      <Group title="Extraction des chassés">
+      <Group compact={compact} title="Extraction des chassés">
         <div className="sm:col-span-2">
           <Toggle label="Point d’extraction activé" checked={s.extractionEnabled} disabled={ro} onChange={(v) => set({ extractionEnabled: v })} />
         </div>
