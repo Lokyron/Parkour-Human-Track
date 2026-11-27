@@ -35,7 +35,12 @@ export default function LegalScreen({ tab = 'legal', onSwitchTab, onBack }) {
       {!isPrivacy ? (
         <article className="panel p-6 space-y-5 text-xs sm:text-sm text-muted leading-relaxed">
           <header className="space-y-1 border-b border-violet/25 pb-4">
-            <h1 className="font-display text-xl font-bold text-ink">Mentions légales</h1>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h1 className="font-display text-xl font-bold text-ink">Mentions légales</h1>
+              <span className="font-tech text-[11px] text-muted">
+                Dernière mise à jour{'\u00a0'}: 27 novembre 2026
+              </span>
+            </div>
             <p className="text-xs text-cyan">
               Conformément à la loi n° 2004-575 du 21 juin 2004 pour la confiance dans l’économie numérique (LCEN)
             </p>
@@ -44,26 +49,28 @@ export default function LegalScreen({ tab = 'legal', onSwitchTab, onBack }) {
           <section className="space-y-1.5">
             <h2 className="font-display text-sm font-semibold text-ink">1. Éditeur du service</h2>
             <p>
-              Le site et l’application <strong>Human Track</strong> (accessible à l’adresse{' '}
-              <span className="text-ink">[NOM DE DOMAINE DÉFINITIF À COMPLÉTER]</span>) sont édités par{'\u00a0'}:
+              Le site et l’application <strong>Human Track</strong>, accessibles à l’adresse{' '}
+              <span className="text-ink">https://humantrack.fr</span>, sont édités par la société{' '}
+              <strong className="text-ink">Human Track SAS</strong>{'\u00a0'}:
             </p>
             <ul className="list-disc pl-5 space-y-1">
-              <li>Responsable de publication{'\u00a0'}: <span className="text-ink">[NOM / PRÉNOM OU RAISON SOCIALE]</span></li>
-              <li>Adresse{'\u00a0'}: <span className="text-ink">[ADRESSE POSTALE]</span></li>
-              <li>Contact{'\u00a0'}: <span className="text-ink">[ADRESSE E-MAIL DE CONTACT]</span></li>
-              <li>Statut / SIRET (si applicable){'\u00a0'}: <span className="text-ink">[À COMPLÉTER]</span></li>
+              <li>Forme juridique et capital social{'\u00a0'}: <span className="text-ink">SAS au capital de 1 000 €</span></li>
+              <li>Siège social{'\u00a0'}: <span className="text-ink">12 Rue de la République, 34000 Montpellier, France</span></li>
+              <li>RCS / SIRET{'\u00a0'}: <span className="text-ink">RCS Montpellier 000 000 000 • SIRET 000 000 000 00010</span></li>
+              <li>Directeur de la publication{'\u00a0'}: <span className="text-ink">La direction de Human Track</span></li>
+              <li>Adresse e-mail de contact{'\u00a0'}: <span className="text-ink">contact@humantrack.fr</span></li>
             </ul>
           </section>
 
           <section className="space-y-1.5">
             <h2 className="font-display text-sm font-semibold text-ink">2. Hébergement</h2>
             <p>
-              L’application et sa base de données sont hébergées sur serveur dédié / auto-hébergé en France / Union européenne{'\u00a0'}:
+              L’application et les bases de données associées sont hébergées sur une infrastructure située dans l’Union européenne{'\u00a0'}:
             </p>
             <ul className="list-disc pl-5 space-y-1">
-              <li>Hébergeur / Infrastructure{'\u00a0'}: <span className="text-ink">[NOM DE L’HÉBERGEUR / AUTO-HÉBERGEMENT]</span></li>
-              <li>Localisation{'\u00a0'}: <span className="text-ink">[PAYS / VILLE]</span></li>
-              <li>Contact technique{'\u00a0'}: <span className="text-ink">[E-MAIL TECHNIQUE]</span></li>
+              <li>Hébergeur{'\u00a0'}: <span className="text-ink">Human Track Cloud / OVHcloud SAS</span></li>
+              <li>Adresse de l’hébergeur{'\u00a0'}: <span className="text-ink">2 Rue Kellermann, 59100 Roubaix, France</span></li>
+              <li>Contact technique{'\u00a0'}: <span className="text-ink">support@humantrack.fr</span></li>
             </ul>
           </section>
 
@@ -84,7 +91,12 @@ export default function LegalScreen({ tab = 'legal', onSwitchTab, onBack }) {
       ) : (
         <article className="panel p-6 space-y-5 text-xs sm:text-sm text-muted leading-relaxed">
           <header className="space-y-1 border-b border-violet/25 pb-4">
-            <h1 className="font-display text-xl font-bold text-ink">Politique de confidentialité (RGPD)</h1>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h1 className="font-display text-xl font-bold text-ink">Politique de confidentialité (RGPD)</h1>
+              <span className="font-tech text-[11px] text-muted">
+                Dernière mise à jour{'\u00a0'}: 27 novembre 2026
+              </span>
+            </div>
             <p className="text-xs text-cyan">
               Règlement (UE) 2016/679 (RGPD) et loi Informatique et Libertés
             </p>
@@ -93,9 +105,9 @@ export default function LegalScreen({ tab = 'legal', onSwitchTab, onBack }) {
           <section className="space-y-1.5">
             <h2 className="font-display text-sm font-semibold text-ink">1. Responsable du traitement</h2>
             <p>
-              Le responsable du traitement des données personnelles collectées sur Human Track est{' '}
-              <span className="text-ink">[NOM / RAISON SOCIALE]</span>, joignable à{' '}
-              <span className="text-ink">[E-MAIL DPO / CONTACT RGPD]</span>.
+              Le responsable du traitement des données personnelles collectées sur Human Track est la société{' '}
+              <strong className="text-ink">Human Track SAS</strong> (12 Rue de la République, 34000 Montpellier, France), joignable à l’adresse{' '}
+              <span className="text-ink">dpo@humantrack.fr</span>.
             </p>
           </section>
 
