@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Info, Shield } from 'lucide-react';
-import { AvatarPicker } from './AvatarBadge.jsx';
 import HumanTrackLogo from './HumanTrackLogo.jsx';
 import { ScanButton } from './QrScanner.jsx';
 
@@ -43,7 +42,6 @@ export default function AuthForms({
   const [pseudo, setPseudo] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [avatarId, setAvatarId] = useState('ghost');
   const [passwordConfirm, setPasswordConfirm] = useState('');
   const [rgpdAccepted, setRgpdAccepted] = useState(false);
 
@@ -124,7 +122,6 @@ export default function AuthForms({
         pseudo,
         email,
         phone,
-        avatarId,
         password,
         passwordConfirm,
       });
@@ -258,10 +255,6 @@ export default function AuthForms({
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-muted mb-1.5">Choisis ton avatar</label>
-            <AvatarPicker value={avatarId} onChange={setAvatarId} />
-          </div>
-          <div>
             <label className="block text-xs font-medium text-muted mb-1">Mot de passe *</label>
             <input
               type="password"
@@ -315,10 +308,6 @@ export default function AuthForms({
           <div>
             <label className="block text-xs font-medium text-muted mb-1">Téléphone (utile en cas de SOS)</label>
             <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="06 12 34 56 78" className={inputClass} />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-muted mb-1.5">Choisis ton avatar</label>
-            <AvatarPicker value={avatarId} onChange={setAvatarId} />
           </div>
           <div>
             <label className="block text-xs font-medium text-muted mb-1">Mot de passe *</label>

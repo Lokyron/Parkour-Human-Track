@@ -163,13 +163,12 @@ export default function DashboardScreen({
     <div className="min-h-screen max-w-2xl mx-auto px-4 py-6 space-y-6 animate-fade-in">
       <header className="panel flex items-center justify-between gap-3 px-4 py-3">
         <div className="flex items-center gap-3">
-          {!user.guest ? (
-            <AvatarBadge avatarId={user.avatarId} size="md" />
-          ) : (
-            <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-cyan/15 text-cyan border border-cyan/40">
-              <User className="w-5 h-5" />
-            </div>
-          )}
+          <AvatarBadge
+            avatarId={user.avatarId}
+            guest={Boolean(user.guest)}
+            initials={(user.pseudo || user.firstName || '?').slice(0, 2)}
+            size="md"
+          />
           <div>
             <p className="brand-title text-sm font-semibold">
               {user.pseudo || `${user.firstName} ${user.lastName}`.trim()}
