@@ -4,7 +4,7 @@ Chasse à l'homme géolocalisée en temps réel, pour animer des ateliers de par
 L'organisateur crée une partie, les joueurs la rejoignent en scannant un QR code, et tout
 le monde suit la traque sur une carte depuis son téléphone.
 
-![version](https://img.shields.io/badge/version-0.8.0-00e5ff)
+![version](https://img.shields.io/badge/version-0.11.0-00e5ff)
 
 ## Comment ça se joue
 
