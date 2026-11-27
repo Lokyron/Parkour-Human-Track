@@ -31,7 +31,6 @@ export default function DashboardScreen({
   const [huntedCount, setHuntedCount] = useState(1);
   const [organizerPlays, setOrganizerPlays] = useState(true);
   const [games, setGames] = useState([]);
-  const [users, setUsers] = useState([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
@@ -42,18 +41,12 @@ export default function DashboardScreen({
   const isOrganizer = !user.guest && user.platformRole === 'organizer';
 
   async function refreshData() {
+    if (!isOrganizer) return;
     try {
-      const [gRes, uRes] = await Promise.all([
-        isOrganizer ? fetch('/api/games') : Promise.resolve(null),
-        isOrganizer ? fetch('/api/users') : Promise.resolve(null),
-      ]);
-      if (gRes) {
+      const gRes = await fetch('/api/games');
+      if (gRes.ok) {
         const gData = await gRes.json();
         setGames(gData.games || []);
-      }
-      if (uRes) {
-        const uData = await uRes.json();
-        setUsers(uData.users || []);
       }
     } catch {
       // ignore
@@ -469,39 +462,6 @@ export default function DashboardScreen({
                 </div>
               );
             })}
-          </div>
-        </section>
-      )}
-
-      {isOrganizer && (
-        <section className="panel p-5 space-y-3 animate-fade-in">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-ink flex items-center gap-2">
-              <Users className="w-4 h-4 text-violet" />
-              Joueurs enregistrés ({users.length})
-            </h2>
-          </div>
-
-          <div className="space-y-1.5 max-h-52 overflow-y-auto animate-fade-in">
-            {users.map((u) => (
-              <div
-                key={u.id}
-                className="card-sub flex items-center justify-between px-3 py-2"
-              >
-                <div>
-                  <span className="text-xs font-medium text-ink">
-                    {u.firstName} {u.lastName}
-                  </span>
-                </div>
-                <span
-                  className={`badge ${
-                    u.platformRole === 'organizer' ? 'badge-violet' : 'badge-cyan'
-                  }`}
-                >
-                  {u.platformRole === 'organizer' ? 'Organisateur' : 'Participant'}
-                </span>
-              </div>
-            ))}
           </div>
         </section>
       )}

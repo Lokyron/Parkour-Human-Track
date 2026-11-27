@@ -1227,7 +1227,10 @@ app.post('/api/games/:code/join', (req, res) => {
   res.json({ user: publicUser(user), gameId: code });
 });
 
-app.get('/api/users', requireOrganizer, (_req, res) => {
+app.get('/api/users', (req, res) => {
+  if (!req.user?.isAdmin) {
+    return res.status(403).json({ error: 'Réservé à l’administrateur global.' });
+  }
   res.json({ users: listRegisteredUsers().map(publicUser) });
 });
 
