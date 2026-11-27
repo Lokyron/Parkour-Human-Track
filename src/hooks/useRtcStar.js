@@ -208,10 +208,7 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
       setVideoRequestPending(false);
       socket?.emit('rtc:state', { gameId, micOpen, videoOpen: next });
       if (next && !isGm && gmUserId) {
-        const pc = getOrCreatePc(gmUserId, true);
-        const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
-        socket?.emit('rtc:offer', { gameId, targetUserId: gmUserId, sdp: pc.localDescription });
+        getOrCreatePc(gmUserId, true);
       }
     } catch (err) {
       setRtcError(err.message || 'Impossible d’activer la caméra.');

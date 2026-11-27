@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { buzz } from '../../feedback.js';
 
+const TRACE_COLORS = ['#00e5ff', '#ff2a5f', '#a855f7', '#22c55e', '#f59e0b', '#ec4899'];
+
 export function useGmGame({ gameId, user, onLeave }) {
   const [game, setGame] = useState(null);
   const [socket, setSocket] = useState(null);
@@ -31,6 +33,10 @@ export function useGmGame({ gameId, user, onLeave }) {
     });
     s.on('disconnect', () => setSocketReady(false));
     s.on('game:state', (state) => {
+      if (state?.gmUserId && state.gmUserId !== user.id) {
+        onLeaveRef.current?.();
+        return;
+      }
       setGame(state);
       const activeHelps = (state.players || [])
         .filter((p) => p.help)
@@ -44,6 +50,7 @@ export function useGmGame({ gameId, user, onLeave }) {
       setHelpAlerts(activeHelps);
     });
     s.on('game:error', ({ message }) => setError(message || 'Erreur serveur.'));
+    s.on('connect_error', () => setError('Session expirée ou connexion impossible. Recharge la page.'));
     s.on('game:deleted', () => onLeaveRef.current?.());
     s.on('help:raised', (payload) => {
       buzz('help');
@@ -65,7 +72,21 @@ export function useGmGame({ gameId, user, onLeave }) {
     fetch(`/api/games/${encodeURIComponent(gameId)}/traces`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (!cancelled && d?.traces) setTraces(d.traces);
+        if (!cancelled && d?.traces) {
+          const playerMap = new Map((game?.players || []).map((p) => [p.userId, p]));
+          const list = Array.isArray(d.traces)
+            ? d.traces
+            : Object.entries(d.traces).map(([uid, pts], idx) => {
+                const p = playerMap.get(uid);
+                return {
+                  userId: uid,
+                  name: p?.pseudo || p?.firstName || uid,
+                  color: TRACE_COLORS[idx % TRACE_COLORS.length],
+                  points: (pts || []).map((pt) => [pt.lat, pt.lng]),
+                };
+              });
+          setTraces(list);
+        }
       })
       .catch(() => {});
     return () => {

@@ -1189,7 +1189,7 @@ app.post('/api/games/:code/join', (req, res) => {
     });
   }
   if (req.user && game.gmUserId && req.user.id === game.gmUserId) {
-    return res.status(403).json({ error: 'Le Game Master ne peut pas rejoindre la partie comme joueur.' });
+    return res.json({ user: publicUser(req.user), gameId: code, isGm: true });
   }
 
   let user = req.user;
@@ -1712,12 +1712,30 @@ io.on('connection', (socket) => {
       .map((x) => x.p);
     const usedCodes = new Set();
     shuffled.forEach((p, i) => {
-      Object.assign(p, newPlayer({ id: p.userId, firstName: p.firstName, lastName: p.lastName }, i < wanted ? 'hunted' : 'hunter', true), {
-        livePos: p.livePos,
-        lastSeenAt: p.lastSeenAt,
-        firstName: p.firstName,
-        lastName: p.lastName,
-      });
+      Object.assign(
+        p,
+        newPlayer(
+          {
+            id: p.userId,
+            firstName: p.firstName,
+            lastName: p.lastName,
+            pseudo: p.pseudo,
+            avatarId: p.avatarId,
+            phone: p.phone,
+          },
+          i < wanted ? 'hunted' : 'hunter',
+          true
+        ),
+        {
+          livePos: p.livePos,
+          lastSeenAt: p.lastSeenAt,
+          firstName: p.firstName,
+          lastName: p.lastName,
+          pseudo: p.pseudo,
+          avatarId: p.avatarId,
+          phone: p.phone,
+        }
+      );
       if (p.gameRole === 'hunted') {
         let c = randomCode(6);
         while (usedCodes.has(c)) c = randomCode(6);
@@ -2044,9 +2062,13 @@ io.on('connection', (socket) => {
 
   socket.on('disconnect', () => {
     const { gameId, userId } = socket.data || {};
-    if (gameId && userId && store.games[gameId]?.players[userId]) {
-      store.games[gameId].players[userId].connected = false;
+    const game = gameId ? store.games[gameId] : null;
+    if (game && userId && game.players[userId]) {
+      game.players[userId].connected = false;
       broadcastGame(gameId);
+    }
+    if (game && userId && game._rtcPeers?.delete(userId)) {
+      broadcastRtcPeers(game);
     }
   });
 });

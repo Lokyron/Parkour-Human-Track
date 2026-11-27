@@ -149,7 +149,7 @@ export default function DashboardScreen({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Partie introuvable');
-      onJoinGame(data.gameId);
+      onJoinGame(data.gameId, Boolean(data.isGm));
     } catch (err) {
       setError(err.message);
     }

@@ -83,16 +83,17 @@ export default function AdminClaimsScreen({ user, onUserUpdated, onBack, onLogou
 
   async function sendReply(e) {
     e.preventDefault();
-    if (!selectedId || !replyText.trim()) return;
+    const targetId = selectedClaim?.id;
+    if (!targetId || !replyText.trim()) return;
     try {
-      const res = await fetch(`/api/claims/${encodeURIComponent(selectedId)}/messages`, {
+      const res = await fetch(`/api/claims/${encodeURIComponent(targetId)}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ body: replyText }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Envoi impossible.');
-      setClaims((prev) => prev.map((c) => (c.id === selectedId ? data.claim : c)));
+      setClaims((prev) => prev.map((c) => (c.id === targetId ? data.claim : c)));
       setReplyText('');
     } catch (err) {
       setError(err.message);

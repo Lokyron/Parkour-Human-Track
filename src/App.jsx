@@ -88,6 +88,7 @@ function AppContent() {
       const r = parseRoute();
       setAuthMode(r.authMode);
       setActiveGameId(r.routeGameId);
+      if (!r.routeGameId) setActiveGameIsGm(false);
       if (r.path === '/mentions-legales') setLegalTab('legal');
       else if (r.path === '/confidentialite') setLegalTab('privacy');
       else setLegalTab(null);
@@ -212,6 +213,8 @@ function AppContent() {
     if (gameId) {
       enterGame(gameId, false);
     } else {
+      setActiveGameId(null);
+      setActiveGameIsGm(false);
       setView('dashboard');
       navigate('/', { replace: true });
     }

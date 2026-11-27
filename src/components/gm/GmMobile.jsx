@@ -49,11 +49,11 @@ export default function GmMobile({
     return `${p.pseudo || ''} ${p.firstName} ${p.lastName || ''}`.toLowerCase().includes(q);
   });
 
-  function handleMapClick(latlng) {
-    if (!pickZone) return;
+  function handleMapClick(lat, lng) {
+    if (!pickZone || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
     actions.setZone({
-      centerLat: latlng.lat,
-      centerLng: latlng.lng,
+      centerLat: lat,
+      centerLng: lng,
       radiusMeters: game.zone?.radiusMeters || 350,
     });
     setPickZone(false);
@@ -96,6 +96,11 @@ export default function GmMobile({
                 currentUserId={user.id}
                 zone={game.zone}
                 zoneNow={game.zoneNow}
+                points={[
+                  ...(game.rallyPoint ? [{ key: 'rally', ...game.rallyPoint, emoji: '📍', color: '#00e5ff', label: 'Ralliement' }] : []),
+                  ...(game.extraction ? [{ key: 'extraction', ...game.extraction, emoji: '🚁', color: '#a855f7', label: 'Extraction' }] : []),
+                  ...(game.reunionPoint || game.manualReunionPoint ? [{ key: 'reunion', ...(game.reunionPoint || game.manualReunionPoint), emoji: '🤝', color: '#22c55e', label: 'Retrouvailles' }] : []),
+                ]}
                 lastPingAt={game.lastPingAt}
                 traces={game.revealed ? traces : null}
                 alerts={helpAlerts.map((a) => ({ ...a, kind: 'help' }))}

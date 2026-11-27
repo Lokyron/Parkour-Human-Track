@@ -10,11 +10,6 @@ const MAP_STYLES = {
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
     attribution: '&copy; Esri',
   },
-  plan: {
-    label: 'Plan',
-    url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-    attribution: '&copy; OpenStreetMap',
-  },
 };
 
 function createPlayerIcon({ initials, kind, glowColor, pulse, outOfZone }) {
@@ -102,7 +97,6 @@ export default function GameMap({
   const tracesFittedRef = useRef(null);
   const hasCenteredRef = useRef(false);
   const onMapClickRef = useRef(onMapClick);
-  const [mapStyle, setMapStyle] = useState('satellite');
   const playersRef = useRef(players);
   const lastPingSeenRef = useRef(lastPingAt);
   const capturedSeenRef = useRef(null);
@@ -209,20 +203,6 @@ export default function GameMap({
     };
   }, []);
 
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-    if (tileLayerRef.current) {
-      map.removeLayer(tileLayerRef.current);
-    }
-    const style = MAP_STYLES[mapStyle] || MAP_STYLES.satellite;
-    tileLayerRef.current = L.tileLayer(style.url, {
-      attribution: style.attribution,
-      maxZoom: 19,
-    }).addTo(map);
-    tileLayerRef.current.bringToBack();
-  }, [mapStyle]);
-
   // Tracés : le sien pendant la partie, ceux de tous une fois la partie révélée
   useEffect(() => {
     const map = mapRef.current;
@@ -276,7 +256,7 @@ export default function GameMap({
     const bounds = [];
 
     // 1. Zone : terrain initial (pointillés) et zone actuelle (trait plein), prochain palier
-    if (zone?.centerLat && zone?.centerLng && zone?.radiusMeters) {
+    if (Number.isFinite(zone?.centerLat) && Number.isFinite(zone?.centerLng) && Number.isFinite(zone?.radiusMeters)) {
       const shrunk = zoneNow && zoneNow.radiusMeters < zone.radiusMeters - 1;
       L.circle([zone.centerLat, zone.centerLng], {
         radius: zone.radiusMeters,
@@ -444,24 +424,6 @@ export default function GameMap({
   return (
     <div className="relative w-full h-full min-h-[340px] rounded-2xl overflow-hidden border border-violet/30 shadow-2xl">
       <div ref={containerRef} className="w-full h-full" />
-
-      {/* Sélecteur de style de carte */}
-      <div className="absolute top-3 right-3 z-[400] flex items-center gap-1 bg-deep/85 backdrop-blur-md border border-violet/30 rounded-xl p-1 shadow-lg">
-        {Object.entries(MAP_STYLES).map(([key, cfg]) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => setMapStyle(key)}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition cursor-pointer ${
-              mapStyle === key
-                ? 'bg-cyan text-deep'
-                : 'text-ink/80 hover:text-white'
-            }`}
-          >
-            {cfg.label}
-          </button>
-        ))}
-      </div>
     </div>
   );
 }

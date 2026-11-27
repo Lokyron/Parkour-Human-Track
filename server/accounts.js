@@ -436,6 +436,12 @@ export function recordGameHistory(game, accountLookup) {
     else if (game.winner === p.gameRole) outcome = 'won';
     else if (game.winner && game.winner !== 'draw') outcome = 'lost';
 
+    const normalizedStats = {
+      ...(p.stats || {}),
+      capturesCount: Number(p.captures || p.stats?.capturesCount || 0),
+      distanceMeters: Math.round(Number(p.distanceMeters || p.stats?.distanceM || p.stats?.distanceMeters || 0)),
+      movingSeconds: Math.round(Number(p.stats?.movingSeconds || (p.stats?.movingMs || 0) / 1000)),
+    };
     const role = (game.gmUserId || game.organizerId) === p.userId ? 'organizer' : 'player';
     stmt.run(
       game.id,
@@ -447,7 +453,7 @@ export function recordGameHistory(game, accountLookup) {
       outcome,
       startedAt,
       finishedAt,
-      JSON.stringify(p.stats || {})
+      JSON.stringify(normalizedStats)
     );
   }
 

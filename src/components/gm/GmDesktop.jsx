@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { QRCodeSVG } from 'qrcode.react';
 import {
   ArrowLeft,
   LifeBuoy,
@@ -7,6 +8,7 @@ import {
   Monitor,
   Phone,
   Play,
+  QrCode,
   Radar,
   RotateCcw,
   Shrink,
@@ -14,6 +16,7 @@ import {
   Square,
   UserX,
   Eye,
+  X,
 } from 'lucide-react';
 import GameMap from '../GameMap.jsx';
 import SettingsPanel from '../SettingsPanel.jsx';
@@ -23,8 +26,8 @@ function buildMapPoints(game) {
   if (game?.rallyPoint) {
     pts.push({ key: 'rally', ...game.rallyPoint, emoji: '📍', color: '#00e5ff', label: 'Point de ralliement' });
   }
-  if (game?.extractionPoint) {
-    pts.push({ key: 'extraction', ...game.extractionPoint, emoji: '🚁', color: '#a855f7', label: 'Extraction' });
+  if (game?.extraction) {
+    pts.push({ key: 'extraction', ...game.extraction, emoji: '🚁', color: '#a855f7', label: 'Extraction' });
   }
   if (game?.reunionPoint || game?.manualReunionPoint) {
     const rp = game.reunionPoint || game.manualReunionPoint;
@@ -51,21 +54,36 @@ export default function GmDesktop({
   const [announceTitle, setAnnounceTitle] = useState('');
   const [announceBody, setAnnounceBody] = useState('');
   const [delegateTarget, setDelegateTarget] = useState(null);
+  const [showInvite, setShowInvite] = useState(false);
+
+  useEffect(() => {
+    if (game?.zone?.radiusMeters) setZoneRadius(game.zone.radiusMeters);
+  }, [game?.zone?.radiusMeters]);
 
   if (!game) {
     return (
       <div className="min-h-screen flex items-center justify-center font-tech text-sm text-muted">
-        Connexion au poste Game Master...
+        {error ? (
+          <div className="panel p-5 text-center space-y-3">
+            <p className="text-danger">{error}</p>
+            <button type="button" onClick={onLeave} className="btn-cyber btn-ghost px-4 min-h-10 text-xs">
+              Retour
+            </button>
+          </div>
+        ) : (
+          'Connexion au poste Game Master...'
+        )}
       </div>
     );
   }
 
-  function handleMapClick(latlng) {
+  function handleMapClick(lat, lng) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
     if (pickMode === 'zone') {
-      actions.setZone({ centerLat: latlng.lat, centerLng: latlng.lng, radiusMeters: Number(zoneRadius) || 350 });
+      actions.setZone({ centerLat: lat, centerLng: lng, radiusMeters: Number(zoneRadius) || 350 });
       setPickMode(null);
     } else if (pickMode === 'reunion') {
-      actions.setReunionPoint({ lat: latlng.lat, lng: latlng.lng });
+      actions.setReunionPoint({ lat, lng });
       setPickMode(null);
     }
   }
@@ -97,9 +115,14 @@ export default function GmDesktop({
             </p>
           </div>
         </div>
-        <button type="button" onClick={toggleViewport} className="btn-cyber btn-ghost px-3 min-h-10 text-xs inline-flex items-center gap-1.5">
-          <Smartphone className="w-3.5 h-3.5" /> Vue mobile
-        </button>
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={() => setShowInvite(true)} className="btn-cyber btn-primary px-3 min-h-10 text-xs inline-flex items-center gap-1.5">
+            <QrCode className="w-3.5 h-3.5" /> Inviter ({game.id})
+          </button>
+          <button type="button" onClick={toggleViewport} className="btn-cyber btn-ghost px-3 min-h-10 text-xs inline-flex items-center gap-1.5">
+            <Smartphone className="w-3.5 h-3.5" /> Vue mobile
+          </button>
+        </div>
       </header>
 
       {error && (
@@ -169,7 +192,7 @@ export default function GmDesktop({
             </div>
           </div>
 
-          <div className="flex-1 min-h-[380px] rounded-xl overflow-hidden border border-violet/30">
+          <div className="h-[460px] lg:h-[580px] rounded-xl overflow-hidden border border-violet/30">
             <GameMap
               players={players}
               currentUserId={user.id}
@@ -243,10 +266,17 @@ export default function GmDesktop({
                         </button>
                       )
                     )}
-                    {game.status === 'lobby' && !p.guest && (
-                      <button type="button" onClick={() => setDelegateTarget(p)} className="btn-cyber btn-ghost px-2.5 min-h-8 text-[11px] text-violet">
-                        Déléguer GM
-                      </button>
+                    {game.status === 'lobby' && (
+                      <>
+                        {!p.guest && (
+                          <button type="button" onClick={() => setDelegateTarget(p)} className="btn-cyber btn-ghost px-2.5 min-h-8 text-[11px] text-violet">
+                            Déléguer GM
+                          </button>
+                        )}
+                        <button type="button" onClick={() => actions.removePlayer(p.userId)} className="btn-cyber btn-ghost px-2.5 min-h-8 text-[11px] text-danger">
+                          Retirer
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
@@ -271,7 +301,10 @@ export default function GmDesktop({
                 editable={true}
                 compact={true}
                 onUpdate={(patch) => actions.updateSettings(patch)}
-                onSetZone={(zone) => actions.setZone(zone)}
+                onSetZone={(zone, pendingRadius) => {
+                  if (pendingRadius) setZoneRadius(pendingRadius);
+                  if (zone) actions.setZone(zone);
+                }}
                 pickMode={pickMode}
                 setPickMode={setPickMode}
               />
@@ -344,6 +377,31 @@ export default function GmDesktop({
           {commsSlot}
         </section>
       </div>
+
+      {showInvite && (
+        <div
+          className="fixed inset-0 z-[2100] bg-deep/95 backdrop-blur-md flex flex-col items-center justify-center px-4 py-8 text-center"
+          onClick={() => setShowInvite(false)}
+        >
+          <button
+            type="button"
+            onClick={() => setShowInvite(false)}
+            className="btn-cyber btn-ghost absolute top-4 right-4 p-2 min-h-[44px] min-w-[44px] flex items-center justify-center"
+            aria-label="Fermer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <p className="font-display text-lg font-semibold text-ink mb-1">{game.name}</p>
+          <p className="text-sm text-muted mb-5">Scanne le QR code pour rejoindre la partie</p>
+          <div className="bg-white p-4 rounded-2xl" onClick={(e) => e.stopPropagation()}>
+            <QRCodeSVG
+              value={`${typeof window !== 'undefined' ? window.location.origin : ''}/?join=${game.id}`}
+              size={280}
+            />
+          </div>
+          <p className="font-tech text-4xl font-bold tracking-[0.3em] text-cyan mt-5">{game.id}</p>
+        </div>
+      )}
 
       {delegateTarget && (
         <div className="fixed inset-0 z-[2100] bg-deep/90 backdrop-blur-md flex items-center justify-center px-4" onClick={() => setDelegateTarget(null)}>
