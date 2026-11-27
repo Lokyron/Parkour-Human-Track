@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ScanButton } from './QrScanner.jsx';
+import { AvatarBadge } from './AvatarBadge.jsx';
 import {
   Plus,
   LogIn,
@@ -162,19 +163,13 @@ export default function DashboardScreen({
     <div className="min-h-screen max-w-2xl mx-auto px-4 py-6 space-y-6 animate-fade-in">
       <header className="panel flex items-center justify-between gap-3 px-4 py-3">
         <div className="flex items-center gap-3">
-          <div
-            className={`w-10 h-10 rounded-xl flex items-center justify-center ${
-              isOrganizer
-                ? 'bg-violet/15 text-violet border border-violet/40'
-                : 'bg-cyan/15 text-cyan border border-cyan/40'
-            }`}
-          >
-            {isOrganizer ? (
-              <Shield className="w-5 h-5" />
-            ) : (
+          {!user.guest ? (
+            <AvatarBadge avatarId={user.avatarId} size="md" />
+          ) : (
+            <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-cyan/15 text-cyan border border-cyan/40">
               <User className="w-5 h-5" />
-            )}
-          </div>
+            </div>
+          )}
           <div>
             <p className="brand-title text-sm font-semibold">
               {user.pseudo || `${user.firstName} ${user.lastName}`.trim()}
@@ -192,7 +187,7 @@ export default function DashboardScreen({
               className="btn-cyber btn-admin inline-flex items-center gap-1.5 text-xs min-h-[44px] px-3 cursor-pointer"
             >
               <Shield className="w-3.5 h-3.5" />
-              Réclamations
+              Dashboard Admin
             </button>
           )}
           {!user.guest && !user.isAdmin && onOpenAccount && (

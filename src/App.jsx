@@ -361,6 +361,7 @@ function AppContent() {
         {updateBanner}
         <AccountScreen
           user={user}
+          onUserUpdated={(next) => setUser(next)}
           onOpenLegal={openLegal}
           onAccountDeleted={() => {
             setUser(null);

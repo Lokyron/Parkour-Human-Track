@@ -41,6 +41,7 @@ import {
   userIdFromCookieHeader,
 } from './auth.js';
 import {
+  addClaimMessage,
   authenticateAccount,
   consumePasswordResetToken,
   createAccount,
@@ -51,6 +52,7 @@ import {
   deleteUserHistoryEntry,
   ensureGlobalAdmin,
   exportUserData,
+  getClaimById,
   getUserAggregateStats,
   getUserById,
   getUserHistory,
@@ -62,6 +64,7 @@ import {
   purgeOldGameHistory,
   recordGameHistory,
   updateClaim,
+  updateUserAvatar,
 } from './accounts.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -208,6 +211,7 @@ function publicUser(u) {
     firstName: u.firstName,
     lastName: u.lastName || '',
     pseudo: u.pseudo || u.firstName,
+    avatarId: u.avatarId || 'ghost',
     platformRole: u.platformRole,
     isAdmin: Boolean(u.isAdmin),
     guest: Boolean(u.guest),
@@ -267,6 +271,7 @@ function newPlayer(user, gameRole, connected) {
     firstName: user.firstName,
     lastName: user.lastName || '',
     pseudo: user.pseudo || user.firstName,
+    avatarId: user.avatarId || 'ghost',
     phone: user.phone || '',
     gameRole: gameRole === 'hunted' ? 'hunted' : 'hunter',
     captured: false,
@@ -373,6 +378,7 @@ function sanitizeGameForUser(game, viewerUserId) {
       pseudo: p.pseudo || p.firstName,
       phone: isManager ? p.phone || '' : undefined,
       guest: Boolean(findUser(p.userId)?.guest),
+      avatarId: p.avatarId || findUser(p.userId)?.avatarId || 'ghost',
       gameRole: p.gameRole,
       captured: Boolean(p.captured),
       capturedAt: p.capturedAt || null,
@@ -465,16 +471,64 @@ function sanitizeGameForUser(game, viewerUserId) {
   };
 }
 
+function buildAdminStats() {
+  const allGames = Object.values(store.games);
+  let lobbyGames = 0;
+  let runningGames = 0;
+  let finishedGames = 0;
+  let connectedPlayers = 0;
+
+  const games = allGames
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+    .map((g) => {
+      if (g.status === 'lobby') lobbyGames += 1;
+      else if (g.status === 'running') runningGames += 1;
+      else if (g.status === 'finished') finishedGames += 1;
+      const plist = Object.values(g.players || {});
+      const online = plist.filter((p) => p.connected).length;
+      connectedPlayers += online;
+      return {
+        id: g.id,
+        name: g.name,
+        status: g.status,
+        playerCount: plist.length,
+        connectedCount: online,
+        createdAt: g.createdAt,
+        startedAt: g.startedAt || null,
+      };
+    });
+
+  const claims = listAllClaims();
+  const openClaims = claims.filter((c) => c.status !== 'resolved').length;
+
+  return {
+    totalGames: allGames.length,
+    lobbyGames,
+    runningGames,
+    finishedGames,
+    connectedPlayers,
+    registeredUsers: listRegisteredUsers().length,
+    openClaims,
+    games,
+  };
+}
+
+function broadcastAdminStats() {
+  io.to('admin:global').emit('admin:stats', buildAdminStats());
+}
+
 function broadcastGame(gameId) {
   const game = store.games[gameId];
   if (!game) return;
   const room = io.sockets.adapter.rooms.get(`game:${gameId}`);
-  if (!room) return;
-  for (const socketId of room) {
-    const sock = io.sockets.sockets.get(socketId);
-    if (!sock) continue;
-    sock.emit('game:state', sanitizeGameForUser(game, sock.data.userId));
+  if (room) {
+    for (const socketId of room) {
+      const sock = io.sockets.sockets.get(socketId);
+      if (!sock) continue;
+      sock.emit('game:state', sanitizeGameForUser(game, sock.data.userId));
+    }
   }
+  broadcastAdminStats();
 }
 
 function emitToUser(gameId, userId, event, payload) {
@@ -735,12 +789,12 @@ app.post('/api/auth/register', (req, res) => {
   if (isRateLimited(key)) {
     return res.status(429).json({ error: 'Trop de tentatives. Réessaie dans quelques minutes.' });
   }
-  const { firstName, lastName, pseudo, email, phone, password, passwordConfirm } = req.body || {};
+  const { firstName, lastName, pseudo, email, phone, password, passwordConfirm, avatarId } = req.body || {};
   if (password !== passwordConfirm) {
     recordFailure(key);
     return res.status(400).json({ error: 'Les deux mots de passe ne correspondent pas.' });
   }
-  const result = createAccount({ firstName, lastName, pseudo, email, phone, password });
+  const result = createAccount({ firstName, lastName, pseudo, email, phone, password, avatarId });
   if (result.error) {
     recordFailure(key);
     return res.status(400).json({ error: result.error });
@@ -877,6 +931,15 @@ app.delete('/api/me', (req, res) => {
   res.json({ ok: true });
 });
 
+app.patch('/api/me/avatar', (req, res) => {
+  if (!req.user || req.user.guest) {
+    return res.status(401).json({ error: 'Authentification requise.' });
+  }
+  const result = updateUserAvatar(req.user.id, req.body?.avatarId);
+  if (result.error) return res.status(400).json({ error: result.error });
+  res.json({ user: selfUser(result.user) });
+});
+
 app.get('/api/me/claims', (req, res) => {
   if (!req.user || req.user.guest) {
     return res.status(401).json({ error: 'Connecte-toi avec un compte pour consulter tes réclamations.' });
@@ -895,6 +958,29 @@ app.post('/api/claims', (req, res) => {
     message: req.body?.message,
   });
   if (result.error) return res.status(400).json({ error: result.error });
+  io.to('admin:global').emit('admin:claim', result.claim);
+  broadcastAdminStats();
+  res.status(201).json({ claim: result.claim });
+});
+
+app.post('/api/claims/:id/messages', (req, res) => {
+  if (!req.user || req.user.guest) {
+    return res.status(401).json({ error: 'Authentification requise.' });
+  }
+  const existing = getClaimById(req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Conversation introuvable.' });
+  if (!req.user.isAdmin && existing.userId !== req.user.id) {
+    return res.status(403).json({ error: 'Accès refusé.' });
+  }
+  const result = addClaimMessage({
+    claimId: existing.id,
+    senderId: req.user.id,
+    senderRole: req.user.isAdmin ? 'admin' : 'user',
+    body: req.body?.body,
+  });
+  if (result.error) return res.status(400).json({ error: result.error });
+  io.to('admin:global').emit('admin:claim', result.claim);
+  io.to(`user:${existing.userId}`).emit('claim:update', result.claim);
   res.status(201).json({ claim: result.claim });
 });
 
@@ -902,7 +988,7 @@ app.get('/api/admin/claims', (req, res) => {
   if (!req.user?.isAdmin) {
     return res.status(403).json({ error: 'Réservé à l’administrateur global.' });
   }
-  res.json({ claims: listAllClaims() });
+  res.json({ claims: listAllClaims(), stats: buildAdminStats() });
 });
 
 app.patch('/api/admin/claims/:id', (req, res) => {
@@ -915,6 +1001,9 @@ app.patch('/api/admin/claims/:id', (req, res) => {
     adminNote: req.body?.adminNote,
   });
   if (!updated) return res.status(404).json({ error: 'Réclamation introuvable.' });
+  io.to('admin:global').emit('admin:claim', updated);
+  io.to(`user:${updated.userId}`).emit('claim:update', updated);
+  broadcastAdminStats();
   res.json({ claim: updated });
 });
 
@@ -1187,6 +1276,15 @@ io.use((socket, next) => {
 });
 
 io.on('connection', (socket) => {
+  socket.join(`user:${socket.data.userId}`);
+
+  socket.on('admin:join', () => {
+    const u = findUser(socket.data.userId);
+    if (!u?.isAdmin) return;
+    socket.join('admin:global');
+    socket.emit('admin:stats', buildAdminStats());
+  });
+
   // Renvoie la partie si l'émetteur en est l'organisateur, sinon null.
   function organizerGame(gameId) {
     const game = store.games[String(gameId || '').toUpperCase()];

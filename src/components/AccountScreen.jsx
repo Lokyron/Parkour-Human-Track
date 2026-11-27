@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Award, Compass, Download, Flag, History, Mail, MessageSquareWarning, Phone, Trash2, User } from 'lucide-react';
+import { io } from 'socket.io-client';
+import { ArrowLeft, Award, Compass, Download, Flag, History, Mail, MessageSquareWarning, Phone, Send, Trash2 } from 'lucide-react';
+import { AvatarBadge, AvatarPicker } from './AvatarBadge.jsx';
 
 const OUTCOME_LABEL = {
   won: { label: 'Victoire', cls: 'badge-cyan' },
@@ -22,7 +24,7 @@ function formatDuration(seconds) {
   return `${m} min ${String(s).padStart(2, '0')} s`;
 }
 
-export default function AccountScreen({ user, onBack, onAccountDeleted, onOpenLegal }) {
+export default function AccountScreen({ user, onBack, onAccountDeleted, onUserUpdated, onOpenLegal }) {
   const [loading, setLoading] = useState(true);
   const [history, setHistory] = useState([]);
   const [stats, setStats] = useState(null);
@@ -31,6 +33,7 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onOpenLe
   const [claimGameId, setClaimGameId] = useState('');
   const [claimMessage, setClaimMessage] = useState('');
   const [claimFeedback, setClaimFeedback] = useState('');
+  const [replyDrafts, setReplyDrafts] = useState({});
   const [deleteConfirm, setDeleteConfirm] = useState('');
   const [deleteError, setDeleteError] = useState('');
   const [deletingAccount, setDeletingAccount] = useState(false);
@@ -58,7 +61,55 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onOpenLe
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
-    async function handleDeleteHistoryItem(id) {
+
+    const s = io({ transports: ['websocket', 'polling'] });
+    s.on('claim:update', (updated) => {
+      setClaims((prev) => {
+        const exists = prev.some((c) => c.id === updated.id);
+        return exists ? prev.map((c) => (c.id === updated.id ? updated : c)) : [updated, ...prev];
+      });
+    });
+
+    return () => {
+      cancelled = true;
+      s.disconnect();
+    };
+  }, [user.id]);
+
+  async function handleAvatarChange(nextAvatarId) {
+    try {
+      const res = await fetch('/api/me/avatar', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ avatarId: nextAvatarId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.user) onUserUpdated?.(data.user);
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleClaimReply(claimId) {
+    const body = (replyDrafts[claimId] || '').trim();
+    if (!body) return;
+    try {
+      const res = await fetch(`/api/claims/${encodeURIComponent(claimId)}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ body }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.claim) {
+        setClaims((prev) => prev.map((c) => (c.id === claimId ? data.claim : c)));
+        setReplyDrafts((prev) => ({ ...prev, [claimId]: '' }));
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleDeleteHistoryItem(id) {
     try {
       const res = await fetch(`/api/me/history/${encodeURIComponent(id)}`, { method: 'DELETE' });
       if (res.ok) setHistory((prev) => prev.filter((item) => item.id !== id));
@@ -98,11 +149,6 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onOpenLe
       setDeletingAccount(false);
     }
   }
-
-  return () => {
-      cancelled = true;
-    };
-  }, [user.id]);
 
   async function handleSubmitClaim(e) {
     e.preventDefault();
@@ -180,17 +226,19 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onOpenLe
         <ArrowLeft className="w-4 h-4" /> Retour au tableau de bord
       </button>
 
-      <section className="panel p-5 space-y-3">
+      <section className="panel p-5 space-y-4">
         <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-xl bg-cyan/10 border border-cyan/30 text-cyan flex items-center justify-center">
-            <User className="w-5 h-5" />
-          </div>
+          <AvatarBadge avatarId={user.avatarId} size="lg" />
           <div>
             <h1 className="font-display text-lg font-bold text-ink">{user.pseudo || user.firstName}</h1>
             <p className="text-xs text-muted">
               {user.firstName} {user.lastName}
             </p>
           </div>
+        </div>
+        <div>
+          <p className="text-xs text-muted mb-2">Avatar du profil</p>
+          <AvatarPicker value={user.avatarId || 'ghost'} onChange={handleAvatarChange} />
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-muted pt-1">
           {user.email && (
@@ -395,16 +443,47 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onOpenLe
         </form>
 
         {claims.length > 0 && (
-          <div className="space-y-2 pt-2 border-t border-violet/20">
+          <div className="space-y-3 pt-2 border-t border-violet/20">
             {claims.map((c) => (
-              <div key={c.id} className="card-sub p-3 space-y-1">
+              <div key={c.id} className="card-sub p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-ink">{c.subject}</span>
                   <span className="badge badge-muted">{c.status}</span>
                 </div>
-                <p className="text-xs text-muted">{c.message}</p>
-                {c.adminNote && (
-                  <p className="text-xs text-cyan pt-1">Réponse admin{'\u00a0'}: {c.adminNote}</p>
+                <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                  {(c.messages || [{ id: c.id, senderRole: 'user', body: c.message, createdAt: c.createdAt }]).map((m) => (
+                    <div
+                      key={m.id}
+                      className={`p-2 rounded-lg text-xs ${
+                        m.senderRole === 'admin'
+                          ? 'bg-violet/15 border border-violet/35 text-ink'
+                          : 'bg-deep/60 border border-cyan/20 text-muted'
+                      }`}
+                    >
+                      <span className="text-[10px] font-medium block mb-0.5 text-cyan">
+                        {m.senderRole === 'admin' ? 'Administrateur' : 'Moi'}
+                      </span>
+                      {m.body}
+                    </div>
+                  ))}
+                </div>
+                {c.status !== 'resolved' && (
+                  <div className="flex gap-2 pt-1">
+                    <input
+                      type="text"
+                      value={replyDrafts[c.id] || ''}
+                      onChange={(e) => setReplyDrafts((prev) => ({ ...prev, [c.id]: e.target.value }))}
+                      placeholder="Répondre..."
+                      className="neon-input flex-1 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleClaimReply(c.id)}
+                      className="btn-cyber btn-primary px-3 min-h-9 text-xs inline-flex items-center gap-1"
+                    >
+                      <Send className="w-3 h-3" />
+                    </button>
+                  </div>
                 )}
               </div>
             ))}

@@ -69,6 +69,13 @@ function ensureDb(dbPath) {
       emailVerifiedAt INTEGER,
       createdAt INTEGER NOT NULL
     );
+  `);
+  // Migration douce : ajouter avatarId si la base existait déjà avant cette colonne.
+  const cols = db.prepare('PRAGMA table_info(users)').all();
+  if (!cols.some((c) => c.name === 'avatarId')) {
+    db.exec("ALTER TABLE users ADD COLUMN avatarId TEXT NOT NULL DEFAULT 'ghost'");
+  }
+  db.exec(`
 
     CREATE TABLE IF NOT EXISTS password_resets (
       tokenHash TEXT PRIMARY KEY,
@@ -110,6 +117,18 @@ function ensureDb(dbPath) {
     );
 
     CREATE INDEX IF NOT EXISTS idx_claims_status ON claims (status, createdAt DESC);
+
+    CREATE TABLE IF NOT EXISTS claim_messages (
+      id TEXT PRIMARY KEY,
+      claimId TEXT NOT NULL,
+      senderId TEXT NOT NULL,
+      senderRole TEXT NOT NULL,
+      body TEXT NOT NULL,
+      createdAt INTEGER NOT NULL,
+      FOREIGN KEY (claimId) REFERENCES claims(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_claim_messages_claim ON claim_messages (claimId, createdAt ASC);
   `);
   return db;
 }
@@ -192,6 +211,7 @@ function rowToUser(row) {
     isAdmin: Boolean(row.isAdmin),
     mustResetPassword: Boolean(row.mustResetPassword),
     emailVerifiedAt: row.emailVerifiedAt || null,
+    avatarId: row.avatarId || 'ghost',
     createdAt: row.createdAt,
     guest: false,
   };
@@ -223,7 +243,11 @@ export function listRegisteredUsers() {
   return rows.map(rowToUser);
 }
 
-export function createAccount({ firstName, lastName, pseudo, email, phone, password }) {
+export const ALLOWED_AVATARS = new Set([
+  'ghost', 'viper', 'falcon', 'phantom', 'cyber', 'scout', 'radar', 'nova',
+]);
+
+export function createAccount({ firstName, lastName, pseudo, email, phone, password, avatarId = 'ghost' }) {
   const d = ensureDb();
   const cleanFirst = String(firstName || '').trim().slice(0, 40);
   const cleanLast = String(lastName || '').trim().slice(0, 40);
@@ -252,16 +276,23 @@ export function createAccount({ firstName, lastName, pseudo, email, phone, passw
 
   const id = crypto.randomUUID();
   const now = Date.now();
+  const cleanAvatar = ALLOWED_AVATARS.has(avatarId) ? avatarId : 'ghost';
   const { hash, salt, params } = hashPassword(password);
 
   d.prepare(`
     INSERT INTO users (
       id, firstName, lastName, pseudo, email, phone, platformRole, isAdmin,
-      passwordHash, passwordSalt, passwordParams, mustResetPassword, createdAt
-    ) VALUES (?, ?, ?, ?, ?, ?, 'organizer', 0, ?, ?, ?, 0, ?)
-  `).run(id, cleanFirst, cleanLast, cleanPseudo, cleanEmail, cleanPhone, hash, salt, params, now);
+      passwordHash, passwordSalt, passwordParams, mustResetPassword, avatarId, createdAt
+    ) VALUES (?, ?, ?, ?, ?, ?, 'organizer', 0, ?, ?, ?, 0, ?, ?)
+  `).run(id, cleanFirst, cleanLast, cleanPseudo, cleanEmail, cleanPhone, hash, salt, params, cleanAvatar, now);
 
   return { user: getUserById(id) };
+}
+
+export function updateUserAvatar(userId, avatarId) {
+  if (!ALLOWED_AVATARS.has(avatarId)) return { error: 'Avatar invalide.' };
+  ensureDb().prepare('UPDATE users SET avatarId = ? WHERE id = ?').run(avatarId, userId);
+  return { user: getUserById(userId) };
 }
 
 export function authenticateAccount(identifier, password) {
@@ -497,34 +528,76 @@ export function createClaim({ userId, gameId = '', subject, message }) {
   if (!cleanSubject || !cleanMessage) {
     return { error: 'Le sujet et le message sont obligatoires.' };
   }
+  const d = ensureDb();
   const id = crypto.randomUUID();
   const now = Date.now();
-  ensureDb()
-    .prepare(`
+  d.prepare(`
       INSERT INTO claims (id, userId, gameId, subject, message, status, adminNote, createdAt, updatedAt)
       VALUES (?, ?, ?, ?, ?, 'open', '', ?, ?)
     `)
     .run(id, userId, cleanGame, cleanSubject, cleanMessage, now, now);
 
-  return { claim: ensureDb().prepare('SELECT * FROM claims WHERE id = ?').get(id) };
+  d.prepare(`
+      INSERT INTO claim_messages (id, claimId, senderId, senderRole, body, createdAt)
+      VALUES (?, ?, ?, 'user', ?, ?)
+    `)
+    .run(crypto.randomUUID(), id, userId, cleanMessage, now);
+
+  return { claim: getClaimById(id) };
+}
+
+export function getClaimById(id) {
+  const claim = ensureDb()
+    .prepare(`
+      SELECT c.*, u.pseudo AS authorPseudo, u.email AS authorEmail, u.avatarId AS authorAvatarId
+      FROM claims c
+      JOIN users u ON u.id = c.userId
+      WHERE c.id = ?
+    `)
+    .get(id);
+  if (!claim) return null;
+  const messages = ensureDb()
+    .prepare('SELECT * FROM claim_messages WHERE claimId = ? ORDER BY createdAt ASC')
+    .all(id);
+  return { ...claim, messages };
+}
+
+export function addClaimMessage({ claimId, senderId, senderRole, body }) {
+  const cleanBody = String(body || '').trim().slice(0, 2000);
+  if (!cleanBody) return { error: 'Le message ne peut pas être vide.' };
+  const d = ensureDb();
+  const existing = d.prepare('SELECT * FROM claims WHERE id = ?').get(claimId);
+  if (!existing) return { error: 'Conversation introuvable.' };
+
+  const now = Date.now();
+  d.prepare(`
+      INSERT INTO claim_messages (id, claimId, senderId, senderRole, body, createdAt)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `)
+    .run(crypto.randomUUID(), claimId, senderId, senderRole === 'admin' ? 'admin' : 'user', cleanBody, now);
+
+  const nextStatus = senderRole === 'admin' && existing.status === 'open' ? 'in_review' : existing.status;
+  d.prepare('UPDATE claims SET updatedAt = ?, status = ? WHERE id = ?').run(now, nextStatus, claimId);
+
+  return { claim: getClaimById(claimId) };
 }
 
 export function listUserClaims(userId) {
-  return ensureDb()
-    .prepare('SELECT * FROM claims WHERE userId = ? ORDER BY createdAt DESC LIMIT 50')
+  const rows = ensureDb()
+    .prepare('SELECT id FROM claims WHERE userId = ? ORDER BY updatedAt DESC LIMIT 50')
     .all(userId);
+  return rows.map((r) => getClaimById(r.id)).filter(Boolean);
 }
 
 export function listAllClaims() {
-  return ensureDb()
+  const rows = ensureDb()
     .prepare(`
-      SELECT c.*, u.pseudo AS authorPseudo, u.email AS authorEmail
-      FROM claims c
-      JOIN users u ON u.id = c.userId
-      ORDER BY CASE c.status WHEN 'open' THEN 0 WHEN 'in_review' THEN 1 ELSE 2 END, c.createdAt DESC
+      SELECT id FROM claims
+      ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'in_review' THEN 1 ELSE 2 END, updatedAt DESC
       LIMIT 200
     `)
     .all();
+  return rows.map((r) => getClaimById(r.id)).filter(Boolean);
 }
 
 export function updateClaim({ id, status, adminNote }) {
@@ -536,7 +609,7 @@ export function updateClaim({ id, status, adminNote }) {
     .prepare('UPDATE claims SET status = ?, adminNote = ?, updatedAt = ? WHERE id = ?')
     .run(nextStatus, note, now, id);
   if (!res.changes) return null;
-  return ensureDb().prepare('SELECT * FROM claims WHERE id = ?').get(id);
+  return getClaimById(id);
 }
 
 export function deleteUserHistoryEntry(userId, historyId) {
