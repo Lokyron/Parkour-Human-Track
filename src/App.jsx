@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react';
 import AuthScreen from './components/AuthScreen.jsx';
 import DashboardScreen from './components/DashboardScreen.jsx';
 import GameRoom from './components/GameRoom.jsx';
+import { registerServiceWorker } from './pwa.js';
 
 export default function App() {
   const [user, setUser] = useState(null);
   const [checking, setChecking] = useState(true);
   const [activeGameId, setActiveGameId] = useState(null);
   const [captureNotice, setCaptureNotice] = useState(null);
+  const [applyUpdate, setApplyUpdate] = useState(null);
   const [initialCapture] = useState(() => {
     const q = new URLSearchParams(window.location.search);
     const code = q.get('capture');
@@ -17,6 +19,11 @@ export default function App() {
     const join = new URLSearchParams(window.location.search).get('join');
     return join ? join.toUpperCase() : '';
   });
+
+  // Service worker : installé une fois, il ne reprend la main que sur demande.
+  useEffect(() => {
+    registerServiceWorker((apply) => setApplyUpdate(() => apply));
+  }, []);
 
   // La session vit dans un cookie httpOnly : on demande au serveur qui on est.
   useEffect(() => {
@@ -85,6 +92,26 @@ export default function App() {
     return <div className="min-h-screen flex items-center justify-center text-sm text-slate-400">Chargement…</div>;
   }
 
+  const updateBanner = applyUpdate && (
+    <div className="fixed bottom-3 inset-x-3 z-[2200] mx-auto max-w-md rounded-xl bg-slate-800 border border-slate-700 px-4 py-3 text-sm text-slate-100 shadow-lg flex items-center gap-3">
+      <span className="flex-1">Une nouvelle version est prête.</span>
+      <button
+        type="button"
+        onClick={() => setApplyUpdate(null)}
+        className="text-slate-400 hover:text-slate-200 cursor-pointer"
+      >
+        Plus tard
+      </button>
+      <button
+        type="button"
+        onClick={() => applyUpdate()}
+        className="rounded-lg bg-emerald-500 text-slate-950 font-semibold px-3 py-1.5 cursor-pointer"
+      >
+        Recharger
+      </button>
+    </div>
+  );
+
   const banner = captureNotice && (
     <div
       onClick={() => setCaptureNotice(null)}
@@ -97,13 +124,14 @@ export default function App() {
   );
 
   if (!user) {
-    return <>{banner}<AuthScreen onAuthenticated={handleAuthenticated} initialJoinCode={initialJoinCode} /></>;
+    return <>{banner}{updateBanner}<AuthScreen onAuthenticated={handleAuthenticated} initialJoinCode={initialJoinCode} /></>;
   }
 
   if (activeGameId) {
     return (
       <>
         {banner}
+        {updateBanner}
         <GameRoom gameId={activeGameId} user={user} onLeave={() => setActiveGameId(null)} />
       </>
     );
@@ -112,6 +140,7 @@ export default function App() {
   return (
     <>
     {banner}
+    {updateBanner}
     <DashboardScreen
       user={user}
       onLogout={handleLogout}

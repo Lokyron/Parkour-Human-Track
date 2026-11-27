@@ -70,7 +70,9 @@ const CSP = [
   // Leaflet et Tailwind posent des styles en ligne.
   "style-src 'self' 'unsafe-inline'",
   `img-src 'self' data: blob: ${TILE_HOSTS}`,
-  `connect-src 'self' ${WS_SELF}`,
+  // Les tuiles sont aussi dans connect-src : le service worker les récupère en fetch(),
+  // et dans un worker c'est connect-src qui tranche, pas img-src.
+  `connect-src 'self' ${WS_SELF} ${TILE_HOSTS}`,
   // Flux de la caméra pour le scan de QR code.
   "media-src 'self' blob:",
   "worker-src 'self' blob:",
@@ -975,8 +977,30 @@ io.on('connection', (socket) => {
 
 if (process.env.NODE_ENV === 'production') {
   const distPath = path.join(__dirname, '..', 'dist');
-  app.use(express.static(distPath));
+  app.use(
+    express.static(distPath, {
+      setHeaders(res, filePath) {
+        const name = path.basename(filePath);
+        if (name === 'sw.js') {
+          // Le service worker doit toujours être relu : sinon une version reste coincée.
+          res.setHeader('Cache-Control', 'no-cache');
+          res.setHeader('Service-Worker-Allowed', '/');
+        } else if (name === 'index.html') {
+          res.setHeader('Cache-Control', 'no-cache');
+        } else if (name.endsWith('.webmanifest')) {
+          res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-cache');
+        } else if (/\.(png|svg|ico)$/.test(name)) {
+          res.setHeader('Cache-Control', 'public, max-age=604800');
+        } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+          // Noms versionnés par Vite : immuables.
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        }
+      },
+    }),
+  );
   app.get('*', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
     res.sendFile(path.join(distPath, 'index.html'));
   });
 }

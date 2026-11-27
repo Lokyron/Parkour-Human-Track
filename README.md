@@ -8,6 +8,9 @@ React + Vite (`src/`), Express + Socket.IO (`server/`), données dans `data/data
 - **Organisateur** : se connecte avec le mot de passe `ADMIN_PASSWORD`, crée les parties, choisit les chassés, lance la partie.
 - **Joueurs** : scannent le QR code de la partie, saisissent un prénom ou pseudo, sans compte. Ils arrivent chasseurs ; l'organisateur désigne les chassés.
 
+L'app est installable sur l'écran d'accueil (PWA) dès qu'elle est servie en https. Le service
+worker ne met en cache que la coquille et les tuiles de carte : jamais l'API ni le temps réel.
+
 ## Développement
 
 ```bash

@@ -7,7 +7,7 @@ servi sur **https://chase.lokyron.fr**. Une seule instance (l'état des parties 
 
 - Template Debian 12, **non privilégié**, options `nesting=1` et `keyctl=1` (nécessaires à Docker).
 - 1 vCPU, 512 Mo à 1 Go de RAM, 8 Go de disque suffisent.
-- IP fixe sur le réseau local (ex. `192.168.1.50`), accessible depuis le conteneur NPM.
+- IP fixe sur le réseau local (`10.1.20.x`), accessible depuis le conteneur NPM.
 - Dans le LXC : installer Docker Engine + le plugin Compose (dépôt officiel Docker), puis `git`.
 
 ## 2. Installer l'app
@@ -65,13 +65,38 @@ Dès que `PUBLIC_ORIGIN` est en `https:`, l'app :
 (GPS des joueurs, scan de QR code dans l'app) et les deux n'existent qu'en contexte sécurisé.
 Le scan de QR **ne peut pas** fonctionner en http sur une IP locale : il faut passer par le domaine.
 
-Si NPM tourne dans un réseau qui n'est ni loopback ni privé, renseigner `TRUST_PROXY` dans `.env`
-(sinon `req.secure` reste faux et les redirections ne se déclenchent pas).
+Le réglage `trust proxy` par défaut (`loopback, linklocal, uniquelocal`) couvre déjà `10.0.0.0/8`,
+donc l'adressage `10.1.20.x` du Home Lab : il n'y a rien à changer. `TRUST_PROXY` ne sert que si
+NPM était un jour déplacé sur une adresse publique.
+
+### Application installable (PWA)
+
+L'app est installable sur l'écran d'accueil : `manifest.webmanifest`, icônes (dont une *maskable*)
+et un service worker servi à la racine. Tout cela **exige https** — en http sur une IP locale,
+l'enregistrement est simplement ignoré et l'app fonctionne comme avant.
+
+Ce que le service worker fait, et surtout ce qu'il ne fait pas :
+
+- il **ne touche jamais** à `/api/*` ni à `/socket.io/*` : l'état d'une partie est temps réel,
+  une réponse servie depuis un cache serait fausse ;
+- il précache la coquille (HTML, JS, CSS, icônes) et la ressert si le réseau tombe ;
+- il garde les tuiles de carte déjà vues (400 au plus), ce qui aide sur un terrain mal couvert ;
+- il ne prend **jamais** la main tout seul : quand une nouvelle version est prête, l'app affiche
+  « Nouvelle version — Recharger ». Personne ne se fait recharger au milieu d'une partie.
+
+Les icônes sont générées par `npm run icons` (script `tools/make-icons.mjs`, sans dépendance) ;
+`npm run build` injecte la liste des fichiers à précacher dans `dist/sw.js`.
+`npm run test:sw` rejoue la table de routage du service worker.
+
+Nginx Proxy Manager n'a besoin d'aucun réglage de plus : `sw.js` et le manifeste sont servis par
+l'app avec `Cache-Control: no-cache`, les fichiers versionnés en `immutable`.
 
 ### Vérification
 
 ```bash
 curl -I https://chase.lokyron.fr/api/health                 # 200 + HSTS + CSP
+curl -I https://chase.lokyron.fr/manifest.webmanifest       # application/manifest+json
+curl -I https://chase.lokyron.fr/sw.js                      # no-cache
 curl -I http://chase.lokyron.fr/                            # 308 vers https
 curl -I https://chase.lokyron.fr/socket.io/?EIO=4\&transport=polling   # 200
 ```
@@ -79,6 +104,9 @@ curl -I https://chase.lokyron.fr/socket.io/?EIO=4\&transport=polling   # 200
 Puis sur un téléphone en 4G : ouvrir le site, autoriser la géolocalisation, afficher le QR d'une
 partie et le scanner depuis un second téléphone (bouton « Scanner un QR code » **et** appareil
 photo du système — les deux chemins doivent ouvrir la partie).
+
+Enfin, « Ajouter à l'écran d'accueil » : l'app doit s'ouvrir sans barre d'adresse, avec l'icône
+radar, et la géolocalisation comme le scan doivent continuer à fonctionner depuis cette icône.
 
 ## 4. Sauvegardes (PBS)
 
