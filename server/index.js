@@ -98,8 +98,8 @@ const CSP_BASE = [
   // Les tuiles sont aussi dans connect-src : le service worker les récupère en fetch(),
   // et dans un worker c'est connect-src qui tranche, pas img-src.
   `connect-src 'self' ${WS_SELF} ${TILE_HOSTS}`,
-  // Flux de la caméra pour le scan de QR code.
-  "media-src 'self' blob:",
+  // Flux de la caméra pour le scan de QR code et WebRTC.
+  "media-src 'self' blob: mediastream:",
   "worker-src 'self' blob:",
   "font-src 'self' data:",
   "form-action 'self'",
@@ -121,8 +121,8 @@ app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'same-origin');
-  // camera=(self) : indispensable au scan de QR code, qui lit la caméra depuis cette page.
-  res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(self), microphone=()');
+  // camera=(self) et microphone=(self) : scan QR et talkie-walkie / vidéo WebRTC.
+  res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(self), microphone=(self)');
   res.setHeader('Content-Security-Policy', cspFor(req));
   if (HSTS_ENABLED && req.secure) {
     res.setHeader('Strict-Transport-Security', `max-age=${HSTS_MAX_AGE}`);
@@ -1140,6 +1140,70 @@ io.on('connection', (socket) => {
     const ok = ackAlert({ game, alertId, userId: socket.data.userId });
     if (typeof callback === 'function') callback({ ok });
     if (ok) broadcastGame(game.id);
+  });
+
+  // --- Signalisation WebRTC en étoile autour du Game Master ---
+  function isRtcPairAllowed(game, aId, bId) {
+    if (!game || !aId || !bId || aId === bId) return false;
+    const aIn = Boolean(game.players[aId] || requireGameMaster(game, aId));
+    const bIn = Boolean(game.players[bId] || requireGameMaster(game, bId));
+    if (!aIn || !bIn) return false;
+    return requireGameMaster(game, aId) || requireGameMaster(game, bId);
+  }
+
+  function broadcastRtcPeers(game) {
+    const peers = game._rtcPeers
+      ? [...game._rtcPeers.entries()].map(([uid, st]) => ({ userId: uid, ...st }))
+      : [];
+    io.to(`game:${game.id}`).emit('rtc:peers', { peers });
+  }
+
+  socket.on('rtc:join', ({ gameId } = {}) => {
+    const game = store.games[String(gameId || '').toUpperCase()];
+    const uid = socket.data.userId;
+    if (!game || (!game.players[uid] && !requireGameMaster(game, uid))) return;
+    if (!game._rtcPeers) game._rtcPeers = new Map();
+    game._rtcPeers.set(uid, { micOpen: false, videoOpen: false });
+    broadcastRtcPeers(game);
+  });
+
+  socket.on('rtc:leave', ({ gameId } = {}) => {
+    const game = store.games[String(gameId || '').toUpperCase()];
+    const uid = socket.data.userId;
+    if (!game || !game._rtcPeers) return;
+    if (game._rtcPeers.delete(uid)) broadcastRtcPeers(game);
+  });
+
+  socket.on('rtc:state', ({ gameId, micOpen, videoOpen } = {}) => {
+    const game = store.games[String(gameId || '').toUpperCase()];
+    const uid = socket.data.userId;
+    if (!game || !game._rtcPeers?.has(uid)) return;
+    game._rtcPeers.set(uid, { micOpen: Boolean(micOpen), videoOpen: Boolean(videoOpen) });
+    broadcastRtcPeers(game);
+  });
+
+  socket.on('rtc:offer', ({ gameId, targetUserId, sdp } = {}) => {
+    const game = store.games[String(gameId || '').toUpperCase()];
+    if (!isRtcPairAllowed(game, socket.data.userId, targetUserId) || !sdp) return;
+    emitToUser(game.id, targetUserId, 'rtc:offer', { fromUserId: socket.data.userId, sdp });
+  });
+
+  socket.on('rtc:answer', ({ gameId, targetUserId, sdp } = {}) => {
+    const game = store.games[String(gameId || '').toUpperCase()];
+    if (!isRtcPairAllowed(game, socket.data.userId, targetUserId) || !sdp) return;
+    emitToUser(game.id, targetUserId, 'rtc:answer', { fromUserId: socket.data.userId, sdp });
+  });
+
+  socket.on('rtc:ice', ({ gameId, targetUserId, candidate } = {}) => {
+    const game = store.games[String(gameId || '').toUpperCase()];
+    if (!isRtcPairAllowed(game, socket.data.userId, targetUserId) || !candidate) return;
+    emitToUser(game.id, targetUserId, 'rtc:ice', { fromUserId: socket.data.userId, candidate });
+  });
+
+  socket.on('rtc:requestVideo', ({ gameId, targetUserId } = {}) => {
+    const game = organizerGame(gameId);
+    if (!game || !game.players[String(targetUserId || '')]) return;
+    emitToUser(game.id, targetUserId, 'rtc:videoRequested', { fromUserId: socket.data.userId });
   });
 
   // Tous les réglages restent modifiables jusqu'au lancement.

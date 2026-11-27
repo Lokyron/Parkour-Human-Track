@@ -1,4 +1,6 @@
+import { useRtcStar } from '../../hooks/useRtcStar.js';
 import { useViewport } from '../../hooks/useViewport.js';
+import GmCommsPanel from './GmCommsPanel.jsx';
 import GmDesktop from './GmDesktop.jsx';
 import GmMobile from './GmMobile.jsx';
 import { useGmGame } from './useGmGame.js';
@@ -6,6 +8,13 @@ import { useGmGame } from './useGmGame.js';
 export default function GmWorkspace({ gameId, user, onLeave }) {
   const { isDesktop, toggleMode } = useViewport();
   const gm = useGmGame({ gameId, user, onLeave });
+  const rtc = useRtcStar({
+    socket: gm.socket,
+    gameId,
+    userId: user.id,
+    gmUserId: user.id,
+    isGm: true,
+  });
 
   const props = {
     game: gm.game,
@@ -19,7 +28,7 @@ export default function GmWorkspace({ gameId, user, onLeave }) {
     actions: gm.actions,
     onLeave,
     toggleViewport: toggleMode,
-    commsSlot: null,
+    commsSlot: <GmCommsPanel rtc={rtc} players={gm.game?.players || []} />,
   };
 
   return isDesktop ? <GmDesktop {...props} /> : <GmMobile {...props} />;

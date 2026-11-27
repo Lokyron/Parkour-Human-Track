@@ -27,7 +27,12 @@ import {
   LifeBuoy,
   BatteryLow,
   Radar,
+  Mic,
+  MicOff,
+  Video,
+  VideoOff,
 } from 'lucide-react';
+import { useRtcStar } from '../hooks/useRtcStar.js';
 import GameMap from './GameMap.jsx';
 import SettingsPanel, { FeedbackToggle } from './SettingsPanel.jsx';
 import EndStats, { normalizeTraces, traceColor } from './EndStats.jsx';
@@ -151,6 +156,13 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
 
   const [delegateTarget, setDelegateTarget] = useState(null);
   const { enqueueAlert, bindSocket } = useAlerts();
+  const rtc = useRtcStar({
+    socket,
+    gameId,
+    userId: user.id,
+    gmUserId: game?.gmUserId || null,
+    isGm: false,
+  });
   const isOrganizer = Boolean(game?.canManage);
   const meInGame = game?.players?.find((p) => p.userId === user.id);
 
@@ -1156,6 +1168,75 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
               onSolo={(id) => setHiddenTraces(new Set(game.players.filter((p) => p.userId !== id).map((p) => p.userId)))}
               onShowAll={() => setHiddenTraces(new Set())}
               onRetry={() => setTracesRetry((n) => n + 1)}
+            />
+          )}
+        </div>
+      )}
+
+      {game.gmUserId && (
+        <div className="panel p-3 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-medium text-ink flex items-center gap-1.5">
+              <Radio className="w-3.5 h-3.5 text-cyan" /> Radio Game Master
+            </span>
+            <div className="flex items-center gap-2">
+              {!rtc.joined ? (
+                <button type="button" onClick={rtc.joinRtc} className="btn-cyber btn-ghost px-3 min-h-9 text-xs">
+                  Rejoindre audio
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onPointerDown={() => rtc.toggleMic(true)}
+                    onPointerUp={() => rtc.toggleMic(false)}
+                    onPointerCancel={() => rtc.toggleMic(false)}
+                    className={`btn-cyber px-3 min-h-9 text-xs ${rtc.micOpen ? 'btn-primary' : 'btn-ghost'}`}
+                  >
+                    {rtc.micOpen ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
+                    Maintenir pour parler
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => rtc.toggleMic()}
+                    className="btn-cyber btn-ghost px-2.5 min-h-9 text-xs"
+                    title="Basculer mains libres"
+                  >
+                    {rtc.micOpen ? 'Couper' : 'Mains libres'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => rtc.toggleVideo()}
+                    className={`btn-cyber px-2.5 min-h-9 text-xs ${rtc.videoOpen ? 'btn-danger' : 'btn-ghost'}`}
+                  >
+                    {rtc.videoOpen ? <Video className="w-3.5 h-3.5" /> : <VideoOff className="w-3.5 h-3.5" />}
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+          {rtc.rtcError && <p className="text-[11px] text-danger">{rtc.rtcError}</p>}
+          {rtc.videoRequestPending && (
+            <div className="flex items-center justify-between gap-2 text-xs bg-violet/15 border border-violet/40 rounded-xl px-3 py-2">
+              <span>Le Game Master demande à voir ta caméra.</span>
+              <div className="flex gap-1.5">
+                <button type="button" onClick={() => rtc.toggleVideo(true)} className="btn-cyber btn-primary px-2.5 min-h-8 text-[11px]">
+                  Accepter
+                </button>
+                <button type="button" onClick={rtc.dismissVideoRequest} className="btn-cyber btn-ghost px-2.5 min-h-8 text-[11px]">
+                  Refuser
+                </button>
+              </div>
+            </div>
+          )}
+          {game.gmUserId && rtc.remoteStreams[game.gmUserId] && (
+            <audio
+              autoPlay
+              ref={(el) => {
+                if (el && rtc.remoteStreams[game.gmUserId] && el.srcObject !== rtc.remoteStreams[game.gmUserId]) {
+                  el.srcObject = rtc.remoteStreams[game.gmUserId];
+                }
+              }}
             />
           )}
         </div>

@@ -4,6 +4,7 @@ import { buzz } from '../../feedback.js';
 
 export function useGmGame({ gameId, user, onLeave }) {
   const [game, setGame] = useState(null);
+  const [socket, setSocket] = useState(null);
   const [socketReady, setSocketReady] = useState(false);
   const [error, setError] = useState('');
   const [helpAlerts, setHelpAlerts] = useState([]);
@@ -22,6 +23,7 @@ export function useGmGame({ gameId, user, onLeave }) {
   useEffect(() => {
     const s = io({ withCredentials: true });
     socketRef.current = s;
+    setSocket(s);
 
     s.on('connect', () => {
       setSocketReady(true);
@@ -77,7 +79,7 @@ export function useGmGame({ gameId, user, onLeave }) {
 
   return {
     game,
-    socket: socketRef.current,
+    socket,
     socketReady,
     error,
     clearError: () => setError(''),
