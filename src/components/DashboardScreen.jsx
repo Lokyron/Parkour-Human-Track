@@ -103,14 +103,14 @@ export default function DashboardScreen({
   }
 
   return (
-    <div className="min-h-screen max-w-2xl mx-auto px-4 py-6 space-y-6">
-      <header className="flex items-center justify-between bg-slate-900 border border-slate-800 rounded-2xl px-4 py-3">
+    <div className="min-h-screen max-w-2xl mx-auto px-4 py-6 space-y-6 animate-fade-in">
+      <header className="panel flex items-center justify-between gap-3 px-4 py-3">
         <div className="flex items-center gap-3">
           <div
             className={`w-10 h-10 rounded-xl flex items-center justify-center ${
               isOrganizer
-                ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
-                : 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
+                ? 'bg-violet/15 text-violet border border-violet/40'
+                : 'bg-cyan/15 text-cyan border border-cyan/40'
             }`}
           >
             {isOrganizer ? (
@@ -120,17 +120,17 @@ export default function DashboardScreen({
             )}
           </div>
           <div>
-            <p className="text-sm font-semibold text-white">
+            <p className="brand-title text-sm font-semibold">
               {user.firstName} {user.lastName}
             </p>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-muted">
               {isOrganizer ? 'Organisateur' : 'Participant'}
             </p>
           </div>
         </div>
         <button
           onClick={onLogout}
-          className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 cursor-pointer"
+          className="btn-cyber btn-ghost inline-flex items-center gap-1.5 text-xs min-h-[44px] px-3 cursor-pointer"
         >
           <LogOut className="w-3.5 h-3.5" />
           Déconnexion
@@ -138,14 +138,14 @@ export default function DashboardScreen({
       </header>
 
       {error && (
-        <div className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3.5 py-2.5">
+        <div className="text-xs text-danger bg-danger/10 border border-danger/40 rounded-xl px-3.5 py-2.5">
           {error}
         </div>
       )}
 
-      <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
-        <h2 className="text-base font-semibold text-white flex items-center gap-2">
-          <LogIn className="w-4 h-4 text-sky-400" />
+      <section className="panel p-5 space-y-3 animate-fade-in">
+        <h2 className="text-base font-semibold text-ink flex items-center gap-2">
+          <LogIn className="w-4 h-4 text-cyan" />
           Rejoindre une partie
         </h2>
         <form onSubmit={handleJoinByCode} className="flex gap-2">
@@ -155,11 +155,11 @@ export default function DashboardScreen({
             onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
             placeholder="Code partie (ex: A7K9M2)"
             maxLength={8}
-            className="flex-1 rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm font-mono uppercase tracking-wider text-white focus:outline-none focus:border-sky-500"
+            className="neon-input flex-1 min-h-[44px] px-3.5 py-2.5 text-sm font-tech uppercase tracking-wider"
           />
           <button
             type="submit"
-            className="rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold px-4 py-2.5 text-sm transition cursor-pointer"
+            className="btn-cyber btn-primary min-h-[44px] px-4 text-sm cursor-pointer"
           >
             Rejoindre
           </button>
@@ -174,14 +174,14 @@ export default function DashboardScreen({
       </section>
 
       {isOrganizer && (
-        <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
-          <h2 className="text-base font-semibold text-white flex items-center gap-2">
-            <Plus className="w-4 h-4 text-emerald-400" />
+        <section className="panel p-5 space-y-4 animate-fade-in">
+          <h2 className="text-base font-semibold text-ink flex items-center gap-2">
+            <Plus className="w-4 h-4 text-violet" />
             Créer une nouvelle partie
           </h2>
           <form onSubmit={handleCreateGame} className="space-y-3.5">
             <div>
-              <label className="block text-xs text-slate-400 mb-1">
+              <label className="hud-label block mb-1">
                 Nom de la session
               </label>
               <input
@@ -189,14 +189,14 @@ export default function DashboardScreen({
                 value={gameName}
                 onChange={(e) => setGameName(e.target.value)}
                 placeholder="Ex: Atelier Parkour - Parc Montsouris"
-                className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
+                className="neon-input w-full px-3.5 py-2.5 text-sm"
               />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs text-slate-400 mb-1 flex items-center gap-1">
-                  <Timer className="w-3.5 h-3.5 text-amber-400" />
+                <label className="hud-label mb-1 flex items-center gap-1">
+                  <Timer className="w-3.5 h-3.5 text-cyan" />
                   Durée (min)
                 </label>
                 <input
@@ -205,13 +205,13 @@ export default function DashboardScreen({
                   max={240}
                   value={durationMinutes}
                   onChange={(e) => setDurationMinutes(e.target.value)}
-                  className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+                  className="neon-input w-full px-3 py-2 text-sm"
                 />
               </div>
 
               <div>
-                <label className="block text-xs text-slate-400 mb-1 flex items-center gap-1">
-                  <Clock className="w-3.5 h-3.5 text-rose-400" />
+                <label className="hud-label mb-1 flex items-center gap-1">
+                  <Clock className="w-3.5 h-3.5 text-danger" />
                   Ping normal (min)
                 </label>
                 <input
@@ -220,13 +220,13 @@ export default function DashboardScreen({
                   max={30}
                   value={pingMinutes}
                   onChange={(e) => setPingMinutes(e.target.value)}
-                  className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+                  className="neon-input w-full px-3 py-2 text-sm"
                 />
               </div>
 
               <div>
-                <label className="block text-xs text-slate-400 mb-1 flex items-center gap-1">
-                  <Radar className="w-3.5 h-3.5 text-sky-400" />
+                <label className="hud-label mb-1 flex items-center gap-1">
+                  <Radar className="w-3.5 h-3.5 text-cyan" />
                   Frôlement (m)
                 </label>
                 <input
@@ -235,15 +235,15 @@ export default function DashboardScreen({
                   max={500}
                   value={nearMissMeters}
                   onChange={(e) => setNearMissMeters(e.target.value)}
-                  className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+                  className="neon-input w-full px-3 py-2 text-sm"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs text-slate-400 mb-1 flex items-center gap-1">
-                  <Users className="w-3.5 h-3.5 text-rose-400" />
+                <label className="hud-label mb-1 flex items-center gap-1">
+                  <Users className="w-3.5 h-3.5 text-danger" />
                   Nombre de chassés
                 </label>
                 <input
@@ -252,28 +252,28 @@ export default function DashboardScreen({
                   max={50}
                   value={huntedCount}
                   onChange={(e) => setHuntedCount(e.target.value)}
-                  className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+                  className="neon-input w-full px-3 py-2 text-sm"
                 />
               </div>
-              <label className="flex items-center gap-2 text-xs text-slate-300 sm:mt-6 cursor-pointer">
+              <label className="flex items-center gap-2 text-xs text-ink sm:mt-6 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={organizerPlays}
                   onChange={(e) => setOrganizerPlays(e.target.checked)}
-                  className="w-4 h-4 accent-emerald-500"
+                  className="w-4 h-4 accent-violet"
                 />
                 Je joue aussi
               </label>
             </div>
 
-            <p className="text-[11px] text-slate-400 bg-slate-950 border border-slate-800/80 rounded-xl px-3 py-2">
+            <p className="card-sub text-[11px] text-muted px-3 py-2">
               Au lancement, les chassés sont <strong>tirés au sort</strong> parmi les joueurs connectés, tous les autres sont chasseurs. Dans les <strong>5 dernières minutes</strong>, le ping passe automatiquement à <strong>1 minute</strong>. La zone circulaire se configure ensuite sur la carte du lobby.
             </p>
 
             <button
               type="submit"
               disabled={loading}
-              className="w-full rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold py-2.5 text-sm transition cursor-pointer"
+              className="btn-cyber btn-admin w-full min-h-[44px] text-sm cursor-pointer"
             >
               {loading ? 'Création...' : 'Créer la partie'}
             </button>
@@ -282,37 +282,35 @@ export default function DashboardScreen({
       )}
 
       {games.length > 0 && (
-        <section className="space-y-2.5">
-          <h3 className="text-xs font-medium text-slate-500 uppercase tracking-wider px-1">
+        <section className="space-y-2.5 animate-fade-in">
+          <h3 className="hud-label px-1">
             Parties actives & récentes
           </h3>
-          <div className="space-y-2">
+          <div className="space-y-2 animate-fade-in">
             {games.map((g) => (
               <button
                 key={g.id}
                 onClick={() => onJoinGame(g.id)}
-                className="w-full flex items-center justify-between bg-slate-900 hover:bg-slate-800/80 border border-slate-800 rounded-2xl px-4 py-3 text-left transition cursor-pointer"
+                className="card-sub w-full flex items-center justify-between gap-3 px-4 py-3 text-left transition cursor-pointer hover:border-cyan/50"
               >
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs font-bold bg-slate-800 text-emerald-400 px-2 py-0.5 rounded-md">
+                    <span className="font-tech text-sm font-bold tracking-widest text-cyan bg-cyan/10 border border-cyan/30 px-2 py-0.5 rounded-md">
                       {g.id}
                     </span>
-                    <span className="text-sm font-medium text-white">
+                    <span className="text-sm font-medium text-ink">
                       {g.name}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-400 mt-1">
-                    {g.playerCount} joueur(s) • {Math.round((g.durationSeconds || 1800) / 60)} min • Ping{' '}
-                    {Math.round(g.pingIntervalSeconds / 60)} min •{' '}
+                  <p className="text-xs text-muted mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span
-                      className={
+                      className={`badge ${
                         g.status === 'running'
-                          ? 'text-emerald-400'
+                          ? 'badge-violet'
                           : g.status === 'finished'
-                            ? 'text-slate-500'
-                            : 'text-amber-400'
-                      }
+                            ? 'badge-muted'
+                            : 'badge-cyan'
+                      }`}
                     >
                       {g.status === 'running'
                         ? 'En cours'
@@ -320,9 +318,14 @@ export default function DashboardScreen({
                           ? 'Terminée'
                           : 'En attente'}
                     </span>
+                    <span className="font-tech text-ink">{g.playerCount} joueur(s)</span>
+                    <span>
+                      • {Math.round((g.durationSeconds || 1800) / 60)} min • Ping{' '}
+                      {Math.round(g.pingIntervalSeconds / 60)} min
+                    </span>
                   </p>
                 </div>
-                <ArrowRight className="w-4 h-4 text-slate-500" />
+                <ArrowRight className="w-4 h-4 text-cyan shrink-0" />
               </button>
             ))}
           </div>
@@ -330,30 +333,28 @@ export default function DashboardScreen({
       )}
 
       {isOrganizer && (
-        <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+        <section className="panel p-5 space-y-3 animate-fade-in">
           <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-white flex items-center gap-2">
-              <Users className="w-4 h-4 text-amber-400" />
+            <h2 className="text-base font-semibold text-ink flex items-center gap-2">
+              <Users className="w-4 h-4 text-violet" />
               Joueurs enregistrés ({users.length})
             </h2>
           </div>
 
-          <div className="space-y-1.5 max-h-52 overflow-y-auto">
+          <div className="space-y-1.5 max-h-52 overflow-y-auto animate-fade-in">
             {users.map((u) => (
               <div
                 key={u.id}
-                className="flex items-center justify-between bg-slate-950/70 border border-slate-800/80 rounded-xl px-3 py-2"
+                className="card-sub flex items-center justify-between px-3 py-2"
               >
                 <div>
-                  <span className="text-xs font-medium text-slate-200">
+                  <span className="text-xs font-medium text-ink">
                     {u.firstName} {u.lastName}
                   </span>
                 </div>
                 <span
-                  className={`text-[11px] px-2.5 py-1 rounded-full border ${
-                    u.platformRole === 'organizer'
-                      ? 'bg-amber-500/15 border-amber-500/30 text-amber-300'
-                      : 'bg-sky-500/15 border-sky-500/30 text-sky-300'
+                  className={`badge ${
+                    u.platformRole === 'organizer' ? 'badge-violet' : 'badge-cyan'
                   }`}
                 >
                   {u.platformRole === 'organizer' ? 'Organisateur' : 'Participant'}

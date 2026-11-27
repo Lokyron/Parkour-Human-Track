@@ -4,9 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const OUT = process.argv[2];
-const BG = [11, 18, 32, 255];          // slate-950
-const RING = [16, 185, 129];           // emerald-500
-const DOT = [52, 211, 153];            // emerald-400
+const BG = [5, 5, 13, 255];            // --bg-deep du theme cyberpunk
+const RING_IN = [0, 229, 255];         // --cyan
+const RING_MID = [168, 85, 247];       // --violet
+const RING_OUT = [232, 121, 249];      // --magenta
+const DOT = [0, 229, 255];             // --cyan
 
 const crcTable = (() => {
   const t = new Int32Array(256);
@@ -51,9 +53,9 @@ function png(size, rgba) {
 
 // Anneaux : rayon, épaisseur, opacité, arc [début, fin] en degrés (null = complet).
 const RINGS = [
-  { r: 0.34, w: 0.085, a: 1.0, arc: null },
-  { r: 0.58, w: 0.07, a: 0.6, arc: [150, 50] },
-  { r: 0.82, w: 0.055, a: 0.3, arc: [195, 15] },
+  { r: 0.34, w: 0.085, a: 1.0, arc: null, c: RING_IN },
+  { r: 0.58, w: 0.07, a: 0.7, arc: [150, 50], c: RING_MID },
+  { r: 0.82, w: 0.055, a: 0.4, arc: [195, 15], c: RING_OUT },
 ];
 const DOT_R = 0.135;
 
@@ -75,7 +77,7 @@ function coverage(nx, ny, scale) {
   for (const ring of RINGS) {
     if (Math.abs(d - ring.r) <= ring.w / 2) {
       if (ring.arc && !inArc(deg, ring.arc)) continue;
-      return [RING, ring.a];
+      return [ring.c, ring.a];
     }
   }
   return null;

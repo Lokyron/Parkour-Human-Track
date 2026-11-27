@@ -89,23 +89,23 @@ export default function App() {
   }
 
   if (checking) {
-    return <div className="min-h-screen flex items-center justify-center text-sm text-slate-400">Chargement…</div>;
+    return <div className="min-h-screen flex items-center justify-center font-tech text-sm text-muted tracking-widest">Chargement…</div>;
   }
 
   const updateBanner = applyUpdate && (
-    <div className="fixed bottom-3 inset-x-3 z-[2200] mx-auto max-w-md rounded-xl bg-slate-800 border border-slate-700 px-4 py-3 text-sm text-slate-100 shadow-lg flex items-center gap-3">
+    <div className="fixed bottom-3 inset-x-3 z-[2200] mx-auto max-w-md panel px-4 py-3 text-sm text-ink flex items-center gap-3">
       <span className="flex-1">Une nouvelle version est prête.</span>
       <button
         type="button"
         onClick={() => setApplyUpdate(null)}
-        className="text-slate-400 hover:text-slate-200 cursor-pointer"
+        className="text-muted hover:text-ink cursor-pointer"
       >
         Plus tard
       </button>
       <button
         type="button"
         onClick={() => applyUpdate()}
-        className="rounded-lg bg-emerald-500 text-slate-950 font-semibold px-3 py-1.5 cursor-pointer"
+        className="btn-cyber btn-primary px-3 py-1.5 text-xs cursor-pointer"
       >
         Recharger
       </button>
@@ -115,10 +115,13 @@ export default function App() {
   const banner = captureNotice && (
     <div
       onClick={() => setCaptureNotice(null)}
-      className={`fixed top-3 inset-x-3 z-[2200] mx-auto max-w-md rounded-xl px-4 py-3 text-sm font-medium shadow-lg cursor-pointer ${
-        captureNotice.ok ? 'bg-emerald-500 text-slate-950' : 'bg-rose-500 text-white'
+      className={`animate-fade-in fixed top-3 inset-x-3 z-[2200] mx-auto max-w-md rounded-xl px-4 py-3 text-sm font-medium text-ink shadow-lg cursor-pointer backdrop-blur-md border ${
+        captureNotice.ok ? 'bg-cyan/15 border-cyan/60' : 'bg-danger/15 border-danger/60'
       }`}
     >
+      <span className={`font-display text-xs tracking-widest mr-2 ${captureNotice.ok ? 'text-cyan' : 'text-danger'}`}>
+        {captureNotice.ok ? 'CAPTURÉ' : 'ÉCHEC'}
+      </span>
       {captureNotice.text}
     </div>
   );

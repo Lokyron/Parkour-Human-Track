@@ -18,9 +18,10 @@ function NumberField({ label, value, unit, onCommit, disabled, step = 1, min = 0
   }
 
   return (
-    <label className="block">
-      <span className="block text-[11px] text-slate-400 mb-1">{label}</span>
-      <div className="flex items-center gap-1.5">
+    <label className="card-sub block px-3 py-2">
+      <div className="flex items-center justify-between gap-3">
+        <span className="hud-label">{label}</span>
+        <div className="flex items-center gap-1.5 shrink-0">
         <input
           type="number"
           inputMode="decimal"
@@ -32,26 +33,28 @@ function NumberField({ label, value, unit, onCommit, disabled, step = 1, min = 0
           onChange={(e) => setDraft(e.target.value)}
           onBlur={commit}
           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-          className="w-full rounded-lg bg-slate-950 border border-slate-800 px-2.5 py-1.5 text-sm text-white disabled:opacity-70 focus:outline-none focus:border-emerald-500"
+          className="neon-input w-24 px-2.5 py-1.5 text-sm font-tech text-right disabled:opacity-70"
         />
-        {unit && <span className="text-[11px] text-slate-500 shrink-0">{unit}</span>}
+        {unit && <span className="font-tech text-[11px] text-muted shrink-0">{unit}</span>}
+        </div>
       </div>
-      {hint && <span className="block text-[10px] text-slate-500 mt-0.5">{hint}</span>}
+      {hint && <span className="block text-[10px] text-muted mt-1">{hint}</span>}
     </label>
   );
 }
 
 function Toggle({ label, checked, onChange, disabled }) {
   return (
-    <label className={`flex items-center gap-2 text-xs text-slate-300 ${disabled ? '' : 'cursor-pointer'}`}>
+    <label className={`card-sub flex items-center justify-between gap-3 px-3 py-2 min-h-[44px] ${disabled ? 'opacity-70' : 'cursor-pointer'}`}>
+      <span className="hud-label">{label}</span>
       <input
         type="checkbox"
         checked={Boolean(checked)}
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
-        className="w-4 h-4 accent-emerald-500"
+        className="sr-only"
       />
-      {label}
+      <span className={`switch-pill ${checked ? 'on' : ''}`} aria-hidden="true" />
     </label>
   );
 }
@@ -61,8 +64,8 @@ const min = (sec) => Math.round(((sec || 0) / 60) * 10) / 10;
 function Group({ title, children }) {
   return (
     <div className="space-y-2.5">
-      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{title}</p>
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">{children}</div>
+      <p className="hud-label text-violet">{title}</p>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">{children}</div>
     </div>
   );
 }
@@ -74,20 +77,20 @@ export default function SettingsPanel({ game, editable, onUpdate, onSetZone, pic
   const ro = !editable;
 
   return (
-    <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-5">
+    <section className="panel p-4 space-y-5 animate-fade-in">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-white flex items-center gap-2">
-          <Settings2 className="w-4 h-4 text-emerald-400" />
+        <h2 className="text-sm font-semibold text-ink flex items-center gap-2">
+          <Settings2 className="w-4 h-4 text-cyan" />
           Réglages de la partie
         </h2>
-        <span className="text-[11px] text-slate-500">
+        <span className="font-tech text-[11px] text-muted">
           {editable ? 'Modifiables jusqu’au lancement' : 'Définis par l’organisateur'}
         </span>
       </div>
 
       <div className="space-y-2.5">
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Terrain</p>
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 items-end">
+        <p className="hud-label text-violet">Terrain</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-stretch">
           <NumberField
             label="Diamètre du terrain"
             unit="m"
@@ -104,17 +107,13 @@ export default function SettingsPanel({ game, editable, onUpdate, onSetZone, pic
             <button
               type="button"
               onClick={() => setPickMode(pickMode === 'zone' ? null : 'zone')}
-              className={`inline-flex items-center justify-center gap-1.5 text-xs px-3 py-2 rounded-xl border cursor-pointer ${
-                pickMode === 'zone'
-                  ? 'bg-emerald-500 text-slate-950 border-emerald-400 font-semibold'
-                  : 'bg-slate-800 text-slate-200 border-slate-700'
-              }`}
+              className={`btn-cyber ${pickMode === 'zone' ? 'btn-primary' : 'btn-ghost'} inline-flex items-center justify-center gap-1.5 text-xs min-h-[44px] px-3 cursor-pointer`}
             >
               <CircleDot className="w-3.5 h-3.5" />
               {pickMode === 'zone' ? 'Touche la carte…' : zone ? 'Déplacer le centre' : 'Placer le centre'}
             </button>
           )}
-          {!zone && <p className="text-[11px] text-amber-300 col-span-2 sm:col-span-1">Centre du terrain à placer sur la carte.</p>}
+          {!zone && <p className="text-[11px] text-danger sm:col-span-2">Centre du terrain à placer sur la carte.</p>}
         </div>
       </div>
 
@@ -122,7 +121,7 @@ export default function SettingsPanel({ game, editable, onUpdate, onSetZone, pic
         <NumberField label="Nombre de chassés" value={s.huntedCount} min={1} disabled={ro} onCommit={(v) => set({ huntedCount: v })} />
         <NumberField label="Durée de chasse" unit="min" value={min(s.durationSeconds)} step={1} disabled={ro} onCommit={(v) => set({ durationSeconds: v * 60 })} />
         <NumberField label="Ping des chassés" unit="min" value={min(s.pingIntervalSeconds)} step={0.5} disabled={ro} onCommit={(v) => set({ pingIntervalSeconds: v * 60 })} />
-        <div className="col-span-2 sm:col-span-3">
+        <div className="sm:col-span-2">
           <Toggle label="L’organisateur joue aussi (tirage au sort compris)" checked={s.organizerPlays} disabled={ro} onChange={(v) => set({ organizerPlays: v })} />
         </div>
       </Group>
@@ -166,7 +165,7 @@ export default function SettingsPanel({ game, editable, onUpdate, onSetZone, pic
       </Group>
 
       <Group title="Extraction des chassés">
-        <div className="col-span-2 sm:col-span-3">
+        <div className="sm:col-span-2">
           <Toggle label="Point d’extraction activé" checked={s.extractionEnabled} disabled={ro} onChange={(v) => set({ extractionEnabled: v })} />
         </div>
         {s.extractionEnabled && (
@@ -183,7 +182,7 @@ export default function SettingsPanel({ game, editable, onUpdate, onSetZone, pic
       </Group>
 
       <div className="space-y-2.5">
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Point de retrouvailles (éliminés et fin de partie)</p>
+        <p className="hud-label text-violet">Point de retrouvailles (éliminés et fin de partie)</p>
         <div className="flex flex-wrap items-center gap-2">
           {['random', 'manual'].map((mode) => (
             <button
@@ -191,11 +190,7 @@ export default function SettingsPanel({ game, editable, onUpdate, onSetZone, pic
               type="button"
               disabled={ro}
               onClick={() => set({ reunionMode: mode })}
-              className={`text-xs px-3 py-1.5 rounded-xl border ${ro ? '' : 'cursor-pointer'} ${
-                s.reunionMode === mode
-                  ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-200'
-                  : 'bg-slate-950 border-slate-800 text-slate-400'
-              }`}
+              className={`btn-cyber ${s.reunionMode === mode ? 'btn-primary' : 'btn-ghost'} text-xs min-h-[44px] px-3 ${ro ? '' : 'cursor-pointer'}`}
             >
               {mode === 'random' ? 'Aléatoire' : 'Placé à la main'}
             </button>
@@ -204,18 +199,14 @@ export default function SettingsPanel({ game, editable, onUpdate, onSetZone, pic
             <button
               type="button"
               onClick={() => setPickMode(pickMode === 'reunion' ? null : 'reunion')}
-              className={`inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-xl border cursor-pointer ${
-                pickMode === 'reunion'
-                  ? 'bg-violet-500 text-white border-violet-400 font-semibold'
-                  : 'bg-slate-800 text-slate-200 border-slate-700'
-              }`}
+              className={`btn-cyber ${pickMode === 'reunion' ? 'btn-admin' : 'btn-ghost'} inline-flex items-center gap-1.5 text-xs min-h-[44px] px-3 cursor-pointer`}
             >
               <Flag className="w-3.5 h-3.5" />
               {pickMode === 'reunion' ? 'Touche la carte…' : game.manualReunionPoint ? 'Déplacer le point' : 'Placer le point'}
             </button>
           )}
           {editable && s.reunionMode === 'manual' && !game.manualReunionPoint && (
-            <span className="text-[11px] text-amber-300 inline-flex items-center gap-1">
+            <span className="text-[11px] text-danger inline-flex items-center gap-1">
               <MapPin className="w-3 h-3" /> À placer sur la carte
             </span>
           )}

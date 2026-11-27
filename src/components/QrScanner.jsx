@@ -26,7 +26,7 @@ export function ScanButton({ onResult, label = 'Scanner un QR code', className =
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className={`inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-100 text-sm font-medium px-3 py-2.5 cursor-pointer ${className}`}
+        className={`btn-cyber btn-ghost inline-flex items-center justify-center gap-1.5 text-sm min-h-[44px] px-3 cursor-pointer ${className}`}
       >
         <Camera className="w-4 h-4" />
         {label}
@@ -112,26 +112,27 @@ export default function QrScanner({ onResult, onClose }) {
   }, [onResult]);
 
   return (
-    <div className="fixed inset-0 z-[2300] bg-slate-950/95 flex flex-col items-center justify-center px-4 py-8 text-center">
+    <div className="fixed inset-0 z-[2300] bg-deep/95 animate-fade-in flex flex-col items-center justify-center px-4 py-8 text-center">
       <button
         type="button"
         onClick={onClose}
-        className="absolute top-4 right-4 p-2 rounded-xl bg-slate-800 text-white cursor-pointer"
+        className="btn-cyber btn-ghost absolute top-4 right-4 inline-flex items-center justify-center min-h-[44px] min-w-[44px] p-2 cursor-pointer"
         aria-label="Fermer"
       >
         <X className="w-5 h-5" />
       </button>
-      <p className="text-base font-semibold text-white mb-4">Vise le QR code</p>
+      <p className="font-display text-base font-semibold text-ink mb-4">Vise le QR code</p>
       {error ? (
-        <p className="max-w-sm text-sm text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-3">{error}</p>
+        <p className="max-w-sm text-sm text-ink bg-danger/10 border border-danger rounded-xl px-4 py-3">{error}</p>
       ) : (
-        <div className="relative w-full max-w-sm aspect-square overflow-hidden rounded-2xl border-2 border-emerald-500/60 bg-black">
+        <div className="qr-viewfinder relative w-full max-w-sm aspect-square overflow-hidden">
           <video ref={videoRef} className="w-full h-full object-cover" muted playsInline />
-          <div className="absolute inset-8 border-2 border-white/70 rounded-xl pointer-events-none" />
+          <div className="qr-box pointer-events-none" />
+          <div className="qr-laser pointer-events-none" />
         </div>
       )}
       <canvas ref={canvasRef} className="hidden" />
-      {hint && !error && <p className="mt-3 text-xs text-slate-400">{hint}</p>}
+      {hint && !error && <p className="mt-3 text-xs text-ink">{hint}</p>}
     </div>
   );
 }

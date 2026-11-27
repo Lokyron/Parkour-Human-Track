@@ -16,8 +16,9 @@ const MAP_STYLES = {
   },
 };
 
-function createPlayerIcon({ initials, bgColor, glowColor, pulse, outOfZone }) {
-  const borderColor = outOfZone ? '#ef4444' : '#ffffff';
+function createPlayerIcon({ initials, kind, glowColor, pulse, outOfZone }) {
+  const badgeClass = kind === 'out' ? 'pht-badge-out' : kind === 'hunter' ? 'pht-badge-hunter' : 'pht-badge-hunted';
+  const borderStyle = outOfZone ? 'border-color:#ff2a5f;' : '';
   return L.divIcon({
     className: '',
     iconSize: [32, 32],
@@ -26,11 +27,20 @@ function createPlayerIcon({ initials, bgColor, glowColor, pulse, outOfZone }) {
     html: `
       <div class="pht-marker-wrap" style="width:32px;height:32px;">
         ${pulse ? `<div class="pht-pulse-ring" style="background:${glowColor};"></div>` : ''}
-        <div class="pht-badge" style="background:${bgColor};border-color:${borderColor};box-shadow:0 0 14px ${glowColor};">
+        <div class="pht-badge ${badgeClass}" style="${borderStyle}">
           ${initials}
         </div>
       </div>
     `,
+  });
+}
+
+function createEffectIcon(className, extraStyle = '') {
+  return L.divIcon({
+    className: '',
+    iconSize: [2, 2],
+    iconAnchor: [1, 1],
+    html: `<div style="position:relative;width:2px;height:2px;pointer-events:none;"><div class="${className}" style="${extraStyle}"></div></div>`,
   });
 }
 
@@ -51,6 +61,7 @@ export default function GameMap({
   zone,
   zoneNow,
   points = [],
+  lastPingAt = null,
   onMapClick,
 }) {
   const containerRef = useRef(null);
@@ -60,6 +71,70 @@ export default function GameMap({
   const hasCenteredRef = useRef(false);
   const onMapClickRef = useRef(onMapClick);
   const [mapStyle, setMapStyle] = useState('satellite');
+  const playersRef = useRef(players);
+  const lastPingSeenRef = useRef(lastPingAt);
+  const capturedSeenRef = useRef(null);
+  const effectTimersRef = useRef(new Set());
+  const effectLayersRef = useRef(new Set());
+
+  useEffect(() => {
+    playersRef.current = players;
+  }, [players]);
+
+  // Pose un effet temporaire (onde) sur la carte, retiré après ttl ms
+  function spawnEffect(lat, lng, className, extraStyle, ttl) {
+    const map = mapRef.current;
+    if (!map) return;
+    const marker = L.marker([lat, lng], {
+      icon: createEffectIcon(className, extraStyle),
+      interactive: false,
+      keyboard: false,
+      zIndexOffset: -100,
+    }).addTo(map);
+    effectLayersRef.current.add(marker);
+    const id = setTimeout(() => {
+      effectTimersRef.current.delete(id);
+      effectLayersRef.current.delete(marker);
+      marker.remove();
+    }, ttl);
+    effectTimersRef.current.add(id);
+  }
+
+  // Nettoyage des ondes en cours au démontage
+  useEffect(() => {
+    const timers = effectTimersRef.current;
+    const layers = effectLayersRef.current;
+    return () => {
+      timers.forEach((id) => clearTimeout(id));
+      timers.clear();
+      layers.forEach((m) => m.remove());
+      layers.clear();
+    };
+  }, []);
+
+  // Onde de ping à chaque nouveau lastPingAt, centrée sur les positions pingées
+  useEffect(() => {
+    if (lastPingAt === lastPingSeenRef.current) return;
+    lastPingSeenRef.current = lastPingAt;
+    if (!lastPingAt) return;
+    for (const p of playersRef.current) {
+      if (p.gameRole === 'hunter' || p.captured || !p.pingPos) continue;
+      spawnEffect(p.pingPos.lat, p.pingPos.lng, 'pht-radar-sweep', '', 1300);
+    }
+  }, [lastPingAt]);
+
+  // Onde de capture quand un joueur passe à captured
+  useEffect(() => {
+    const seen = capturedSeenRef.current;
+    const now = new Set(players.filter((p) => p.captured).map((p) => p.userId));
+    capturedSeenRef.current = now;
+    if (!seen) return;
+    for (const p of players) {
+      if (!p.captured || seen.has(p.userId)) continue;
+      const pos = p.pingPos || p.livePos;
+      if (pos) spawnEffect(pos.lat, pos.lng, 'pht-shockwave', 'left:50%;top:50%;', 1000);
+    }
+  }, [players]);
 
   useEffect(() => {
     onMapClickRef.current = onMapClick;
@@ -126,18 +201,18 @@ export default function GameMap({
       const shrunk = zoneNow && zoneNow.radiusMeters < zone.radiusMeters - 1;
       L.circle([zone.centerLat, zone.centerLng], {
         radius: zone.radiusMeters,
-        color: shrunk ? '#64748b' : '#10b981',
+        color: shrunk ? '#ff2a5f' : '#a855f7',
         weight: shrunk ? 1.5 : 2.5,
         dashArray: '8 6',
-        fillColor: '#10b981',
+        fillColor: shrunk ? '#ff2a5f' : '#a855f7',
         fillOpacity: shrunk ? 0 : 0.07,
       }).addTo(group);
       if (shrunk) {
         L.circle([zoneNow.centerLat, zoneNow.centerLng], {
           radius: zoneNow.radiusMeters,
-          color: '#10b981',
+          color: '#ff2a5f',
           weight: 3,
-          fillColor: '#10b981',
+          fillColor: '#ff2a5f',
           fillOpacity: 0.08,
         }).addTo(group);
       }
@@ -181,23 +256,13 @@ export default function GameMap({
         const { lat, lng } = p.livePos;
         bounds.push([lat, lng]);
 
-        const bgColor = p.eliminated
-          ? '#475569'
-          : isSelf
-          ? '#10b981'
-          : isHunter
-            ? '#0ea5e9'
-            : '#f59e0b';
-        const glowColor = isSelf
-          ? 'rgba(16, 185, 129, 0.55)'
-          : isHunter
-            ? 'rgba(14, 165, 233, 0.5)'
-            : 'rgba(245, 158, 11, 0.5)';
+        const kind = p.eliminated ? 'out' : isHunter ? 'hunter' : 'hunted';
+        const glowColor = isHunter ? 'rgba(0, 229, 255, 0.5)' : 'rgba(255, 42, 95, 0.55)';
 
         const marker = L.marker([lat, lng], {
           icon: createPlayerIcon({
             initials,
-            bgColor,
+            kind,
             glowColor,
             pulse: isSelf,
             outOfZone: p.outOfZone,
@@ -229,17 +294,17 @@ export default function GameMap({
 
         L.circle([lat, lng], {
           radius: 40,
-          color: p.captured ? '#64748b' : '#f43f5e',
+          color: p.captured ? '#64748b' : '#ff2a5f',
           weight: 1.5,
-          fillColor: p.captured ? '#64748b' : '#f43f5e',
+          fillColor: p.captured ? '#64748b' : '#ff2a5f',
           fillOpacity: 0.14,
         }).addTo(group);
 
         const pingMarker = L.marker([lat, lng], {
           icon: createPlayerIcon({
             initials,
-            bgColor: p.captured ? '#475569' : '#f43f5e',
-            glowColor: p.captured ? 'rgba(100,116,139,0.4)' : 'rgba(244, 63, 94, 0.65)',
+            kind: p.captured ? 'out' : 'hunted',
+            glowColor: p.captured ? 'rgba(100,116,139,0.4)' : 'rgba(255, 42, 95, 0.6)',
             pulse: !p.captured,
             outOfZone: false,
           }),
@@ -268,11 +333,11 @@ export default function GameMap({
   }, [players, currentUserId, zone, zoneNow, points]);
 
   return (
-    <div className="relative w-full h-full min-h-[340px] rounded-2xl overflow-hidden border border-slate-800 shadow-2xl">
+    <div className="relative w-full h-full min-h-[340px] rounded-2xl overflow-hidden border border-violet/30 shadow-2xl">
       <div ref={containerRef} className="w-full h-full" />
 
       {/* Sélecteur de style de carte */}
-      <div className="absolute top-3 right-3 z-[400] flex items-center gap-1 bg-slate-950/85 backdrop-blur-md border border-slate-800 rounded-xl p-1 shadow-lg">
+      <div className="absolute top-3 right-3 z-[400] flex items-center gap-1 bg-deep/85 backdrop-blur-md border border-violet/30 rounded-xl p-1 shadow-lg">
         {Object.entries(MAP_STYLES).map(([key, cfg]) => (
           <button
             key={key}
@@ -280,8 +345,8 @@ export default function GameMap({
             onClick={() => setMapStyle(key)}
             className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition cursor-pointer ${
               mapStyle === key
-                ? 'bg-emerald-500 text-slate-950'
-                : 'text-slate-300 hover:text-white'
+                ? 'bg-cyan text-deep'
+                : 'text-ink/80 hover:text-white'
             }`}
           >
             {cfg.label}

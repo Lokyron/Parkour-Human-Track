@@ -1,0 +1,1144 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Parkour Human Track - Prototype Cyberpunk Complet</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Orbitron:wght@600;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-deep: #05050d;
+      --bg-panel: rgba(12, 14, 28, 0.88);
+      --bg-card: rgba(18, 21, 42, 0.82);
+      --cyan: #00e5ff;
+      --blue: #3b82f6;
+      --violet: #a855f7;
+      --magenta: #e879f9;
+      --red: #ff2a5f;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --border-violet: rgba(168, 85, 247, 0.35);
+      --border-cyan: rgba(0, 229, 255, 0.35);
+      --border-red: rgba(255, 42, 95, 0.45);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Space Grotesk', system-ui, -apple-system, sans-serif;
+      background:
+        radial-gradient(circle at 12% 10%, rgba(168, 85, 247, 0.18), transparent 38%),
+        radial-gradient(circle at 88% 18%, rgba(0, 229, 255, 0.14), transparent 36%),
+        radial-gradient(circle at 50% 92%, rgba(255, 42, 95, 0.14), transparent 42%),
+        var(--bg-deep);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.45;
+      overflow-x: hidden;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(168, 85, 247, 0.045) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0, 229, 255, 0.045) 1px, transparent 1px);
+      background-size: 34px 34px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .container {
+      position: relative;
+      z-index: 1;
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 22px 16px 64px;
+    }
+
+    .font-display { font-family: 'Orbitron', sans-serif; letter-spacing: 0.04em; }
+    .font-mono { font-family: 'JetBrains Mono', monospace; }
+
+    /* Top Bar */
+    .top-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 14px 18px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-violet);
+      border-radius: 18px;
+      backdrop-filter: blur(12px);
+      box-shadow: 0 0 30px rgba(168, 85, 247, 0.14);
+      margin-bottom: 22px;
+    }
+
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-title {
+      font-size: 1.08rem;
+      font-weight: 800;
+      background: linear-gradient(90deg, var(--cyan), var(--violet), var(--red));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .brand-sub { font-size: 0.74rem; color: var(--muted); }
+
+    .tabs { display: flex; flex-wrap: wrap; gap: 7px; }
+    .tab-btn {
+      background: rgba(15, 18, 36, 0.9);
+      color: var(--muted);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      padding: 7px 12px;
+      border-radius: 10px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .tab-btn:hover { color: #fff; border-color: var(--cyan); }
+    .tab-btn.active {
+      color: #05050d;
+      background: linear-gradient(135deg, var(--cyan), var(--violet));
+      border-color: transparent;
+      box-shadow: 0 0 18px rgba(0, 229, 255, 0.35);
+    }
+
+    .section { display: none; }
+    .section.active { display: block; animation: fadeIn 0.25s ease; }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Cards & Grids */
+    .card {
+      background: var(--bg-panel);
+      border: 1px solid rgba(168, 85, 247, 0.28);
+      border-radius: 18px;
+      padding: 18px;
+      backdrop-filter: blur(12px);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+
+    /* Phone Mockup */
+    .phone-frame {
+      position: relative;
+      max-width: 440px;
+      margin: 0 auto;
+      background: #070812;
+      border: 2px solid rgba(168, 85, 247, 0.45);
+      border-radius: 28px;
+      padding: 16px;
+      overflow: hidden;
+      box-shadow: 0 0 40px rgba(168, 85, 247, 0.18), inset 0 0 24px rgba(0, 229, 255, 0.06);
+    }
+
+    /* Inputs & Buttons */
+    .neon-input {
+      width: 100%;
+      background: rgba(5, 6, 15, 0.92);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 11px;
+      padding: 9px 12px;
+      color: #fff;
+      font-size: 0.84rem;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .neon-input:focus {
+      border-color: var(--cyan);
+      box-shadow: 0 0 12px rgba(0, 229, 255, 0.25);
+    }
+
+    .btn-cyber {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      border: none;
+      border-radius: 11px;
+      padding: 10px 14px;
+      font-weight: 700;
+      font-size: 0.82rem;
+      cursor: pointer;
+      transition: transform 0.15s ease, box-shadow 0.2s ease, opacity 0.2s;
+    }
+    .btn-cyber:hover { transform: translateY(-1px); }
+    .btn-cyber:active { transform: scale(0.97); }
+    .btn-primary {
+      background: linear-gradient(135deg, var(--cyan), var(--blue));
+      color: #040610;
+      box-shadow: 0 0 18px rgba(0, 229, 255, 0.32);
+    }
+    .btn-admin {
+      background: linear-gradient(135deg, var(--violet), var(--magenta));
+      color: #070512;
+      box-shadow: 0 0 18px rgba(168, 85, 247, 0.32);
+    }
+    .btn-danger {
+      background: linear-gradient(135deg, var(--red), #be123c);
+      color: #fff;
+      box-shadow: 0 0 18px rgba(255, 42, 95, 0.38);
+    }
+    .btn-ghost {
+      background: rgba(18, 21, 42, 0.9);
+      color: #e2e8f0;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+    }
+    .btn-ghost:hover { border-color: var(--cyan); color: #fff; }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.68rem;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .badge-cyan { background: rgba(0, 229, 255, 0.14); color: var(--cyan); border: 1px solid var(--border-cyan); }
+    .badge-violet { background: rgba(168, 85, 247, 0.16); color: #d8b4fe; border: 1px solid var(--border-violet); }
+    .badge-red { background: rgba(255, 42, 95, 0.16); color: #fda4af; border: 1px solid var(--border-red); }
+
+    /* Swatches */
+    .swatch {
+      display: flex; align-items: center; gap: 12px; padding: 11px;
+      border-radius: 13px; background: var(--bg-card); border: 1px solid rgba(255,255,255,0.08);
+    }
+    .swatch-dot { width: 34px; height: 34px; border-radius: 10px; flex-shrink: 0; }
+
+    /* Toggle Switch */
+    .switch-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 12px; border-radius: 12px; background: var(--bg-card);
+      border: 1px solid rgba(168, 85, 247, 0.22); cursor: pointer;
+    }
+    .switch-pill {
+      width: 40px; height: 22px; border-radius: 999px; background: #1e293b;
+      position: relative; transition: background 0.2s;
+    }
+    .switch-pill::after {
+      content: ""; position: absolute; top: 3px; left: 3px;
+      width: 16px; height: 16px; border-radius: 999px; background: #fff;
+      transition: transform 0.2s;
+    }
+    .switch-row.on .switch-pill { background: linear-gradient(135deg, var(--cyan), var(--violet)); }
+    .switch-row.on .switch-pill::after { transform: translateX(18px); }
+
+    /* QR Scanner Viewfinder */
+    .qr-viewfinder {
+      position: relative; height: 240px; border-radius: 18px; overflow: hidden;
+      background: radial-gradient(circle at center, #131833 0%, #05050d 100%);
+      border: 1px solid var(--border-cyan);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .qr-box {
+      position: relative; width: 148px; height: 148px;
+      border: 2px solid rgba(0, 229, 255, 0.4); border-radius: 14px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .qr-laser {
+      position: absolute; left: 6px; right: 6px; height: 2px;
+      background: linear-gradient(90deg, transparent, var(--red), var(--cyan), transparent);
+      box-shadow: 0 0 12px var(--cyan);
+      animation: laserScan 2.2s ease-in-out infinite;
+    }
+    @keyframes laserScan {
+      0%, 100% { top: 10px; }
+      50% { top: 134px; }
+    }
+
+    /* Carte Satellite & Zone dynamique */
+    .sat-map {
+      position: relative;
+      height: 300px;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid var(--border-cyan);
+      background:
+        radial-gradient(circle at 55% 45%, rgba(20, 48, 38, 0.72), rgba(8, 16, 28, 0.96)),
+        repeating-linear-gradient(45deg, rgba(255,255,255,0.025) 0 2px, transparent 2px 14px);
+      box-shadow: inset 0 0 40px rgba(0, 229, 255, 0.12);
+    }
+
+    .sat-zone {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 240px;
+      height: 240px;
+      transform: translate(-50%, -50%);
+      border-radius: 999px;
+      border: 2.5px dashed var(--violet);
+      background: rgba(168, 85, 247, 0.09);
+      box-shadow: 0 0 28px rgba(168, 85, 247, 0.25);
+      transition: width 1.1s cubic-bezier(0.22, 1, 0.36, 1), height 1.1s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.4s, background 0.4s;
+    }
+    .sat-zone.shrinking {
+      border-color: var(--red);
+      background: rgba(255, 42, 95, 0.14);
+      box-shadow: 0 0 36px rgba(255, 42, 95, 0.45);
+    }
+
+    /* Onde radar ping */
+    .radar-sweep {
+      position: absolute;
+      left: 50%; top: 50%;
+      width: 20px; height: 20px;
+      transform: translate(-50%, -50%);
+      border-radius: 999px;
+      border: 2px solid var(--cyan);
+      opacity: 0;
+      pointer-events: none;
+    }
+    .radar-sweep.active {
+      animation: radarExpand 1.3s ease-out forwards;
+    }
+    @keyframes radarExpand {
+      0% { width: 10px; height: 10px; opacity: 0.95; border-color: var(--cyan); }
+      100% { width: 380px; height: 380px; opacity: 0; border-color: var(--violet); }
+    }
+
+    .pin {
+      position: absolute;
+      width: 30px; height: 30px;
+      border-radius: 999px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 0.68rem; font-weight: 800;
+      border: 2px solid #05050d;
+      transition: all 0.5s ease;
+    }
+    .pin-hunter { background: var(--cyan); color: #05050d; box-shadow: 0 0 16px var(--cyan); }
+    .pin-hunted { background: var(--red); color: #fff; box-shadow: 0 0 18px var(--red); }
+    .pin-hunted::after {
+      content: ""; position: absolute; inset: -9px; border-radius: 999px;
+      border: 1.5px solid var(--red); animation: pulse 2s infinite;
+    }
+    .pin-captured {
+      background: #475569 !important; color: #cbd5e1 !important;
+      box-shadow: none !important; opacity: 0.55; transform: scale(0.85);
+    }
+    .pin-captured::after { display: none; }
+
+    @keyframes pulse {
+      0% { transform: scale(0.8); opacity: 0.9; }
+      100% { transform: scale(1.85); opacity: 0; }
+    }
+
+    /* Onde de capture */
+    .capture-shockwave {
+      position: absolute; width: 24px; height: 24px; border-radius: 999px;
+      border: 3px solid var(--cyan); pointer-events: none;
+      animation: shockwave 0.9s ease-out forwards;
+    }
+    @keyframes shockwave {
+      0% { transform: translate(-50%, -50%) scale(0.5); opacity: 1; }
+      100% { transform: translate(-50%, -50%) scale(4.5); opacity: 0; border-color: var(--red); }
+    }
+
+    /* Overlays d'événements sur le téléphone */
+    .event-overlay {
+      position: absolute; inset: 0; z-index: 40;
+      display: none; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; padding: 24px;
+      background: rgba(5, 5, 13, 0.86);
+      backdrop-filter: blur(8px);
+    }
+    .event-overlay.show { display: flex; animation: fadeIn 0.2s ease; }
+
+    /* Flash perte de vie */
+    .damage-flash {
+      position: absolute; inset: 0; z-index: 35; pointer-events: none;
+      background: radial-gradient(circle, transparent 35%, rgba(255, 42, 95, 0.65) 100%);
+      opacity: 0;
+    }
+    .damage-flash.hit { animation: hitFlash 0.75s ease-out; }
+    @keyframes hitFlash {
+      0% { opacity: 1; }
+      100% { opacity: 0; }
+    }
+
+    /* Shake élimination / dégât */
+    .shake { animation: shakeAnim 0.45s ease; }
+    @keyframes shakeAnim {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-7px); }
+      40% { transform: translateX(7px); }
+      60% { transform: translateX(-5px); }
+      80% { transform: translateX(5px); }
+    }
+
+    /* Glitch texte */
+    .glitch-text {
+      animation: glitchAnim 0.4s steps(2, end) 3;
+    }
+    @keyframes glitchAnim {
+      0% { text-shadow: 2px 0 var(--cyan), -2px 0 var(--red); transform: skewX(0deg); }
+      50% { text-shadow: -3px 0 var(--red), 3px 0 var(--violet); transform: skewX(-6deg); }
+      100% { text-shadow: 2px 0 var(--cyan), -2px 0 var(--red); transform: skewX(0deg); }
+    }
+
+    /* Vies */
+    .hearts { display: inline-flex; gap: 5px; align-items: center; }
+    .heart { font-size: 1.05rem; transition: transform 0.3s, opacity 0.3s; }
+    .heart.lost { opacity: 0.2; transform: scale(0.75); filter: grayscale(1); }
+
+    /* HUD */
+    .hud-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+    .hud-box {
+      background: var(--bg-card); border: 1px solid rgba(168, 85, 247, 0.25);
+      border-radius: 12px; padding: 8px 10px;
+    }
+    .hud-label { font-size: 0.62rem; color: var(--muted); text-transform: uppercase; }
+    .hud-val { font-size: 0.98rem; font-weight: 700; margin-top: 2px; }
+
+    /* Console d'événements à côté du téléphone */
+    .demo-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 310px;
+      gap: 20px;
+      align-items: start;
+    }
+    @media (max-width: 860px) {
+      .demo-layout { grid-template-columns: 1fr; }
+    }
+
+    .toast-banner {
+      position: absolute; top: 14px; left: 14px; right: 14px; z-index: 30;
+      padding: 9px 12px; border-radius: 12px; font-size: 0.76rem; font-weight: 700;
+      display: none; align-items: center; justify-content: space-between;
+      backdrop-filter: blur(10px);
+    }
+    .toast-banner.show { display: flex; animation: fadeIn 0.2s ease; }
+
+    /* Overlay PLEIN ÉCRAN pour les événements critiques */
+    .fullscreen-event {
+      position: fixed; inset: 0; z-index: 9999;
+      display: none; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; padding: 28px 20px;
+      background: rgba(4, 5, 13, 0.92);
+      backdrop-filter: blur(14px);
+    }
+    .fullscreen-event.show { display: flex; animation: fadeIn 0.22s ease; }
+    .fullscreen-event.theme-red {
+      background: radial-gradient(circle at center, rgba(255, 42, 95, 0.26), rgba(4, 5, 13, 0.96) 70%);
+      box-shadow: inset 0 0 90px rgba(255, 42, 95, 0.45);
+    }
+    .fullscreen-event.theme-violet {
+      background: radial-gradient(circle at center, rgba(168, 85, 247, 0.26), rgba(4, 5, 13, 0.96) 70%);
+      box-shadow: inset 0 0 90px rgba(168, 85, 247, 0.4);
+    }
+    .fullscreen-event.theme-cyan {
+      background: radial-gradient(circle at center, rgba(0, 229, 255, 0.22), rgba(4, 5, 13, 0.96) 70%);
+      box-shadow: inset 0 0 90px rgba(0, 229, 255, 0.35);
+    }
+    .fs-progress-wrap {
+      width: min(320px, 82vw); height: 5px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.12); overflow: hidden; margin: 18px 0 14px;
+    }
+    .fs-progress-bar {
+      height: 100%; width: 100%; transform-origin: left;
+      background: linear-gradient(90deg, var(--cyan), var(--violet), var(--red));
+    }
+
+    .label-sm { font-size: 0.72rem; color: var(--muted); display: block; margin-bottom: 4px; }
+    .mb-2 { margin-bottom: 8px; }
+    .mb-3 { margin-bottom: 12px; }
+    .mb-4 { margin-bottom: 16px; }
+  </style>
+</head>
+<body>
+  <div id="fullscreen-event" class="fullscreen-event">
+    <div id="fs-badge" class="badge badge-red mb-3">ALERTE</div>
+    <div id="fs-icon" style="font-size:3.2rem; margin-bottom:10px;">💔</div>
+    <div id="fs-title" class="font-display" style="font-size:clamp(1.6rem, 5vw, 2.6rem); font-weight:800; margin-bottom:10px;">VIE PERDUE</div>
+    <div id="fs-sub" style="max-width:460px; font-size:1rem; color:#e2e8f0; line-height:1.5;">Message détaillé</div>
+    <div id="fs-vibe" style="margin-top:10px; font-size:0.74rem; color:var(--muted);" class="font-mono"></div>
+    <div class="fs-progress-wrap"><div id="fs-progress-bar" class="fs-progress-bar"></div></div>
+    <button class="btn-cyber btn-ghost" onclick="closeFullscreenEvent()">Fermer maintenant</button>
+  </div>
+
+  <div class="container">
+    <header class="top-bar">
+      <div class="brand">
+        <svg width="42" height="42" viewBox="0 0 64 64" fill="none">
+          <defs>
+            <linearGradient id="phtGrad" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#00E5FF"/>
+              <stop offset="50%" stop-color="#A855F7"/>
+              <stop offset="100%" stop-color="#FF2A5F"/>
+            </linearGradient>
+          </defs>
+          <rect x="4" y="4" width="56" height="56" rx="14" fill="#0B0D1C" stroke="url(#phtGrad)" stroke-width="2.5"/>
+          <polygon points="32,12 50,22 50,42 32,52 14,42 14,22" stroke="#00E5FF" stroke-width="2" stroke-opacity="0.75" fill="rgba(168,85,247,0.12)"/>
+          <circle cx="32" cy="32" r="10" stroke="#A855F7" stroke-width="2" stroke-dasharray="4 3"/>
+          <circle cx="32" cy="32" r="4.5" fill="#FF2A5F"/>
+          <path d="M32 8V16M32 48V56M8 32H16M48 32H56" stroke="#00E5FF" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        <div>
+          <div class="brand-title font-display">PARKOUR HUMAN TRACK</div>
+          <div class="brand-sub">Prototype HTML interactif complet - Thème Cyberpunk Néon</div>
+        </div>
+      </div>
+
+      <nav class="tabs">
+        <button class="tab-btn active" onclick="showTab('identity', this)">1. Logo & Charte</button>
+        <button class="tab-btn" onclick="showTab('auth', this)">2. Connexion</button>
+        <button class="tab-btn" onclick="showTab('dashboard', this)">3. Tableau de bord</button>
+        <button class="tab-btn" onclick="showTab('settings', this)">4. Paramètres</button>
+        <button class="tab-btn" onclick="showTab('scanner', this)">5. Scanner QR</button>
+        <button class="tab-btn" onclick="showTab('gameroom', this)">6. Jeu & Animations</button>
+      </nav>
+    </header>
+
+    <!-- 1. LOGO & CHARTE -->
+    <section id="tab-identity" class="section active">
+      <div class="grid-2">
+        <div class="card">
+          <h2 class="font-display mb-3" style="font-size:1rem; color:var(--cyan);">Logo & Favicon Vectoriels</h2>
+          <p style="font-size:0.84rem; color:var(--muted); margin-bottom:16px;">
+            Emblème SVG géométrique haute lisibilité : hexagone tactique bleu/cyan, anneau radar violet et point de cible rouge néon.
+          </p>
+          <div style="display:flex; align-items:center; gap:24px; flex-wrap:wrap; padding:16px; background:var(--bg-card); border-radius:14px; border:1px solid var(--border-violet);">
+            <div style="text-align:center;">
+              <svg width="72" height="72" viewBox="0 0 64 64" fill="none">
+                <rect x="4" y="4" width="56" height="56" rx="14" fill="#0B0D1C" stroke="url(#phtGrad)" stroke-width="2.5"/>
+                <polygon points="32,12 50,22 50,42 32,52 14,42 14,22" stroke="#00E5FF" stroke-width="2" fill="rgba(168,85,247,0.12)"/>
+                <circle cx="32" cy="32" r="10" stroke="#A855F7" stroke-width="2" stroke-dasharray="4 3"/>
+                <circle cx="32" cy="32" r="4.5" fill="#FF2A5F"/>
+                <path d="M32 8V16M32 48V56M8 32H16M48 32H56" stroke="#00E5FF" stroke-width="2" stroke-linecap="round"/>
+              </svg>
+              <div style="font-size:0.7rem; color:var(--muted); margin-top:6px;">Icône PWA</div>
+            </div>
+            <div style="text-align:center;">
+              <svg width="32" height="32" viewBox="0 0 64 64" fill="none">
+                <rect x="4" y="4" width="56" height="56" rx="14" fill="#0B0D1C" stroke="url(#phtGrad)" stroke-width="3.5"/>
+                <polygon points="32,12 50,22 50,42 32,52 14,42 14,22" stroke="#00E5FF" stroke-width="3"/>
+                <circle cx="32" cy="32" r="6" fill="#FF2A5F"/>
+              </svg>
+              <div style="font-size:0.7rem; color:var(--muted); margin-top:6px;">Favicon 32px</div>
+            </div>
+            <div style="text-align:center;">
+              <svg width="16" height="16" viewBox="0 0 64 64" fill="none">
+                <rect x="4" y="4" width="56" height="56" rx="14" fill="#0B0D1C" stroke="#A855F7" stroke-width="5"/>
+                <circle cx="32" cy="32" r="14" fill="#00E5FF"/>
+                <circle cx="32" cy="32" r="7" fill="#FF2A5F"/>
+              </svg>
+              <div style="font-size:0.7rem; color:var(--muted); margin-top:6px;">16px</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="font-display mb-3" style="font-size:1rem; color:var(--magenta);">Codes Couleurs & Lisibilité</h2>
+          <div style="display:flex; flex-direction:column; gap:10px;">
+            <div class="swatch">
+              <div class="swatch-dot" style="background:linear-gradient(135deg,#00E5FF,#3B82F6); box-shadow:0 0 14px rgba(0,229,255,0.5);"></div>
+              <div>
+                <div style="font-size:0.84rem; font-weight:700;">Bleu / Cyan Néon (#00E5FF)</div>
+                <div style="font-size:0.74rem; color:var(--muted);">Chasseurs, actions principales, radar & GPS actif</div>
+              </div>
+            </div>
+            <div class="swatch">
+              <div class="swatch-dot" style="background:linear-gradient(135deg,#A855F7,#E879F9); box-shadow:0 0 14px rgba(168,85,247,0.5);"></div>
+              <div>
+                <div style="font-size:0.84rem; font-weight:700;">Violet / Magenta (#A855F7)</div>
+                <div style="font-size:0.74rem; color:var(--muted);">Organisateur, zone circulaire & bordures HUD</div>
+              </div>
+            </div>
+            <div class="swatch">
+              <div class="swatch-dot" style="background:linear-gradient(135deg,#FF2A5F,#BE123C); box-shadow:0 0 14px rgba(255,42,95,0.5);"></div>
+              <div>
+                <div style="font-size:0.84rem; font-weight:700;">Rouge Néon (#FF2A5F)</div>
+                <div style="font-size:0.74rem; color:var(--muted);">Chassés, pings GPS, perte de vie & rétrécissement zone</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. CONNEXION -->
+    <section id="tab-auth" class="section">
+      <div class="phone-frame">
+        <div style="text-align:center; padding:10px 0 16px;">
+          <svg width="52" height="52" viewBox="0 0 64 64" fill="none" style="margin:0 auto 10px;">
+            <rect x="4" y="4" width="56" height="56" rx="14" fill="#0B0D1C" stroke="url(#phtGrad)" stroke-width="2.5"/>
+            <polygon points="32,12 50,22 50,42 32,52 14,42 14,22" stroke="#00E5FF" stroke-width="2" fill="rgba(168,85,247,0.12)"/>
+            <circle cx="32" cy="32" r="4.5" fill="#FF2A5F"/>
+          </svg>
+          <div class="font-display" style="font-size:1.05rem; font-weight:800;">PARKOUR HUMAN TRACK</div>
+          <div style="font-size:0.74rem; color:var(--muted);">Atelier Chasse à l'homme - Connexion</div>
+        </div>
+
+        <form onsubmit="event.preventDefault(); goToTab(2);" class="card mb-3" style="padding:16px; border-color:var(--border-cyan);">
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;" class="mb-3">
+            <div>
+              <span class="label-sm">Prénom *</span>
+              <input class="neon-input" value="Théo" />
+            </div>
+            <div>
+              <span class="label-sm">Nom *</span>
+              <input class="neon-input" value="Caffin" />
+            </div>
+          </div>
+          <div class="mb-3">
+            <span class="label-sm">E-mail (optionnel)</span>
+            <input class="neon-input" value="admin@demo.fr" />
+          </div>
+          <div style="font-size:0.7rem; color:#c4b5fd; background:rgba(168,85,247,0.12); border:1px solid var(--border-violet); border-radius:10px; padding:8px 10px;" class="mb-3">
+            Chaque nouveau compte est inscrit en tant que Participant.
+          </div>
+          <button type="submit" class="btn-cyber btn-primary" style="width:100%;">ENTRER DANS L'ARÈNE</button>
+        </form>
+
+        <div style="padding:0 2px;">
+          <div style="font-size:0.68rem; color:var(--muted); text-transform:uppercase; margin-bottom:8px;">Profils enregistrés</div>
+          <div onclick="goToTab(2)" style="display:flex; align-items:center; justify-content:space-between; background:var(--bg-card); border:1px solid var(--border-violet); border-radius:12px; padding:10px 12px; cursor:pointer;">
+            <div>
+              <div style="font-size:0.82rem; font-weight:600;">Théo Admin</div>
+              <div style="font-size:0.68rem; color:var(--muted);">admin@demo.fr</div>
+            </div>
+            <span class="badge badge-violet">Organisateur</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. TABLEAU DE BORD -->
+    <section id="tab-dashboard" class="section">
+      <div class="phone-frame" style="max-width:480px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; background:var(--bg-card); border:1px solid var(--border-violet); border-radius:14px; padding:10px 14px;" class="mb-3">
+          <div>
+            <div style="font-size:0.88rem; font-weight:700;">Théo Admin</div>
+            <span class="badge badge-violet">Organisateur</span>
+          </div>
+          <button class="btn-cyber btn-ghost" style="padding:6px 10px; font-size:0.72rem;" onclick="goToTab(1)">Changer</button>
+        </div>
+
+        <div class="card mb-3" style="padding:14px; border-color:var(--border-cyan);">
+          <div style="display:flex; justify-content:space-between; align-items:center;" class="mb-2">
+            <span style="font-size:0.8rem; font-weight:700; color:var(--cyan);">REJOINDRE UNE PARTIE</span>
+            <button class="btn-cyber btn-ghost" style="padding:5px 9px; font-size:0.7rem;" onclick="goToTab(4)">Scanner QR</button>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <input class="neon-input font-mono" value="DEMO01" />
+            <button class="btn-cyber btn-primary" onclick="goToTab(5)">Rejoindre</button>
+          </div>
+        </div>
+
+        <div class="card mb-3" style="padding:14px; border-color:var(--border-violet);">
+          <div style="font-size:0.8rem; font-weight:700; color:var(--magenta);" class="mb-2">CRÉER UNE PARTIE</div>
+          <input class="neon-input mb-3" value="Session Nocturne - Parc Montsouris" />
+          <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px;" class="mb-3">
+            <div class="hud-box">
+              <div class="hud-label">Durée</div>
+              <div class="hud-val font-mono" style="color:var(--cyan);">30 min</div>
+            </div>
+            <div class="hud-box">
+              <div class="hud-label">Ping</div>
+              <div class="hud-val font-mono" style="color:var(--red);">3 min</div>
+            </div>
+            <div class="hud-box">
+              <div class="hud-label">Vies</div>
+              <div class="hud-val font-mono" style="color:var(--violet);">3 ❤️</div>
+            </div>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button class="btn-cyber btn-ghost" style="flex:1;" onclick="goToTab(3)">Paramètres avancés</button>
+            <button class="btn-cyber btn-admin" style="flex:1;" onclick="goToTab(5)">Créer</button>
+          </div>
+        </div>
+
+        <div class="card" style="padding:14px;">
+          <div style="font-size:0.72rem; color:var(--muted); text-transform:uppercase; margin-bottom:8px;">Membres inscrits (4)</div>
+          <div style="display:flex; justify-content:space-between; align-items:center; padding:7px 0; border-bottom:1px solid rgba(255,255,255,0.06);">
+            <span style="font-size:0.8rem;">Lucas Martin</span>
+            <span class="badge badge-cyan">Participant</span>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; padding:7px 0;">
+            <span style="font-size:0.8rem;">Emma Bernard</span>
+            <span class="badge badge-cyan">Participant</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. PARAMÈTRES DE PARTIE -->
+    <section id="tab-settings" class="section">
+      <div class="phone-frame" style="max-width:480px;">
+        <div style="display:flex; align-items:center; justify-content:space-between;" class="mb-3">
+          <div class="font-display" style="font-size:0.95rem; color:var(--magenta);">PARAMÈTRES DE SESSION</div>
+          <button class="btn-cyber btn-ghost" style="padding:6px 10px; font-size:0.72rem;" onclick="goToTab(5)">Retour jeu</button>
+        </div>
+
+        <div class="card" style="padding:14px; display:flex; flex-direction:column; gap:10px;">
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <div>
+              <span class="label-sm">Durée totale (min)</span>
+              <input type="number" class="neon-input font-mono" value="30" />
+            </div>
+            <div>
+              <span class="label-sm">Ping normal (min)</span>
+              <input type="number" class="neon-input font-mono" value="3" />
+            </div>
+          </div>
+
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <div>
+              <span class="label-sm">Vies par chassé</span>
+              <input type="number" class="neon-input font-mono" value="3" />
+            </div>
+            <div>
+              <span class="label-sm">Seuil frôlement (m)</span>
+              <input type="number" class="neon-input font-mono" value="50" />
+            </div>
+          </div>
+
+          <div class="switch-row on" onclick="this.classList.toggle('on')">
+            <div>
+              <div style="font-size:0.8rem; font-weight:600;">Sprint final (1 min)</div>
+              <div style="font-size:0.68rem; color:var(--muted);">Ping accéléré dans les 5 dernières minutes</div>
+            </div>
+            <div class="switch-pill"></div>
+          </div>
+
+          <div class="switch-row on" onclick="this.classList.toggle('on')">
+            <div>
+              <div style="font-size:0.8rem; font-weight:600;">Rétrécissement progressif</div>
+              <div style="font-size:0.68rem; color:var(--muted);">Réduit le cercle de jeu toutes les 5 min</div>
+            </div>
+            <div class="switch-pill"></div>
+          </div>
+
+          <div class="switch-row" onclick="this.classList.toggle('on')">
+            <div>
+              <div style="font-size:0.8rem; font-weight:600;">Capture par QR Code</div>
+              <div style="font-size:0.68rem; color:var(--muted);">Valider la capture en scannant le chassé</div>
+            </div>
+            <div class="switch-pill"></div>
+          </div>
+
+          <button class="btn-cyber btn-admin" style="width:100%;" onclick="goToTab(5)">Enregistrer & Appliquer</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. SCANNER QR -->
+    <section id="tab-scanner" class="section">
+      <div class="phone-frame" style="max-width:440px;">
+        <div style="display:flex; align-items:center; justify-content:space-between;" class="mb-3">
+          <div class="font-display" style="font-size:0.9rem; color:var(--cyan);">SCANNER TACTIQUE QR</div>
+          <button class="btn-cyber btn-ghost" style="padding:6px 10px; font-size:0.72rem;" onclick="goToTab(5)">Fermer</button>
+        </div>
+
+        <div class="qr-viewfinder mb-3">
+          <div class="qr-box">
+            <div class="qr-laser"></div>
+            <svg width="76" height="76" viewBox="0 0 24 24" fill="none" stroke="rgba(0,229,255,0.45)" stroke-width="1.5">
+              <rect x="3" y="3" width="7" height="7" rx="1"/>
+              <rect x="14" y="3" width="7" height="7" rx="1"/>
+              <rect x="3" y="14" width="7" height="7" rx="1"/>
+              <path d="M14 14h3v3h-3zM19 14h2v5h-5v-2M14 19h2"/>
+            </svg>
+          </div>
+          <div style="position:absolute; bottom:10px; font-size:0.7rem; color:var(--cyan); letter-spacing:0.06em;">
+            ALIGNER LE QR CODE DANS LE VISEUR
+          </div>
+        </div>
+
+        <div id="qr-scan-result" style="display:none; padding:10px 12px; border-radius:12px; background:rgba(0,229,255,0.12); border:1px solid var(--border-cyan); font-size:0.78rem; color:#fff;" class="mb-3"></div>
+
+        <div style="display:flex; gap:8px;">
+          <button class="btn-cyber btn-primary" style="flex:1;" onclick="simulateScan('join')">Simuler QR Partie</button>
+          <button class="btn-cyber btn-danger" style="flex:1;" onclick="simulateScan('capture')">Simuler QR Capture</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. JEU & ANIMATIONS INTERACTIVES -->
+    <section id="tab-gameroom" class="section">
+      <div class="demo-layout">
+        <!-- Téléphone en jeu -->
+        <div id="game-phone" class="phone-frame" style="max-width:480px; width:100%;">
+          <div id="damage-flash" class="damage-flash"></div>
+          <div id="toast-banner" class="toast-banner"></div>
+
+          <!-- Overlay lancement / élimination / victoire -->
+          <div id="event-overlay" class="event-overlay">
+            <div id="overlay-badge" class="badge badge-cyan mb-3">INITIALISATION</div>
+            <div id="overlay-title" class="font-display" style="font-size:2rem; font-weight:800; margin-bottom:8px;">3</div>
+            <div id="overlay-sub" style="font-size:0.84rem; color:var(--muted); margin-bottom:18px;">Déploiement des unités sur la zone...</div>
+            <button id="overlay-close" class="btn-cyber btn-primary" style="display:none;" onclick="closeOverlay()">Continuer</button>
+          </div>
+
+          <div style="display:flex; align-items:center; justify-content:space-between;" class="mb-2">
+            <div>
+              <div class="font-display" style="font-size:0.84rem;">SESSION DÉMO <span class="badge badge-cyan font-mono">DEMO01</span></div>
+              <div style="font-size:0.68rem; color:var(--muted);">Zone : <span id="zone-radius-label">450 m</span> • <span id="alive-count">2</span> chassés actifs</div>
+            </div>
+            <div class="hearts" id="hearts-bar" title="Vies restantes">
+              <span class="heart">❤️</span>
+              <span class="heart">❤️</span>
+              <span class="heart">❤️</span>
+            </div>
+          </div>
+
+          <div class="hud-grid">
+            <div class="hud-box" style="border-color:var(--border-violet);">
+              <div class="hud-label">Temps restant</div>
+              <div class="hud-val font-mono" style="color:var(--magenta);" id="hud-time">21:14</div>
+            </div>
+            <div class="hud-box" style="border-color:var(--border-red);">
+              <div class="hud-label">Prochain ping</div>
+              <div class="hud-val font-mono" style="color:var(--red);" id="hud-ping">01:38</div>
+            </div>
+            <div class="hud-box" style="border-color:var(--border-cyan);">
+              <div class="hud-label">Cible + proche</div>
+              <div class="hud-val font-mono" style="color:var(--cyan);" id="hud-dist">237 m</div>
+            </div>
+          </div>
+
+          <!-- Carte Satellite Interactive -->
+          <div class="sat-map mb-3" id="sat-map">
+            <div id="sat-zone" class="sat-zone"></div>
+            <div id="radar-sweep" class="radar-sweep"></div>
+            <div id="pin-ta" class="pin pin-hunter" style="left:36%; top:42%;">TA</div>
+            <div id="pin-lm" class="pin pin-hunter" style="left:55%; top:62%;">LM</div>
+            <div id="pin-eb" class="pin pin-hunted" style="left:64%; top:31%;">EB</div>
+            <div id="pin-np" class="pin pin-hunted" style="left:28%; top:65%;">NP</div>
+            <div style="position:absolute; top:10px; right:10px; display:flex; gap:4px; background:rgba(5,5,13,0.85); padding:4px; border-radius:10px; border:1px solid var(--border-violet);">
+              <span class="badge badge-cyan" style="border:none;">Satellite</span>
+              <span style="font-size:0.68rem; color:var(--muted); padding:3px 8px;">Plan</span>
+            </div>
+          </div>
+
+          <!-- Joueurs -->
+          <div style="display:flex; flex-direction:column; gap:7px;">
+            <div id="row-eb" style="display:flex; align-items:center; justify-content:space-between; background:var(--bg-card); border:1px solid var(--border-red); border-radius:12px; padding:8px 11px;">
+              <div>
+                <div style="font-size:0.78rem; font-weight:600;">Emma Bernard</div>
+                <div id="status-eb" style="font-size:0.68rem; color:#fda4af;">À 237 m • 1 frôlement</div>
+              </div>
+              <span id="badge-eb" class="badge badge-red">Chassé</span>
+            </div>
+            <div id="row-np" style="display:flex; align-items:center; justify-content:space-between; background:var(--bg-card); border:1px solid var(--border-red); border-radius:12px; padding:8px 11px;">
+              <div>
+                <div style="font-size:0.78rem; font-weight:600;">Nolan Petit</div>
+                <div id="status-np" style="font-size:0.68rem; color:#fda4af;">À 317 m • 0 frôlement</div>
+              </div>
+              <span id="badge-np" class="badge badge-red">Chassé</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Console de test des animations -->
+        <div class="card">
+          <h3 class="font-display mb-2" style="font-size:0.9rem; color:var(--cyan);">DÉCLENCHER LES ANIMATIONS</h3>
+          <p style="font-size:0.75rem; color:var(--muted); margin-bottom:14px;">
+            Cliquez sur chaque événement pour tester son animation en direct dans le téléphone :
+          </p>
+          <div style="display:flex; flex-direction:column; gap:8px;">
+            <button class="btn-cyber btn-primary" onclick="triggerStartGame()">🚀 Lancement de partie (3-2-1)</button>
+            <button class="btn-cyber btn-ghost" onclick="triggerPing()">📡 Ping Radar GPS</button>
+            <button class="btn-cyber btn-admin" onclick="triggerShrinkZone()">🌀 Réduction de l'espace de jeu</button>
+            <button class="btn-cyber btn-danger" onclick="triggerLoseLife()">💔 Perte d'une vie</button>
+            <button class="btn-cyber btn-primary" onclick="triggerCapture()">🎯 Capture d'un chassé</button>
+            <button class="btn-cyber btn-danger" onclick="triggerElimination()">💀 Élimination (Glitch)</button>
+            <button class="btn-cyber btn-admin" onclick="triggerVictory()">🏆 Fin de partie / Victoire</button>
+            <button class="btn-cyber btn-ghost" onclick="resetDemo()" style="margin-top:4px; font-size:0.74rem;">↺ Réinitialiser la démo</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const tabBtns = document.querySelectorAll('.tab-btn');
+    const sections = document.querySelectorAll('.section');
+
+    function showTab(name, btn) {
+      sections.forEach(el => el.classList.remove('active'));
+      tabBtns.forEach(el => el.classList.remove('active'));
+      document.getElementById('tab-' + name).classList.add('active');
+      btn.classList.add('active');
+    }
+
+    function goToTab(index) {
+      const btn = tabBtns[index];
+      if (!btn) return;
+      const names = ['identity', 'auth', 'dashboard', 'settings', 'scanner', 'gameroom'];
+      showTab(names[index], btn);
+    }
+
+    function simulateScan(type) {
+      const box = document.getElementById('qr-scan-result');
+      box.style.display = 'block';
+      if (type === 'join') {
+        box.innerHTML = '✅ QR Partie détecté : <strong>DEMO01</strong> — Redirection vers le lobby...';
+        setTimeout(() => goToTab(5), 900);
+      } else {
+        box.innerHTML = '🎯 QR Capture validé : <strong>Emma Bernard</strong> capturée !';
+        setTimeout(() => { goToTab(5); triggerCapture(); }, 800);
+      }
+    }
+
+    let lives = 3;
+    let zoneSize = 240;
+    let zoneMeters = 450;
+
+    function showToast(text, color = 'cyan') {
+      const toast = document.getElementById('toast-banner');
+      toast.className = 'toast-banner show';
+      if (color === 'red') {
+        toast.style.background = 'rgba(255, 42, 95, 0.25)';
+        toast.style.border = '1px solid rgba(255, 42, 95, 0.6)';
+        toast.style.color = '#fecdd3';
+      } else if (color === 'violet') {
+        toast.style.background = 'rgba(168, 85, 247, 0.25)';
+        toast.style.border = '1px solid rgba(168, 85, 247, 0.6)';
+        toast.style.color = '#e9d5ff';
+      } else {
+        toast.style.background = 'rgba(0, 229, 255, 0.2)';
+        toast.style.border = '1px solid rgba(0, 229, 255, 0.55)';
+        toast.style.color = '#cffafe';
+      }
+      toast.textContent = text;
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => toast.classList.remove('show'), 2600);
+    }
+
+    function triggerVibe(pattern) {
+      if (navigator.vibrate) {
+        try { navigator.vibrate(pattern); } catch {}
+      }
+      return Array.isArray(pattern) ? pattern.join(' / ') + ' ms' : pattern + ' ms';
+    }
+
+    function showFullscreenEvent({ theme = 'cyan', badge, icon, title, sub, durationMs = 4500, vibePattern = [120], glitch = false }) {
+      const el = document.getElementById('fullscreen-event');
+      const b = document.getElementById('fs-badge');
+      const ic = document.getElementById('fs-icon');
+      const t = document.getElementById('fs-title');
+      const s = document.getElementById('fs-sub');
+      const v = document.getElementById('fs-vibe');
+      const bar = document.getElementById('fs-progress-bar');
+
+      el.className = 'fullscreen-event show theme-' + theme;
+      b.className = 'badge mb-3 ' + (theme === 'red' ? 'badge-red' : theme === 'violet' ? 'badge-violet' : 'badge-cyan');
+      b.textContent = badge;
+      ic.textContent = icon;
+      t.textContent = title;
+      t.style.color = theme === 'red' ? 'var(--red)' : theme === 'violet' ? 'var(--magenta)' : 'var(--cyan)';
+      t.classList.toggle('glitch-text', glitch);
+      s.textContent = sub;
+      v.textContent = 'Vibration mobile : ' + triggerVibe(vibePattern);
+
+      bar.style.transition = 'none';
+      bar.style.transform = 'scaleX(1)';
+      void bar.offsetWidth;
+      bar.style.transition = `transform ${durationMs}ms linear`;
+      bar.style.transform = 'scaleX(0)';
+
+      clearTimeout(window._fsTimer);
+      window._fsTimer = setTimeout(() => closeFullscreenEvent(), durationMs);
+    }
+
+    function closeFullscreenEvent() {
+      document.getElementById('fullscreen-event').classList.remove('show');
+      clearTimeout(window._fsTimer);
+    }
+
+    function closeOverlay() {
+      document.getElementById('event-overlay').classList.remove('show');
+    }
+
+    function triggerStartGame() {
+      const overlay = document.getElementById('event-overlay');
+      const badge = document.getElementById('overlay-badge');
+      const title = document.getElementById('overlay-title');
+      const sub = document.getElementById('overlay-sub');
+      const closeBtn = document.getElementById('overlay-close');
+      closeBtn.style.display = 'none';
+      badge.className = 'badge badge-cyan mb-3';
+      badge.textContent = 'INITIALISATION TRAQUE';
+      sub.textContent = 'Synchronisation GPS des chasseurs et chassés...';
+      overlay.classList.add('show');
+
+      const steps = ['3', '2', '1', 'GO !'];
+      let i = 0;
+      title.textContent = steps[0];
+      title.style.color = 'var(--cyan)';
+      triggerVibe(90);
+      const iv = setInterval(() => {
+        i++;
+        if (i >= steps.length) {
+          clearInterval(iv);
+          overlay.classList.remove('show');
+          triggerPing();
+          showFullscreenEvent({
+            theme: 'cyan',
+            badge: 'MISSION DÉMARRÉE',
+            icon: '🚀',
+            title: 'CHASSE LANCÉE',
+            sub: 'La traque est ouverte ! Les chassés doivent éviter les chasseurs pendant 30 minutes. Prochain ping radar dans 3 minutes.',
+            durationMs: 4500,
+            vibePattern: [150, 80, 300]
+          });
+          return;
+        }
+        title.textContent = steps[i];
+        triggerVibe(i === 3 ? [200, 60, 300] : 90);
+        if (i === 3) title.style.color = 'var(--magenta)';
+      }, 650);
+    }
+
+    function triggerPing() {
+      const sweep = document.getElementById('radar-sweep');
+      sweep.classList.remove('active');
+      void sweep.offsetWidth;
+      sweep.classList.add('active');
+      const eb = document.getElementById('pin-eb');
+      eb.style.left = (52 + Math.random() * 18) + '%';
+      eb.style.top = (28 + Math.random() * 16) + '%';
+      document.getElementById('hud-ping').textContent = '03:00';
+      triggerVibe([80, 60, 80]);
+      showToast('📡 Ping radar : positions des chassés actualisées !', 'cyan');
+    }
+
+    function triggerShrinkZone() {
+      const zone = document.getElementById('sat-zone');
+      zoneSize = Math.max(100, zoneSize - 40);
+      zoneMeters = Math.max(150, zoneMeters - 100);
+      zone.classList.add('shrinking');
+      zone.style.width = zoneSize + 'px';
+      zone.style.height = zoneSize + 'px';
+      document.getElementById('zone-radius-label').textContent = zoneMeters + ' m';
+      setTimeout(() => zone.classList.remove('shrinking'), 1400);
+
+      showFullscreenEvent({
+        theme: 'violet',
+        badge: 'ALERTE PÉRIMÈTRE',
+        icon: '🌀',
+        title: 'ZONE RÉDUITE : ' + zoneMeters + ' M',
+        sub: 'L’espace de jeu vient de se contracter. Tout joueur restant en dehors du cercle violet sera signalé hors-zone.',
+        durationMs: 4800,
+        vibePattern: [200, 100, 200, 100, 200]
+      });
+    }
+
+    function triggerLoseLife() {
+      const phone = document.getElementById('game-phone');
+      const flash = document.getElementById('damage-flash');
+      flash.classList.remove('hit');
+      phone.classList.remove('shake');
+      void flash.offsetWidth;
+      flash.classList.add('hit');
+      phone.classList.add('shake');
+
+      if (lives > 0) lives--;
+      const hearts = document.querySelectorAll('#hearts-bar .heart');
+      hearts.forEach((h, idx) => {
+        if (idx >= lives) h.classList.add('lost');
+      });
+
+      if (lives === 0) {
+        triggerElimination();
+      } else {
+        showFullscreenEvent({
+          theme: 'red',
+          badge: 'IMPACT DÉTECTÉ',
+          icon: '💔',
+          title: 'VIE PERDUE',
+          sub: 'Vous avez perdu 1 vie. Il vous reste ' + lives + ' vie(s) avant l’élimination définitive.',
+          durationMs: 4800,
+          vibePattern: [350, 100, 350, 100, 500],
+          glitch: true
+        });
+      }
+    }
+
+    function triggerCapture() {
+      const map = document.getElementById('sat-map');
+      const pin = document.getElementById('pin-eb');
+      const shock = document.createElement('div');
+      shock.className = 'capture-shockwave';
+      shock.style.left = pin.style.left;
+      shock.style.top = pin.style.top;
+      map.appendChild(shock);
+      setTimeout(() => shock.remove(), 950);
+
+      pin.classList.add('pin-captured');
+      document.getElementById('badge-eb').textContent = 'Capturé';
+      document.getElementById('badge-eb').className = 'badge badge-violet';
+      document.getElementById('status-eb').textContent = 'Capturé par Théo Admin';
+      document.getElementById('alive-count').textContent = '1';
+
+      showFullscreenEvent({
+        theme: 'cyan',
+        badge: 'CAPTURE VALIDÉE',
+        icon: '🎯',
+        title: 'EMMA BERNARD CAPTURÉE',
+        sub: 'Capture confirmée par Théo Admin. Il reste désormais 1 chassé actif dans la zone.',
+        durationMs: 4500,
+        vibePattern: [140, 70, 280]
+      });
+    }
+
+    function triggerElimination() {
+      const phone = document.getElementById('game-phone');
+      phone.classList.add('shake');
+      showFullscreenEvent({
+        theme: 'red',
+        badge: 'SIGNAL PERDU',
+        icon: '💀',
+        title: 'VOUS ÊTES ÉLIMINÉ',
+        sub: 'Plus aucune vie disponible. Votre balise passe en mode spectateur jusqu’à la fin de la partie.',
+        durationMs: 5500,
+        vibePattern: [600, 120, 600],
+        glitch: true
+      });
+    }
+
+    function triggerVictory() {
+      showFullscreenEvent({
+        theme: 'violet',
+        badge: 'FIN DE MISSION',
+        icon: '🏆',
+        title: 'VICTOIRE DES CHASSEURS',
+        sub: 'Tous les chassés ont été neutralisés avant la fin du chrono ! Consultez le tableau récapitulatif des distances et frôlements.',
+        durationMs: 5500,
+        vibePattern: [120, 60, 120, 60, 400]
+      });
+    }
+
+    function resetDemo() {
+      lives = 3;
+      zoneSize = 240;
+      zoneMeters = 450;
+      document.querySelectorAll('#hearts-bar .heart').forEach(h => h.classList.remove('lost'));
+      const zone = document.getElementById('sat-zone');
+      zone.style.width = '240px';
+      zone.style.height = '240px';
+      zone.classList.remove('shrinking');
+      document.getElementById('zone-radius-label').textContent = '450 m';
+      document.getElementById('pin-eb').classList.remove('pin-captured');
+      document.getElementById('badge-eb').textContent = 'Chassé';
+      document.getElementById('badge-eb').className = 'badge badge-red';
+      document.getElementById('status-eb').textContent = 'À 237 m • 1 frôlement';
+      document.getElementById('alive-count').textContent = '2';
+      closeOverlay();
+      showToast('↺ Démo réinitialisée', 'cyan');
+    }
+  </script>
+</body>
+</html>

@@ -2,8 +2,7 @@ import { useState } from 'react';
 import { Compass, Shield } from 'lucide-react';
 import { ScanButton } from './QrScanner.jsx';
 
-const inputClass =
-  'w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500';
+const inputClass = 'neon-input w-full';
 
 export default function AuthScreen({ onAuthenticated, initialJoinCode = '' }) {
   const [mode, setMode] = useState('player');
@@ -60,31 +59,31 @@ export default function AuthScreen({ onAuthenticated, initialJoinCode = '' }) {
   return (
     <div className="min-h-screen flex flex-col justify-center px-4 py-8 max-w-md mx-auto">
       <div className="text-center mb-6">
-        <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 mb-3">
+        <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-cyan/10 border border-cyan/30 text-cyan mb-3">
           <Compass className="w-7 h-7" />
         </div>
-        <h1 className="text-2xl font-bold tracking-tight text-white">Parkour Human Track</h1>
-        <p className="text-sm text-slate-400 mt-1">Atelier Chasse à l’homme</p>
+        <h1 className="brand-title font-display text-2xl font-bold tracking-tight">Parkour Human Track</h1>
+        <p className="text-sm text-muted mt-1">Atelier Chasse à l’homme</p>
       </div>
 
       {mode === 'player' ? (
         <form
           onSubmit={handleJoin}
-          className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4 shadow-xl"
+          className="panel animate-fade-in p-5 space-y-4"
         >
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1">Code de la partie *</label>
+            <label className="block text-xs font-medium text-muted mb-1">Code de la partie *</label>
             <input
               type="text"
               value={code}
               onChange={(e) => setCode(e.target.value.toUpperCase())}
               placeholder="Ex: A7K9M2"
               maxLength={8}
-              className={`${inputClass} font-mono uppercase tracking-wider`}
+              className={`${inputClass} font-tech uppercase tracking-[0.3em]`}
               required
             />
             <ScanButton
-              className="w-full mt-2"
+              className="btn-cyber btn-ghost w-full mt-2"
               onResult={(r) => {
                 if (r.type === 'capture') setError('Ce QR sert à capturer un chassé. Rejoins d’abord la partie avec le QR d’invitation de l’organisateur.');
                 else {
@@ -95,7 +94,7 @@ export default function AuthScreen({ onAuthenticated, initialJoinCode = '' }) {
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1">Prénom ou pseudo *</label>
+            <label className="block text-xs font-medium text-muted mb-1">Prénom ou pseudo *</label>
             <input
               type="text"
               value={nickname}
@@ -109,7 +108,7 @@ export default function AuthScreen({ onAuthenticated, initialJoinCode = '' }) {
           </div>
 
           {error && (
-            <div className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-2">
+            <div className="text-xs text-danger bg-danger/10 border border-danger/30 rounded-xl px-3 py-2">
               {error}
             </div>
           )}
@@ -117,7 +116,7 @@ export default function AuthScreen({ onAuthenticated, initialJoinCode = '' }) {
           <button
             type="submit"
             disabled={loading}
-            className="w-full rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-semibold py-3 text-sm transition cursor-pointer"
+            className="btn-cyber btn-primary w-full min-h-11 disabled:opacity-50"
           >
             {loading ? 'Connexion...' : 'Rejoindre la partie'}
           </button>
@@ -125,10 +124,10 @@ export default function AuthScreen({ onAuthenticated, initialJoinCode = '' }) {
       ) : (
         <form
           onSubmit={handleAdmin}
-          className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4 shadow-xl"
+          className="panel animate-fade-in p-5 space-y-4"
         >
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1">Mot de passe organisateur</label>
+            <label className="block text-xs font-medium text-muted mb-1">Mot de passe organisateur</label>
             <input
               type="password"
               value={password}
@@ -140,7 +139,7 @@ export default function AuthScreen({ onAuthenticated, initialJoinCode = '' }) {
           </div>
 
           {error && (
-            <div className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-2">
+            <div className="text-xs text-danger bg-danger/10 border border-danger/30 rounded-xl px-3 py-2">
               {error}
             </div>
           )}
@@ -148,7 +147,7 @@ export default function AuthScreen({ onAuthenticated, initialJoinCode = '' }) {
           <button
             type="submit"
             disabled={loading}
-            className="w-full rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold py-3 text-sm transition cursor-pointer"
+            className="btn-cyber btn-admin w-full min-h-11 disabled:opacity-50"
           >
             {loading ? 'Connexion...' : 'Se connecter'}
           </button>
@@ -161,7 +160,7 @@ export default function AuthScreen({ onAuthenticated, initialJoinCode = '' }) {
           setError('');
           setMode(mode === 'player' ? 'admin' : 'player');
         }}
-        className="mt-5 inline-flex items-center justify-center gap-1.5 text-xs text-slate-500 hover:text-slate-300 cursor-pointer"
+        className="mt-5 inline-flex items-center justify-center gap-1.5 text-xs text-violet hover:text-magenta min-h-11 px-3 cursor-pointer"
       >
         {mode === 'player' ? (
           <>

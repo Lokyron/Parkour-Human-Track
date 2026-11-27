@@ -57,6 +57,9 @@ export default function GameRoom({ gameId, user, onLeave }) {
   const gameLoadedRef = useRef(false);
   const [copied, setCopied] = useState(false);
   const [showInvite, setShowInvite] = useState(false);
+  const [lifeHitAt, setLifeHitAt] = useState(0);
+  const [damageFlash, setDamageFlash] = useState(false);
+  const [hudShake, setHudShake] = useState(false);
 
   const isOrganizer = game?.organizerId === user.id;
   const meInGame = game?.players?.find((p) => p.userId === user.id);
@@ -99,6 +102,7 @@ export default function GameRoom({ gameId, user, onLeave }) {
       if (event === 'warning') {
         setNotice({ tone: 'warn', text: 'Alerte : tu es sorti de la zone ! Prochaine sortie = une vie en moins.' });
       } else if (event === 'life') {
+        setLifeHitAt(Date.now());
         setNotice({ tone: 'error', text: `Vie perdue ! Il te reste ${lives} vie. Prochaine sortie = élimination.` });
       }
     });
@@ -160,14 +164,27 @@ export default function GameRoom({ gameId, user, onLeave }) {
     return () => clearTimeout(id);
   }, [notice]);
 
+  // Effets visuels de perte de vie (flash rouge + tremblement du HUD)
+  useEffect(() => {
+    if (!lifeHitAt) return;
+    setDamageFlash(true);
+    setHudShake(true);
+    const flashId = setTimeout(() => setDamageFlash(false), 750);
+    const shakeId = setTimeout(() => setHudShake(false), 450);
+    return () => {
+      clearTimeout(flashId);
+      clearTimeout(shakeId);
+    };
+  }, [lifeHitAt]);
+
   const mapPoints = useMemo(() => {
     if (!game) return [];
     const tol = game.settings?.pointToleranceMeters;
     const pts = [];
-    if (game.rallyPoint) pts.push({ ...game.rallyPoint, emoji: '🚩', color: '#0ea5e9', label: 'Point de ralliement des chasseurs', toleranceMeters: tol });
+    if (game.rallyPoint) pts.push({ ...game.rallyPoint, emoji: '🚩', color: '#00e5ff', label: 'Point de ralliement des chasseurs', toleranceMeters: tol });
     if (game.extraction) pts.push({ ...game.extraction, emoji: '🚁', color: '#f59e0b', label: 'Point d’extraction', toleranceMeters: tol });
     const reunion = game.reunionPoint || game.manualReunionPoint;
-    if (reunion) pts.push({ ...reunion, emoji: '🤝', color: '#8b5cf6', label: 'Point de retrouvailles', toleranceMeters: game.reunionPoint ? tol : 0 });
+    if (reunion) pts.push({ ...reunion, emoji: '🤝', color: '#a855f7', label: 'Point de retrouvailles', toleranceMeters: game.reunionPoint ? tol : 0 });
     return pts;
   }, [game]);
 
@@ -226,10 +243,10 @@ export default function GameRoom({ gameId, user, onLeave }) {
   if (error) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center p-6 text-center space-y-4">
-        <p className="text-rose-400 text-sm">{error}</p>
+        <p className="text-danger text-sm">{error}</p>
         <button
           onClick={onLeave}
-          className="rounded-xl bg-slate-800 px-4 py-2 text-sm text-white cursor-pointer"
+          className="btn-cyber btn-ghost min-h-[44px] px-4 text-sm"
         >
           Retour
         </button>
@@ -239,7 +256,7 @@ export default function GameRoom({ gameId, user, onLeave }) {
 
   if (!game) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-slate-400 text-sm">
+      <div className="min-h-screen flex items-center justify-center text-muted font-tech text-sm">
         Connexion à la partie {gameId}...
       </div>
     );
@@ -277,32 +294,32 @@ export default function GameRoom({ gameId, user, onLeave }) {
 
   return (
     <div className="min-h-screen max-w-4xl mx-auto px-3 py-4 flex flex-col gap-4">
-      <header className="flex items-center justify-between bg-slate-900 border border-slate-800 rounded-2xl px-3.5 py-2.5">
-        <div className="flex items-center gap-2.5">
+      <header className="panel flex items-center justify-between gap-2 px-3.5 py-2.5">
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
           <button
             onClick={onLeave}
-            className="p-2 rounded-xl bg-slate-950 border border-slate-800 text-slate-300 hover:text-white cursor-pointer"
+            className="btn-cyber btn-ghost shrink-0 p-2 min-h-[44px] min-w-[44px] flex items-center justify-center"
             title="Quitter"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-sm font-semibold text-white truncate max-w-[160px] sm:max-w-xs">
+          <div className="min-w-0">
+            <div className="flex min-w-0 items-center gap-2">
+              <h1 className="truncate text-sm font-semibold text-ink">
                 {game.name}
               </h1>
-              <span className="font-mono text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-md">
+              <span className="badge badge-cyan font-tech shrink-0">
                 {game.id}
               </span>
             </div>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-muted">
               {hunters.length} chasseur(s) • {hunted.length} chassé(s)
               {game.zone ? ` • Zone ${game.zone.radiusMeters} m` : ''}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           {meInGame && (
             <button
               type="button"
@@ -312,12 +329,12 @@ export default function GameRoom({ gameId, user, onLeave }) {
                 setPickMode(null);
                 setSimMode((v) => !v);
               }}
-              className={`inline-flex items-center gap-1 text-[11px] px-2.5 py-1.5 rounded-xl border cursor-pointer ${
+              className={`badge min-h-[32px] cursor-pointer ${
                 simMode
-                  ? 'bg-violet-500/20 border-violet-500 text-violet-300'
+                  ? 'badge-violet'
                   : gpsStatus === 'active'
-                    ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
-                    : 'bg-rose-500/15 border-rose-500/30 text-rose-300'
+                    ? 'badge-cyan'
+                    : 'badge-danger'
               }`}
               title={isOrganizer ? 'Activer le mode simulation GPS' : 'État du GPS'}
             >
@@ -335,12 +352,12 @@ export default function GameRoom({ gameId, user, onLeave }) {
       {/* Alerte hors zone */}
       {notice && (
         <div
-          className={`rounded-2xl px-4 py-3 text-sm font-medium border ${
+          className={`rounded-2xl px-4 py-3 text-sm font-medium border animate-fade-in ${
             notice.tone === 'error'
-              ? 'bg-rose-500/20 border-rose-500 text-rose-100'
+              ? 'bg-danger/20 border-danger text-ink'
               : notice.tone === 'warn'
                 ? 'bg-amber-500/20 border-amber-500 text-amber-100'
-                : 'bg-emerald-500/15 border-emerald-500/60 text-emerald-100'
+                : 'bg-cyan/10 border-cyan/50 text-ink'
           }`}
         >
           {notice.text}
@@ -349,31 +366,31 @@ export default function GameRoom({ gameId, user, onLeave }) {
 
       {/* Bandeau de phase */}
       {game.status === 'running' && isRally && (
-        <div className="bg-sky-500/15 border border-sky-500/50 rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
-          <p className="text-sm text-sky-100">
+        <div className="panel-cyan px-4 py-3 flex items-center justify-between gap-3">
+          <p className="text-sm text-ink">
             {myRole === 'hunter'
               ? `Ralliement : rejoins le point 🚩 avant le départ${meInGame?.atRally ? ' (tu y es ✓)' : ''}${game.rallyPoint?.distanceMeters != null ? ` • à ${game.rallyPoint.distanceMeters} m` : ''}.`
               : myRole === 'hunted'
                 ? 'Les chasseurs se rassemblent : profites-en pour t’éloigner !'
                 : 'Ralliement des chasseurs en cours.'}
           </p>
-          <span className="font-mono text-lg font-bold text-white">{formatCountdown(rallyRemainingMs)}</span>
+          <span className="font-tech text-xl font-bold text-cyan">{formatCountdown(rallyRemainingMs)}</span>
         </div>
       )}
 
       {game.status === 'running' && meInGame && (
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className={`px-2.5 py-1 rounded-full border font-semibold ${myRole === 'hunter' ? 'bg-sky-500/15 border-sky-500/40 text-sky-200' : 'bg-rose-500/15 border-rose-500/40 text-rose-200'}`}>
+          <span className={`badge ${myRole === 'hunter' ? 'badge-cyan' : 'badge-danger'}`}>
             {myRole === 'hunter' ? 'Tu es chasseur' : 'Tu es chassé'}
           </span>
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-900 border border-slate-800 text-slate-200">
+          <span className="badge badge-muted inline-flex items-center gap-1">
             {[0, 1].map((i) => (
-              <Heart key={i} className={`w-3.5 h-3.5 ${i < meInGame.lives ? 'text-rose-400 fill-rose-400' : 'text-slate-600'}`} />
+              <Heart key={i} className={`w-4 h-4 ${i < meInGame.lives ? 'heart text-danger fill-danger' : 'heart-lost text-muted'}`} />
             ))}
-            <span className="ml-1 text-slate-400">Sorties de zone : {meInGame.outOfZoneCount}</span>
+            <span className="ml-1 text-ink/80">Sorties de zone : {meInGame.outOfZoneCount}</span>
           </span>
           {zoneNow && (
-            <span className="px-2.5 py-1 rounded-full bg-slate-900 border border-slate-800 text-slate-300">
+            <span className="badge badge-violet font-tech">
               Zone Ø {Math.round(zoneNow.radiusMeters * 2)} m
               {zoneNow.nextChangeAt
                 ? zoneNow.phase === 'shrink'
@@ -383,7 +400,7 @@ export default function GameRoom({ gameId, user, onLeave }) {
             </span>
           )}
           {myRole === 'hunted' && iAmIn && game.extractionAppearsAt && (
-            <span className="px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-200">
+            <span className="badge border border-amber-500/40 bg-amber-500/15 text-amber-200">
               {game.extraction
                 ? `🚁 Extraction à ${game.extraction.distanceMeters ?? '?'} m`
                 : `🚁 Extraction dans ${formatCountdown(extractionInMs)}`}
@@ -394,24 +411,26 @@ export default function GameRoom({ gameId, user, onLeave }) {
 
       {/* Capture : QR du chassé / validation par le chasseur */}
       {game.status === 'running' && myRole === 'hunted' && iAmIn && game.myCaptureCode && (
-        <details className="bg-slate-900 border border-rose-500/40 rounded-2xl p-4 group">
-          <summary className="text-sm font-semibold text-rose-200 cursor-pointer list-none flex items-center justify-between">
+        <details className="panel p-4 group border-danger/40">
+          <summary className="text-sm font-semibold text-danger cursor-pointer list-none flex items-center justify-between min-h-[44px]">
             <span>Mon QR de capture</span>
-            <span className="text-[11px] text-slate-400 font-normal">à montrer si un chasseur t’attrape</span>
+            <span className="text-[11px] text-muted font-normal">à montrer si un chasseur t’attrape</span>
           </summary>
           <div className="flex flex-col items-center gap-2 pt-4">
-            <div className="bg-white p-3 rounded-xl">
-              <QRCodeSVG value={`${window.location.origin}/?capture=${game.myCaptureCode}&game=${game.id}`} size={220} />
+            <div className="panel-cyan p-3">
+              <div className="bg-white p-3 rounded-xl">
+                <QRCodeSVG value={`${window.location.origin}/?capture=${game.myCaptureCode}&game=${game.id}`} size={220} />
+              </div>
+              <p className="font-tech text-3xl font-bold tracking-[0.3em] text-cyan mt-3">{game.myCaptureCode}</p>
             </div>
-            <p className="font-mono text-2xl font-bold tracking-[0.3em] text-rose-300">{game.myCaptureCode}</p>
           </div>
         </details>
       )}
 
       {game.status === 'running' && myRole === 'hunter' && iAmIn && !isRally && (
-        <form onSubmit={submitCapture} className="bg-slate-900 border border-sky-500/30 rounded-2xl p-3.5 space-y-2">
-          <p className="text-xs text-slate-300 flex items-center gap-1.5">
-            <ScanLine className="w-4 h-4 text-sky-400" />
+        <form onSubmit={submitCapture} className="panel-cyan p-3.5 space-y-2">
+          <p className="text-xs text-ink flex items-center gap-1.5">
+            <ScanLine className="w-4 h-4 text-cyan" />
             Capture : scanne le QR du chassé, ou tape son code.
           </p>
           <div className="flex gap-2">
@@ -420,9 +439,9 @@ export default function GameRoom({ gameId, user, onLeave }) {
               onChange={(e) => setCaptureInput(e.target.value.toUpperCase())}
               placeholder="CODE"
               maxLength={6}
-              className="flex-1 rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-sm font-mono uppercase tracking-widest text-white focus:outline-none focus:border-sky-500"
+              className="neon-input flex-1 min-h-[44px] text-sm font-tech uppercase tracking-widest"
             />
-            <button type="submit" className="rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold px-4 text-sm cursor-pointer">
+            <button type="submit" className="btn-cyber btn-primary min-h-[44px] px-4 text-sm">
               Valider
             </button>
           </div>
@@ -438,8 +457,8 @@ export default function GameRoom({ gameId, user, onLeave }) {
       )}
 
       {meInGame?.outOfZone && game.status === 'running' && iAmIn && (
-        <div className="bg-rose-500/20 border border-rose-500 rounded-2xl px-4 py-3 flex items-center gap-3 text-rose-200">
-          <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0" />
+        <div className="bg-danger/20 border border-danger rounded-2xl px-4 py-3 flex items-center gap-3 text-ink">
+          <AlertTriangle className="w-5 h-5 text-danger shrink-0" />
           <p className="text-xs font-medium">
             Hors zone ! Reviens dans le cercle vert. Sorties : {meInGame.outOfZoneCount} • Vies : {meInGame.lives}
           </p>
@@ -448,53 +467,53 @@ export default function GameRoom({ gameId, user, onLeave }) {
 
       {/* HUD Chrono + Prochain Ping + Distance cible */}
       {game.status === 'running' && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl px-3.5 py-3 flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center shrink-0">
-              <Timer className="w-4 h-4" />
-            </div>
-            <div>
-              <p className="text-[11px] text-slate-400">Temps restant</p>
-              <p className="text-lg font-mono font-bold text-white">
-                {formatCountdown(remainingGameMs)}
-              </p>
-            </div>
+        <div className={`grid grid-cols-2 sm:grid-cols-4 gap-2.5 ${hudShake ? 'shake' : ''}`}>
+          <div className={`hud-box ${game.isFinalSprint ? 'border-danger/60' : ''}`}>
+            <p className="hud-label flex items-center gap-1.5">
+              <Timer className="w-3 h-3" />
+              Temps restant
+            </p>
+            <p className={`hud-val text-xl font-tech ${game.isFinalSprint ? 'text-danger glitch-text' : 'text-ink'}`}>
+              {formatCountdown(remainingGameMs)}
+            </p>
           </div>
 
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl px-3.5 py-3 flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 flex items-center justify-center shrink-0">
-              <Radio className="w-4 h-4" />
-            </div>
-            <div>
-              <div className="flex items-center gap-1.5">
-                <p className="text-[11px] text-slate-400">Prochain ping</p>
-                {game.isFinalSprint && (
-                  <span className="text-[9px] font-bold uppercase bg-rose-500 text-white px-1.5 py-0.5 rounded">
-                    1 min
-                  </span>
-                )}
-              </div>
-              <p className="text-lg font-mono font-bold text-white">
-                {formatCountdown(remainingPingMs)}
-              </p>
-            </div>
+          <div className={`hud-box ${game.isFinalSprint ? 'border-danger/60' : ''}`}>
+            <p className="hud-label flex items-center gap-1.5">
+              <Radio className="w-3 h-3" />
+              Prochain ping
+              {game.isFinalSprint && (
+                <span className="badge badge-danger !py-0 !text-[9px]">1 min</span>
+              )}
+            </p>
+            <p className={`hud-val text-xl font-tech ${game.isFinalSprint ? 'text-danger' : 'text-cyan'}`}>
+              {formatCountdown(remainingPingMs)}
+            </p>
           </div>
 
-          <div className="col-span-2 sm:col-span-1 bg-slate-900 border border-slate-800 rounded-2xl px-3.5 py-3 flex items-center justify-between gap-2">
-            <div>
-              <p className="text-[11px] text-slate-400">
-                {meInGame?.gameRole === 'hunted'
-                  ? 'Distance parcourue'
-                  : 'Chassé le + proche'}
-              </p>
-              <p className="text-lg font-mono font-bold text-emerald-400">
-                {meInGame?.gameRole === 'hunted'
-                  ? `${meInGame.distanceMeters || 0} m`
-                  : nearestHunted
-                    ? `${nearestHunted.distanceFromViewerMeters} m`
-                    : '--'}
-              </p>
-            </div>
+          <div className={`hud-box ${game.isFinalSprint ? 'border-danger/60' : ''}`}>
+            <p className="hud-label">
+              {meInGame?.gameRole === 'hunted'
+                ? 'Distance parcourue'
+                : 'Chassé le + proche'}
+            </p>
+            <p className="hud-val text-xl font-tech text-cyan">
+              {meInGame?.gameRole === 'hunted'
+                ? `${meInGame.distanceMeters || 0} m`
+                : nearestHunted
+                  ? `${nearestHunted.distanceFromViewerMeters} m`
+                  : '--'}
+            </p>
+          </div>
+
+          <div className={`hud-box ${game.isFinalSprint ? 'border-danger/60' : ''}`}>
+            <p className="hud-label flex items-center gap-1.5">
+              <Crosshair className="w-3 h-3" />
+              Phase • chassés restants
+            </p>
+            <p className="hud-val text-xl font-tech text-ink">
+              {isRally ? 'Ralliement' : 'Chasse'} • {hunted.filter((p) => !p.captured && !p.eliminated && !p.extracted).length}
+            </p>
           </div>
         </div>
       )}
@@ -504,14 +523,14 @@ export default function GameRoom({ gameId, user, onLeave }) {
         <div className="flex flex-wrap items-center justify-end gap-2">
           <button
             onClick={() => socket?.emit('game:manualPing', { gameId })}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-300 hover:bg-amber-500/30 font-medium px-3 py-2 text-xs cursor-pointer"
+            className="btn-cyber btn-admin inline-flex items-center gap-1.5 min-h-[44px] px-3 text-xs"
           >
             <Radio className="w-3.5 h-3.5" />
             Ping maintenant
           </button>
           <button
             onClick={() => socket?.emit('game:finish', { gameId })}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium px-3 py-2 text-xs cursor-pointer"
+            className="btn-cyber btn-ghost inline-flex items-center gap-1.5 min-h-[44px] px-3 text-xs"
           >
             <Flag className="w-3.5 h-3.5" />
             Terminer la partie
@@ -521,18 +540,18 @@ export default function GameRoom({ gameId, user, onLeave }) {
 
       {/* Bilan de fin de partie */}
       {game.status === 'finished' && (
-        <div className="bg-slate-900 border border-emerald-500/40 rounded-2xl p-5 space-y-4">
+        <div className="panel-cyan p-5 space-y-4">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center">
+            <div className="w-11 h-11 rounded-2xl bg-cyan/10 border border-cyan/30 text-cyan flex items-center justify-center">
               <Trophy className="w-6 h-6" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-white">
+              <h2 className="font-display text-base font-bold text-ink">
                 {winnerLabel}
               </h2>
-              <p className="text-xs text-slate-400">{game.winReason}</p>
+              <p className="text-xs text-muted">{game.winReason}</p>
               {game.reunionPoint && (
-                <p className="text-xs text-violet-300 mt-1">🤝 Tout le monde au point de retrouvailles{game.reunionPoint.distanceMeters != null ? ` (à ${game.reunionPoint.distanceMeters} m)` : ''}.</p>
+                <p className="text-xs text-violet mt-1">🤝 Tout le monde au point de retrouvailles{game.reunionPoint.distanceMeters != null ? ` (à ${game.reunionPoint.distanceMeters} m)` : ''}.</p>
               )}
             </div>
           </div>
@@ -540,7 +559,7 @@ export default function GameRoom({ gameId, user, onLeave }) {
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="text-slate-500 border-b border-slate-800">
+                <tr className="text-muted border-b border-violet/25">
                   <th className="py-2 pr-3">Joueur</th>
                   <th className="py-2 px-2">Rôle</th>
                   <th className="py-2 px-2">Distance</th>
@@ -548,18 +567,18 @@ export default function GameRoom({ gameId, user, onLeave }) {
                   <th className="py-2 pl-2">Hors zone</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
+              <tbody className="divide-y divide-violet/15">
                 {game.players.map((p) => (
-                  <tr key={p.userId} className="text-slate-200">
+                  <tr key={p.userId} className="text-ink">
                     <td className="py-2 pr-3 font-medium">
                       {p.firstName} {p.lastName}
                     </td>
                     <td className="py-2 px-2">
                       {p.gameRole === 'hunter' ? 'Chasseur' : 'Chassé'} • {outcomeOf(p)}
                     </td>
-                    <td className="py-2 px-2 font-mono">{p.distanceMeters} m</td>
-                    <td className="py-2 px-2 font-mono">{p.nearMissCount ?? 0}</td>
-                    <td className="py-2 pl-2 font-mono">{p.outOfZoneCount ?? 0}</td>
+                    <td className="py-2 px-2 font-tech">{p.distanceMeters} m</td>
+                    <td className="py-2 px-2 font-tech">{p.nearMissCount ?? 0}</td>
+                    <td className="py-2 pl-2 font-tech">{p.outOfZoneCount ?? 0}</td>
                   </tr>
                 ))}
               </tbody>
@@ -578,25 +597,26 @@ export default function GameRoom({ gameId, user, onLeave }) {
             zone={game.zone}
             zoneNow={game.status === 'running' ? game.zoneNow : null}
             points={mapPoints}
+            lastPingAt={game.lastPingAt}
             onMapClick={pickMode || simMode ? handleMapClick : null}
           />
         </div>
         {simMode && (
-          <p className="text-[11px] text-violet-300 text-center">
+          <p className="text-[11px] text-violet text-center">
             Mode simulation actif : cliquez sur la carte pour déplacer votre position GPS.
           </p>
         )}
-        <div className="flex flex-wrap items-center justify-center gap-4 text-[11px] text-slate-400 pt-1">
+        <div className="flex flex-wrap items-center justify-center gap-4 text-[11px] text-muted pt-1">
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />
+            <span className="w-2.5 h-2.5 rounded-full bg-cyan ring-2 ring-white/70 inline-block" />
             Votre position
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-sky-400 inline-block" />
+            <span className="w-2.5 h-2.5 rounded-full bg-cyan inline-block" />
             Chasseurs (direct)
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block" />
+            <span className="w-2.5 h-2.5 rounded-full bg-danger inline-block" />
             Chassés (ping {Math.round(game.currentPingIntervalSeconds / 60)} min)
           </span>
         </div>
@@ -618,22 +638,22 @@ export default function GameRoom({ gameId, user, onLeave }) {
 
       {/* Stats en direct */}
       {game.status === 'running' && (
-        <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2.5">
-          <h2 className="text-sm font-semibold text-white flex items-center gap-2">
-            <Activity className="w-4 h-4 text-sky-400" />
+        <section className="panel p-4 space-y-2.5">
+          <h2 className="text-sm font-semibold text-ink flex items-center gap-2">
+            <Activity className="w-4 h-4 text-cyan" />
             Statistiques en direct
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {hunted.map((p) => (
               <div
                 key={p.userId}
-                className="bg-slate-950/70 border border-slate-800/80 rounded-xl px-3 py-2.5 flex items-center justify-between"
+                className="card-sub px-3 py-2.5 flex items-center justify-between"
               >
                 <div>
-                  <p className="text-xs font-medium text-white">
+                  <p className="text-xs font-medium text-ink">
                     {p.firstName} {p.lastName}
                   </p>
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-[11px] text-muted font-tech">
                     {p.captured
                       ? 'Capturé'
                       : p.distanceFromViewerMeters != null
@@ -642,7 +662,7 @@ export default function GameRoom({ gameId, user, onLeave }) {
                   </p>
                 </div>
                 {isOrganizer && (
-                  <span className="text-[11px] font-mono bg-slate-800 text-amber-300 px-2 py-1 rounded-lg">
+                  <span className="text-[11px] font-tech badge badge-muted text-amber-300">
                     {p.nearMissCount ?? 0} frôlement(s)
                   </span>
                 )}
@@ -654,10 +674,10 @@ export default function GameRoom({ gameId, user, onLeave }) {
 
       {/* Lobby / Gestion des joueurs & QR Code */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <section className="md:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+        <section className="md:col-span-2 panel p-4 space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-white flex items-center gap-2">
-              <Users className="w-4 h-4 text-emerald-400" />
+            <h2 className="text-sm font-semibold text-ink flex items-center gap-2">
+              <Users className="w-4 h-4 text-cyan" />
               Joueurs ({game.players.length})
             </h2>
             {isOrganizer && game.status === 'lobby' && (
@@ -665,7 +685,7 @@ export default function GameRoom({ gameId, user, onLeave }) {
                 onClick={() => socket?.emit('game:start', { gameId })}
                 disabled={connectedCount <= (game.huntedCount || 1)}
                 title={`Il faut au moins ${(game.huntedCount || 1) + 1} joueurs connectés`}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 font-semibold px-3.5 py-2 text-xs cursor-pointer"
+                className="btn-cyber btn-primary inline-flex items-center gap-1.5 min-h-[44px] px-3.5 text-xs disabled:opacity-40"
               >
                 <Play className="w-3.5 h-3.5" />
                 Lancer la chasse
@@ -674,19 +694,19 @@ export default function GameRoom({ gameId, user, onLeave }) {
           </div>
 
           {game.status === 'lobby' && (
-            <p className="text-[11px] text-slate-400 bg-slate-950 border border-slate-800/80 rounded-xl px-3 py-2">
+            <p className="text-[11px] text-muted card-sub px-3 py-2">
               {game.huntedCount || 1} chassé(s) tiré(s) au sort au lancement parmi les {connectedCount} joueur(s) connecté(s) ; tous les autres seront chasseurs.
             </p>
           )}
 
           {!meInGame && isOrganizer && game.status === 'lobby' && (
-            <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 flex items-center justify-between gap-2">
-              <span className="text-xs text-slate-300">
+            <div className="card-sub p-3 flex items-center justify-between gap-2">
+              <span className="text-xs text-ink">
                 Vous supervisez en tant qu’organisateur. Voulez-vous aussi jouer ?
               </span>
               <button
                 onClick={() => updateSettings({ organizerPlays: true })}
-                className="text-xs bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2.5 py-1.5 rounded-lg cursor-pointer"
+                className="btn-cyber btn-primary min-h-[44px] px-3 text-xs"
               >
                 Je joue
               </button>
@@ -699,24 +719,24 @@ export default function GameRoom({ gameId, user, onLeave }) {
               return (
                 <div
                   key={p.userId}
-                  className="flex items-center justify-between bg-slate-950/70 border border-slate-800/80 rounded-xl px-3 py-2.5"
+                  className="card-sub flex items-center justify-between px-3 py-2.5"
                 >
                   <div className="flex items-center gap-2.5">
                     <span
                       className={`w-2 h-2 rounded-full ${
-                        p.connected ? 'bg-emerald-400' : 'bg-slate-600'
+                        p.connected ? 'bg-cyan' : 'bg-muted/50'
                       }`}
                     />
                     <div>
-                      <p className="text-xs font-medium text-white">
+                      <p className="text-xs font-medium text-ink">
                         {p.firstName} {p.lastName}
                         {p.userId === user.id && (
-                          <span className="text-slate-400"> (Vous)</span>
+                          <span className="text-muted"> (Vous)</span>
                         )}
                       </p>
-                      <p className="text-[11px] text-slate-500 flex items-center gap-1">
+                      <p className="text-[11px] text-muted font-tech flex items-center gap-1">
                         {p.captured ? (
-                          <span className="text-rose-400 font-medium">
+                          <span className="text-danger font-medium">
                             Capturé
                           </span>
                         ) : p.pingPos ? (
@@ -739,23 +759,19 @@ export default function GameRoom({ gameId, user, onLeave }) {
 
                   <div className="flex items-center gap-1.5">
                     {game.status === 'lobby' ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1 rounded-full border bg-slate-800 border-slate-700 text-slate-300">
+                      <span className="inline-flex items-center gap-1 badge badge-muted">
                         Tirage au lancement
                       </span>
                     ) : (
                       <span
-                        className={`inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1 rounded-full border ${
-                          isHunter
-                            ? 'bg-sky-500/15 border-sky-500/30 text-sky-300'
-                            : 'bg-rose-500/15 border-rose-500/30 text-rose-300'
-                        }`}
+                        className={`badge ${isHunter ? 'badge-cyan' : 'badge-danger'}`}
                       >
                         {isHunter ? 'Chasseur' : 'Chassé'}
                       </span>
                     )}
 
                     {game.status === 'running' && (p.eliminated || p.extracted) && (
-                      <span className="text-[11px] px-2 py-1 rounded-lg bg-slate-800 text-slate-300">{outcomeOf(p)}</span>
+                      <span className="badge badge-muted">{outcomeOf(p)}</span>
                     )}
                     {game.status === 'running' && isOrganizer && !p.extracted && (
                       <button
@@ -767,7 +783,7 @@ export default function GameRoom({ gameId, user, onLeave }) {
                             eliminated: !p.eliminated,
                           })
                         }
-                        className="text-[11px] px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+                        className="btn-cyber btn-ghost min-h-[36px] px-2.5 text-[11px]"
                       >
                         {p.eliminated ? 'Remettre en jeu' : 'Éliminer'}
                       </button>
@@ -776,7 +792,7 @@ export default function GameRoom({ gameId, user, onLeave }) {
                       <button
                         type="button"
                         onClick={() => socket?.emit('game:removePlayer', { gameId, targetUserId: p.userId })}
-                        className="p-1 rounded-lg text-slate-500 hover:text-rose-300 cursor-pointer"
+                        className="p-2 rounded-lg text-muted hover:text-danger cursor-pointer"
                         title="Retirer de la partie"
                       >
                         <X className="w-3.5 h-3.5" />
@@ -789,8 +805,8 @@ export default function GameRoom({ gameId, user, onLeave }) {
           </div>
         </section>
 
-        <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col items-center justify-center text-center space-y-3">
-          <p className="text-xs font-medium text-slate-300">
+        <section className="panel p-4 flex flex-col items-center justify-center text-center space-y-3">
+          <p className="text-xs font-medium text-ink">
             Inviter des participants
           </p>
           <button
@@ -801,17 +817,17 @@ export default function GameRoom({ gameId, user, onLeave }) {
           >
             <QRCodeSVG value={joinUrl} size={136} />
           </button>
-          <p className="font-mono text-lg font-bold tracking-widest text-emerald-400">
+          <p className="font-tech text-lg font-bold tracking-widest text-cyan">
             {game.id}
           </p>
           <button
             type="button"
             onClick={handleCopyLink}
-            className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs text-white py-2 px-3 cursor-pointer"
+            className="btn-cyber btn-ghost w-full inline-flex items-center justify-center gap-1.5 min-h-[44px] text-xs px-3"
           >
             {copied ? (
               <>
-                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                <Check className="w-3.5 h-3.5 text-cyan" />
                 Lien copié !
               </>
             ) : (
@@ -825,7 +841,7 @@ export default function GameRoom({ gameId, user, onLeave }) {
             <button
               type="button"
               onClick={() => setShowInvite(true)}
-              className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-xs font-semibold text-slate-950 py-2 px-3 cursor-pointer"
+              className="btn-cyber btn-admin w-full inline-flex items-center justify-center gap-1.5 min-h-[44px] text-xs px-3"
             >
               <Maximize2 className="w-3.5 h-3.5" />
               Afficher le QR code en grand
@@ -834,32 +850,34 @@ export default function GameRoom({ gameId, user, onLeave }) {
         </section>
       </div>
 
+      {damageFlash && <div className="damage-flash" />}
+
       {overlay && (
-        <div className="fixed inset-0 z-[2100] flex flex-col items-center justify-center px-6 text-center pht-overlay-in bg-slate-950/95">
+        <div className={`fullscreen-event ${overlay.type === 'eliminated' ? 'fs-danger' : 'fs-cyan'}`}>
           {overlay.type === 'eliminated' ? (
             <>
-              <Skull className="w-24 h-24 text-rose-500 pht-elim-icon" />
-              <p className="mt-6 text-5xl font-black tracking-widest text-rose-500 pht-elim-title">ÉLIMINÉ</p>
-              <p className="mt-3 text-slate-300">
+              <Skull className="w-24 h-24 text-danger pht-elim-icon" />
+              <p className="mt-6 text-5xl font-display font-black tracking-widest text-danger pht-elim-title"><span className="glitch-text inline-block">ÉLIMINÉ</span></p>
+              <p className="mt-3 text-ink">
                 {ELIMINATION_TEXT[overlay.reason] || 'Tu es éliminé'}
                 {overlay.by ? ` par ${overlay.by}` : ''}.
               </p>
-              <p className="mt-6 text-sm text-violet-200 max-w-xs">
+              <p className="mt-6 text-sm text-violet max-w-xs">
                 🤝 Rejoins le point de retrouvailles affiché sur la carte
                 {game.reunionPoint?.distanceMeters != null ? ` (à ${game.reunionPoint.distanceMeters} m)` : ''}.
               </p>
             </>
           ) : (
             <>
-              <Trophy className="w-24 h-24 text-amber-400 pht-elim-icon" />
-              <p className="mt-6 text-5xl font-black tracking-widest text-amber-400 pht-elim-title">EXTRAIT !</p>
-              <p className="mt-3 text-slate-300">Tu as rejoint le point d’extraction : tu as gagné !</p>
+              <Trophy className="w-24 h-24 text-cyan pht-elim-icon" />
+              <p className="mt-6 text-5xl font-display font-black tracking-widest text-cyan pht-elim-title"><span className="glitch-text inline-block">EXTRAIT !</span></p>
+              <p className="mt-3 text-ink">Tu as rejoint le point d’extraction : tu as gagné !</p>
             </>
           )}
           <button
             type="button"
             onClick={() => setOverlay(null)}
-            className="mt-8 rounded-xl bg-slate-800 hover:bg-slate-700 px-5 py-2.5 text-sm text-white cursor-pointer"
+            className="btn-cyber btn-ghost mt-8 min-h-[44px] px-5 text-sm"
           >
             Voir la carte
           </button>
@@ -868,24 +886,24 @@ export default function GameRoom({ gameId, user, onLeave }) {
 
       {showInvite && (
         <div
-          className="fixed inset-0 z-[2000] bg-slate-950/95 flex flex-col items-center justify-center px-4 py-8 text-center"
+          className="fixed inset-0 z-[2000] bg-deep/95 backdrop-blur-md flex flex-col items-center justify-center px-4 py-8 text-center"
           onClick={() => setShowInvite(false)}
         >
           <button
             type="button"
             onClick={() => setShowInvite(false)}
-            className="absolute top-4 right-4 p-2 rounded-xl bg-slate-800 text-white cursor-pointer"
+            className="btn-cyber btn-ghost absolute top-4 right-4 p-2 min-h-[44px] min-w-[44px] flex items-center justify-center"
             aria-label="Fermer"
           >
             <X className="w-5 h-5" />
           </button>
-          <p className="text-lg font-semibold text-white mb-1">{game.name}</p>
-          <p className="text-sm text-slate-400 mb-5">Scanne le QR code pour rejoindre la partie</p>
+          <p className="font-display text-lg font-semibold text-ink mb-1">{game.name}</p>
+          <p className="text-sm text-muted mb-5">Scanne le QR code pour rejoindre la partie</p>
           <div className="bg-white p-4 rounded-2xl" onClick={(e) => e.stopPropagation()}>
             <QRCodeSVG value={joinUrl} size={Math.min(360, typeof window !== 'undefined' ? window.innerWidth - 80 : 360)} />
           </div>
-          <p className="text-sm text-slate-400 mt-6">ou entre le code sur {typeof window !== 'undefined' ? window.location.host : ''}</p>
-          <p className="font-mono text-5xl font-bold tracking-[0.3em] text-emerald-400 mt-2">{game.id}</p>
+          <p className="text-sm text-muted mt-6">ou entre le code sur {typeof window !== 'undefined' ? window.location.host : ''}</p>
+          <p className="font-tech text-5xl font-bold tracking-[0.3em] text-cyan mt-2">{game.id}</p>
         </div>
       )}
     </div>
