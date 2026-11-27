@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import jsQR from 'jsqr';
 import { X, Camera } from 'lucide-react';
 
@@ -111,28 +112,53 @@ export default function QrScanner({ onResult, onClose }) {
     };
   }, [onResult]);
 
-  return (
-    <div className="fixed inset-0 z-[2300] bg-deep/95 animate-fade-in flex flex-col items-center justify-center px-4 py-8 text-center">
-      <button
-        type="button"
-        onClick={onClose}
-        className="btn-cyber btn-ghost absolute top-4 right-4 inline-flex items-center justify-center min-h-[44px] min-w-[44px] p-2 cursor-pointer"
-        aria-label="Fermer"
-      >
-        <X className="w-5 h-5" />
-      </button>
-      <p className="font-display text-base font-semibold text-ink mb-4">Vise le QR code</p>
+  // Rendu dans `document.body` : sans cela, `position: fixed` se cale sur le premier
+  // ancêtre qui porte un `backdrop-filter` — et toutes les surfaces du thème (`panel`)
+  // en ont un. Le scanner se retrouvait alors enfermé dans la carte qui contient le bouton.
+  return createPortal(
+    <div className="qr-overlay">
       {error ? (
-        <p className="max-w-sm text-sm text-ink bg-danger/10 border border-danger rounded-xl px-4 py-3">{error}</p>
-      ) : (
-        <div className="qr-viewfinder relative w-full max-w-sm aspect-square overflow-hidden">
-          <video ref={videoRef} className="w-full h-full object-cover" muted playsInline />
-          <div className="qr-box pointer-events-none" />
-          <div className="qr-laser pointer-events-none" />
+        <div className="flex min-h-full flex-col items-center justify-center px-5 text-center">
+          <p className="font-display text-base font-semibold text-ink mb-4">Caméra indisponible</p>
+          <p className="max-w-sm text-sm text-ink bg-danger/10 border border-danger rounded-xl px-4 py-3">{error}</p>
+          <button type="button" onClick={onClose} className="btn-cyber btn-ghost mt-6 min-h-[44px] px-5">
+            Fermer
+          </button>
         </div>
+      ) : (
+        <>
+          {/* La caméra occupe tout l'écran : c'est ce qu'on attend d'un scanner sur téléphone. */}
+          <video ref={videoRef} className="qr-video" muted playsInline />
+
+          {/* Cadre de visée carré, le reste de l'image assombri par son ombre portée. */}
+          <div className="qr-frame">
+            <span className="qr-corner qr-corner-tl" />
+            <span className="qr-corner qr-corner-tr" />
+            <span className="qr-corner qr-corner-bl" />
+            <span className="qr-corner qr-corner-br" />
+            <span className="qr-laser" />
+          </div>
+
+          <div className="qr-chrome">
+            <div className="qr-topbar">
+              <p className="qr-title font-display">Vise le QR code</p>
+              <button
+                type="button"
+                onClick={onClose}
+                className="qr-close"
+                aria-label="Fermer le scanner"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="qr-hint font-tech">
+              {hint || 'Approche le QR code du cadre'}
+            </p>
+          </div>
+        </>
       )}
       <canvas ref={canvasRef} className="hidden" />
-      {hint && !error && <p className="mt-3 text-xs text-ink">{hint}</p>}
-    </div>
+    </div>,
+    document.body
   );
 }

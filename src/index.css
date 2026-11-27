@@ -226,23 +226,121 @@ body::before {
   .switch-pill.on { background: linear-gradient(135deg, var(--cyan), var(--violet)); }
   .switch-pill.on::after { transform: translateX(18px); }
 
-  /* Viseur du scanner de QR code */
-  .qr-viewfinder {
-    position: relative; overflow: hidden; border-radius: 18px;
-    background: radial-gradient(circle at center, #131833 0%, #05050d 100%);
-    border: 1px solid var(--border-cyan);
+  /* ------------------------------------------------------------------
+     Scanner de QR code — plein écran, à la manière de l'appareil photo
+     ------------------------------------------------------------------ */
+  .qr-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2300;
+    background: #000;
+    overflow: auto;
+    animation: fadeIn 0.2s ease;
   }
-  .qr-box {
-    position: absolute; inset: 15%;
-    border: 2px solid rgba(0, 229, 255, 0.4); border-radius: 14px;
-    pointer-events: none;
+
+  .qr-video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
   }
+
+  /* Carré de visée centré. L'ombre portée géante assombrit tout le reste de l'image :
+     un seul élément, pas quatre panneaux à caler. */
+  .qr-frame {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: min(72vw, 300px);
+    aspect-ratio: 1;
+    transform: translate(-50%, -50%);
+    border-radius: 20px;
+    box-shadow: 0 0 0 100vmax rgba(4, 5, 13, 0.72);
+    overflow: hidden;
+  }
+
+  /* Coins en équerre plutôt qu'un cadre fermé : on voit mieux ce qu'on vise. */
+  .qr-corner {
+    position: absolute;
+    width: 30px;
+    height: 30px;
+    border: 3px solid var(--cyan);
+    filter: drop-shadow(0 0 6px rgba(0, 229, 255, 0.55));
+  }
+  .qr-corner-tl { top: 0; left: 0; border-right: 0; border-bottom: 0; border-top-left-radius: 18px; }
+  .qr-corner-tr { top: 0; right: 0; border-left: 0; border-bottom: 0; border-top-right-radius: 18px; }
+  .qr-corner-bl { bottom: 0; left: 0; border-right: 0; border-top: 0; border-bottom-left-radius: 18px; }
+  .qr-corner-br { bottom: 0; right: 0; border-left: 0; border-top: 0; border-bottom-right-radius: 18px; }
+
   .qr-laser {
-    position: absolute; left: 6%; right: 6%; height: 2px;
+    position: absolute;
+    left: 8%;
+    right: 8%;
+    height: 2px;
     background: linear-gradient(90deg, transparent, var(--danger), var(--cyan), transparent);
     box-shadow: 0 0 12px var(--cyan);
     animation: laserScan 2.2s ease-in-out infinite;
     pointer-events: none;
+  }
+
+  /* Titre, fermeture et consigne, au-dessus de l'image et hors de l'encoche. */
+  .qr-chrome {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    pointer-events: none;
+    padding: calc(env(safe-area-inset-top, 0px) + 14px) 16px
+             calc(env(safe-area-inset-bottom, 0px) + 22px);
+  }
+
+  .qr-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  /* Sur fond de caméra en plein soleil, un titre sans fond devient illisible. */
+  .qr-title {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: #f1f5f9;
+    background: rgba(4, 5, 13, 0.7);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 999px;
+    padding: 8px 14px;
+    backdrop-filter: blur(8px);
+  }
+
+  .qr-close {
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 999px;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    background: rgba(4, 5, 13, 0.72);
+    color: #f1f5f9;
+    backdrop-filter: blur(8px);
+    cursor: pointer;
+  }
+  .qr-close:active { transform: scale(0.95); }
+
+  .qr-hint {
+    align-self: center;
+    font-size: 0.78rem;
+    color: #cbd5e1;
+    background: rgba(4, 5, 13, 0.7);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 999px;
+    padding: 7px 14px;
+    backdrop-filter: blur(8px);
+    text-align: center;
   }
 
   /* Voile plein écran des événements marquants (capture, élimination, extraction) */
