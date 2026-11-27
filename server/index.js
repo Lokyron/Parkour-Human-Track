@@ -1,0 +1,947 @@
+import express from 'express';
+import http from 'node:http';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { Server } from 'socket.io';
+import { loadStore, saveStore, generateGameCode, haversineMeters } from './store.js';
+import {
+  LIVES,
+  TIMEOUT_RULE,
+  applyZoneRule,
+  distanceTo,
+  eliminate,
+  evaluateEnd,
+  isInPlay,
+  isNear,
+  isRallyPhase,
+  mergeSettings,
+  randomCode,
+  randomPointInCircle,
+  zoneAt,
+} from './rules.js';
+import {
+  ADMIN_SESSION_MS,
+  PLAYER_SESSION_MS,
+  checkAdminPassword,
+  clearFailures,
+  clearSessionCookie,
+  isRateLimited,
+  recordFailure,
+  setSessionCookie,
+  userIdFromCookieHeader,
+} from './auth.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PORT = process.env.PORT || 3001;
+const FINAL_SPRINT_WINDOW_MS = 5 * 60 * 1000; // 5 dernières minutes
+const FINAL_SPRINT_PING_SEC = 60; // 1 minute
+
+const APP_VERSION = process.env.APP_VERSION || 'dev';
+
+const app = express();
+app.disable('x-powered-by');
+// Derrière Nginx Proxy Manager : fait confiance aux en-têtes X-Forwarded-* venant du réseau local.
+app.set('trust proxy', process.env.TRUST_PROXY || 'loopback, linklocal, uniquelocal');
+app.use(express.json({ limit: '20kb' }));
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(), microphone=()');
+  next();
+});
+
+// Refuse les connexions Socket.IO venant d'un autre site (le cookie de session y est lié).
+const ALLOWED_ORIGIN = process.env.PUBLIC_ORIGIN || null;
+function isOriginAllowed(origin, host) {
+  if (!origin) return true; // clients non navigateurs
+  if (ALLOWED_ORIGIN) return origin === ALLOWED_ORIGIN;
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
+
+const server = http.createServer(app);
+const io = new Server(server, {
+  allowRequest: (req, callback) => {
+    callback(null, isOriginAllowed(req.headers.origin, req.headers.host));
+  },
+});
+
+let store;
+try {
+  store = loadStore();
+} catch {
+  process.exit(1);
+}
+
+function findUser(id) {
+  return id ? store.users.find((u) => u.id === id) || null : null;
+}
+
+function getOrganizerUser() {
+  let admin = store.users.find((u) => u.isAdmin);
+  if (!admin) {
+    admin = {
+      id: crypto.randomUUID(),
+      firstName: 'Organisateur',
+      lastName: '',
+      email: '',
+      platformRole: 'organizer',
+      isAdmin: true,
+      createdAt: Date.now(),
+    };
+    store.users.push(admin);
+    saveStore(store);
+  }
+  return admin;
+}
+
+function publicUser(u) {
+  return {
+    id: u.id,
+    firstName: u.firstName,
+    lastName: u.lastName || '',
+    platformRole: u.platformRole,
+    isAdmin: Boolean(u.isAdmin),
+    guest: Boolean(u.guest),
+  };
+}
+
+function isValidLatLng(lat, lng) {
+  return (
+    Number.isFinite(lat) && Number.isFinite(lng) &&
+    lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180
+  );
+}
+
+function cleanNickname(raw) {
+  return String(raw || '')
+    .replace(/[\u0000-\u001f\u007f<>]/g, '')
+    .trim()
+    .slice(0, 30);
+}
+
+// Identité déduite du cookie de session signé, jamais d'un id envoyé par le client.
+app.use((req, _res, next) => {
+  req.user = findUser(userIdFromCookieHeader(req.headers.cookie));
+  next();
+});
+
+function requireOrganizer(req, res, next) {
+  if (!req.user || req.user.platformRole !== 'organizer') {
+    return res.status(403).json({ error: 'Réservé à l’organisateur.' });
+  }
+  next();
+}
+
+function newPlayer(user, gameRole, connected) {
+  return {
+    userId: user.id,
+    firstName: user.firstName,
+    lastName: user.lastName || '',
+    gameRole: gameRole === 'hunted' ? 'hunted' : 'hunter',
+    captured: false,
+    connected,
+    distanceMeters: 0,
+    nearMissCount: 0,
+    outOfZone: false,
+    outOfZoneCount: 0,
+    lives: LIVES,
+    eliminated: false,
+    extracted: false,
+    livePos: null,
+    pingPos: null,
+  };
+}
+
+// Réglages de la partie (les anciennes parties n'ont pas de bloc settings).
+function settingsOf(game) {
+  if (!game.settings) {
+    game.settings = mergeSettings({}, {
+      durationSeconds: game.durationSeconds,
+      pingIntervalSeconds: game.pingIntervalSeconds,
+      nearMissRadiusMeters: game.nearMissRadiusMeters,
+      huntedCount: game.huntedCount,
+      organizerPlays: game.organizerPlays,
+    });
+  }
+  return game.settings;
+}
+
+function getEffectivePingIntervalSec(game, now = Date.now()) {
+  const s = settingsOf(game);
+  if (isFinalSprint(game, now)) return Math.min(s.pingIntervalSeconds, FINAL_SPRINT_PING_SEC);
+  return s.pingIntervalSeconds;
+}
+
+function isFinalSprint(game, now = Date.now()) {
+  return Boolean(game.status === 'running' && game.endsAt && game.endsAt - now <= FINAL_SPRINT_WINDOW_MS);
+}
+
+function pointView(point, viewerPos) {
+  if (!point) return null;
+  return { lat: point.lat, lng: point.lng, distanceMeters: distanceTo(viewerPos, point) };
+}
+
+function sanitizeGameForUser(game, viewerUserId) {
+  const now = Date.now();
+  const s = settingsOf(game);
+  const isFinished = game.status === 'finished';
+  const viewerPlayer = game.players[viewerUserId];
+  const isOrganizerUser = game.organizerId === viewerUserId;
+  // Un organisateur qui joue voit la partie comme un joueur.
+  const isSpectator = isOrganizerUser && !viewerPlayer;
+  const viewerRole = viewerPlayer?.gameRole || null;
+  const viewerOut = viewerPlayer && !isInPlay(viewerPlayer);
+  const viewerPos = viewerPlayer?.livePos || null;
+
+  const players = Object.values(game.players).map((p) => {
+    const isSelf = p.userId === viewerUserId;
+    const visibleTarget = isInPlay(p) || isFinished || isSpectator || isSelf;
+    const canSeeLive =
+      isFinished || isSelf || isSpectator || (viewerRole === 'hunter' && p.gameRole === 'hunter' && isInPlay(p));
+    const livePos = canSeeLive ? p.livePos || null : null;
+    const pingPos = visibleTarget ? p.pingPos || null : null;
+
+    let distanceFromViewerMeters = null;
+    if (viewerPos && !isSelf) {
+      const target = canSeeLive ? livePos : pingPos;
+      if (target) distanceFromViewerMeters = distanceTo(viewerPos, target);
+    }
+
+    return {
+      userId: p.userId,
+      firstName: p.firstName,
+      lastName: p.lastName,
+      gameRole: p.gameRole,
+      captured: Boolean(p.captured),
+      capturedAt: p.capturedAt || null,
+      capturedByName: p.capturedBy ? game.players[p.capturedBy]?.firstName || null : null,
+      eliminated: Boolean(p.eliminated),
+      eliminationReason: p.eliminationReason || null,
+      extracted: Boolean(p.extracted),
+      lives: p.lives ?? LIVES,
+      connected: Boolean(p.connected),
+      outOfZone: Boolean(p.outOfZone),
+      outOfZoneCount: p.outOfZoneCount || 0,
+      atRally: Boolean(p.atRally),
+      distanceMeters: Math.round(p.distanceMeters || 0),
+      nearMissCount: isFinished || isSpectator ? p.nearMissCount || 0 : undefined,
+      distanceFromViewerMeters,
+      livePos,
+      pingPos,
+    };
+  });
+
+  const zoneNow = zoneAt(game, now);
+  const seeRally = isSpectator || viewerRole === 'hunter' || isFinished;
+  const seeExtraction =
+    isFinished || isSpectator || (viewerRole === 'hunted' && viewerPlayer && isInPlay(viewerPlayer));
+  const seeReunion = isFinished || isSpectator || viewerOut;
+
+  return {
+    id: game.id,
+    name: game.name,
+    organizerId: game.organizerId,
+    settings: s,
+    pingIntervalSeconds: s.pingIntervalSeconds,
+    currentPingIntervalSeconds: getEffectivePingIntervalSec(game, now),
+    isFinalSprint: isFinalSprint(game, now),
+    durationSeconds: s.durationSeconds,
+    nearMissRadiusMeters: s.nearMissRadiusMeters,
+    huntedCount: s.huntedCount,
+    organizerPlays: s.organizerPlays,
+    zone: game.zone || null,
+    zoneNow,
+    status: game.status,
+    phase: game.status === 'running' ? (isRallyPhase(game, now) ? 'rally' : 'hunt') : game.status,
+    winner: game.winner || null,
+    winReason: game.winReason || null,
+    timeoutRule: TIMEOUT_RULE,
+    startedAt: game.startedAt || null,
+    huntStartsAt: game.huntStartsAt || null,
+    endsAt: game.endsAt || null,
+    lastPingAt: game.lastPingAt || null,
+    nextPingAt: game.nextPingAt || null,
+    rallyPoint: seeRally ? pointView(game.rallyPoint, viewerPos) : null,
+    extraction:
+      game.extractionPoint && seeExtraction && (isFinished || now >= game.extractionAppearsAt)
+        ? { ...pointView(game.extractionPoint, viewerPos), appearsAt: game.extractionAppearsAt }
+        : null,
+    extractionAppearsAt: s.extractionEnabled ? game.extractionAppearsAt || null : null,
+    reunionPoint: seeReunion ? pointView(game.reunionPoint || game.manualReunionPoint, viewerPos) : null,
+    manualReunionPoint: isOrganizerUser ? game.manualReunionPoint || null : null,
+    myCaptureCode:
+      viewerPlayer?.gameRole === 'hunted' && isInPlay(viewerPlayer) && game.status === 'running'
+        ? viewerPlayer.captureCode || null
+        : null,
+    players,
+  };
+}
+
+function broadcastGame(gameId) {
+  const game = store.games[gameId];
+  if (!game) return;
+  const room = io.sockets.adapter.rooms.get(`game:${gameId}`);
+  if (!room) return;
+  for (const socketId of room) {
+    const sock = io.sockets.sockets.get(socketId);
+    if (!sock) continue;
+    sock.emit('game:state', sanitizeGameForUser(game, sock.data.userId));
+  }
+}
+
+function emitToUser(gameId, userId, event, payload) {
+  const room = io.sockets.adapter.rooms.get(`game:${gameId}`);
+  if (!room) return;
+  for (const sid of room) {
+    const s = io.sockets.sockets.get(sid);
+    if (s?.data.userId === userId) s.emit(event, payload);
+  }
+}
+
+function triggerHuntedPing(game, now = Date.now()) {
+  for (const player of Object.values(game.players)) {
+    if (player.gameRole === 'hunted' && isInPlay(player) && player.livePos) {
+      player.pingPos = { lat: player.livePos.lat, lng: player.livePos.lng, pingedAt: now };
+    }
+  }
+  game.lastPingAt = now;
+  game.nextPingAt = now + getEffectivePingIntervalSec(game, now) * 1000;
+  saveStore(store);
+}
+
+function finishGame(game, winner, reason) {
+  game.status = 'finished';
+  game.winner = winner;
+  game.winReason = reason;
+  game.nextPingAt = null;
+  game.finishedAt = Date.now();
+  saveStore(store);
+}
+
+function checkWinConditions(game, now = Date.now()) {
+  if (game.status !== 'running') return false;
+  const end = evaluateEnd(game, now);
+  if (!end) return false;
+  finishGame(game, end.winner, end.reason);
+  return true;
+}
+
+function notifyElimination(game, p) {
+  emitToUser(game.id, p.userId, 'player:eliminated', {
+    reason: p.eliminationReason,
+    by: p.capturedBy ? game.players[p.capturedBy]?.firstName || null : null,
+  });
+}
+
+// Règles liées à la position : distance, zone, ralliement, extraction, frôlements.
+function applyPositionRules(game, p, prevPos, now = Date.now()) {
+  if (game.status !== 'running') return false;
+  const s = settingsOf(game);
+  let changed = false;
+
+  if (prevPos && p.livePos && isInPlay(p)) {
+    const step = haversineMeters(prevPos.lat, prevPos.lng, p.livePos.lat, p.livePos.lng);
+    if (step >= 1 && step <= 500) p.distanceMeters = (p.distanceMeters || 0) + step;
+  }
+
+  const event = applyZoneRule(game, p, now);
+  if (event) {
+    changed = true;
+    emitToUser(game.id, p.userId, 'player:zone', { event, lives: p.lives, strikes: p.outOfZoneCount });
+    if (event === 'eliminated') notifyElimination(game, p);
+  }
+
+  if (p.gameRole === 'hunter' && game.rallyPoint && isRallyPhase(game, now)) {
+    const at = isNear(p.livePos, game.rallyPoint, s.pointToleranceMeters);
+    if (at !== Boolean(p.atRally)) {
+      p.atRally = at;
+      changed = true;
+    }
+  }
+
+  if (
+    p.gameRole === 'hunted' && isInPlay(p) && game.extractionPoint &&
+    now >= game.extractionAppearsAt && isNear(p.livePos, game.extractionPoint, s.pointToleranceMeters)
+  ) {
+    p.extracted = true;
+    p.extractedAt = now;
+    p.outOfZone = false;
+    changed = true;
+    emitToUser(game.id, p.userId, 'player:extracted', {});
+  }
+
+  // Frôlements chasseurs / chassés (statistique de fin de partie).
+  if (p.livePos && isInPlay(p)) {
+    const threshold = s.nearMissRadiusMeters;
+    const hunters = Object.values(game.players).filter((x) => x.gameRole === 'hunter' && x.livePos && isInPlay(x));
+    const hunted = Object.values(game.players).filter((x) => x.gameRole === 'hunted' && x.livePos && isInPlay(x));
+    for (const h of hunters) {
+      if (!h._nearState) h._nearState = {};
+      for (const t of hunted) {
+        if (!t._nearState) t._nearState = {};
+        const d = haversineMeters(h.livePos.lat, h.livePos.lng, t.livePos.lat, t.livePos.lng);
+        const wasNear = Boolean(h._nearState[t.userId]);
+        if (!wasNear && d <= threshold) {
+          h._nearState[t.userId] = true;
+          t._nearState[h.userId] = true;
+          h.nearMissCount = (h.nearMissCount || 0) + 1;
+          t.nearMissCount = (t.nearMissCount || 0) + 1;
+        } else if (wasNear && d >= threshold * 1.5) {
+          h._nearState[t.userId] = false;
+          t._nearState[h.userId] = false;
+        }
+      }
+    }
+  }
+
+  if (changed) saveStore(store);
+  return changed;
+}
+
+// Boucle serveur 1 s : zone qui rétrécit, fin du ralliement, ping adaptatif, fin de partie.
+setInterval(() => {
+  const now = Date.now();
+  for (const game of Object.values(store.games)) {
+    if (game.status !== 'running') continue;
+    let changed = false;
+
+    // La zone bouge même si les joueurs ne bougent pas.
+    for (const p of Object.values(game.players)) {
+      const event = applyZoneRule(game, p, now);
+      if (event) {
+        changed = true;
+        emitToUser(game.id, p.userId, 'player:zone', { event, lives: p.lives, strikes: p.outOfZoneCount });
+        if (event === 'eliminated') notifyElimination(game, p);
+      }
+    }
+
+    if (game.huntStartsAt && !game.huntStarted && now >= game.huntStartsAt) {
+      game.huntStarted = true;
+      triggerHuntedPing(game, now);
+      io.to(`game:${game.id}`).emit('game:phase', { phase: 'hunt' });
+      changed = true;
+    }
+
+    if (game.extractionAppearsAt && !game.extractionAnnounced && now >= game.extractionAppearsAt) {
+      game.extractionAnnounced = true;
+      io.to(`game:${game.id}`).emit('game:phase', { phase: 'extraction' });
+      changed = true;
+    }
+
+    if (checkWinConditions(game, now)) {
+      broadcastGame(game.id);
+      continue;
+    }
+
+    if (game.huntStarted) {
+      if (isFinalSprint(game, now) && game.nextPingAt && game.nextPingAt - now > FINAL_SPRINT_PING_SEC * 1000) {
+        game.nextPingAt = now + FINAL_SPRINT_PING_SEC * 1000;
+        changed = true;
+      }
+      if (game.nextPingAt && now >= game.nextPingAt) {
+        triggerHuntedPing(game, now);
+        io.to(`game:${game.id}`).emit('game:ping', { pingedAt: now });
+        changed = true;
+      }
+    }
+
+    // Rafraîchit régulièrement l'affichage de la zone pendant un rétrécissement.
+    const z = zoneAt(game, now);
+    if (changed || (z?.phase === 'shrink' && now % 5000 < 1000)) {
+      if (changed) saveStore(store);
+      broadcastGame(game.id);
+    }
+  }
+}, 1000);
+
+// --- API REST ---
+
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, version: APP_VERSION });
+});
+
+// --- Authentification ---
+
+app.get('/api/auth/me', (req, res) => {
+  res.json({ user: req.user ? publicUser(req.user) : null });
+});
+
+app.post('/api/auth/admin', (req, res) => {
+  const ip = req.ip;
+  if (isRateLimited(ip)) {
+    return res.status(429).json({ error: 'Trop de tentatives. Réessayez dans quelques minutes.' });
+  }
+  if (!checkAdminPassword(req.body?.password)) {
+    recordFailure(ip);
+    return res.status(401).json({ error: 'Mot de passe incorrect.' });
+  }
+  clearFailures(ip);
+  const admin = getOrganizerUser();
+  setSessionCookie(req, res, admin.id, ADMIN_SESSION_MS);
+  res.json({ user: publicUser(admin) });
+});
+
+app.post('/api/auth/logout', (req, res) => {
+  clearSessionCookie(req, res);
+  res.json({ ok: true });
+});
+
+// Un joueur rejoint une partie avec son pseudo, sans compte.
+app.post('/api/games/:code/join', (req, res) => {
+  const code = String(req.params.code || '').toUpperCase();
+  const game = store.games[code];
+  if (!game) return res.status(404).json({ error: 'Partie introuvable.' });
+  const isMember = req.user && (game.players[req.user.id] || game.organizerId === req.user.id);
+  if (game.status !== 'lobby' && !isMember) {
+    return res.status(409).json({
+      error: game.status === 'finished' ? 'Cette partie est terminée.' : 'Cette partie a déjà commencé.',
+    });
+  }
+
+  let user = req.user;
+  if (!user) {
+    let nickname = cleanNickname(req.body?.nickname);
+    if (!nickname) return res.status(400).json({ error: 'Merci de choisir un prénom ou un pseudo.' });
+
+    const taken = new Set(
+      Object.values(game.players).map((p) => `${p.firstName} ${p.lastName || ''}`.trim().toLowerCase())
+    );
+    let candidate = nickname;
+    for (let i = 2; taken.has(candidate.toLowerCase()); i++) candidate = `${nickname} (${i})`;
+    nickname = candidate;
+
+    user = {
+      id: crypto.randomUUID(),
+      firstName: nickname,
+      lastName: '',
+      email: '',
+      platformRole: 'participant',
+      isAdmin: false,
+      guest: true,
+      createdAt: Date.now(),
+    };
+    store.users.push(user);
+    setSessionCookie(req, res, user.id, PLAYER_SESSION_MS);
+  }
+
+  if (user.id !== game.organizerId && !game.players[user.id] && game.status === 'lobby') {
+    game.players[user.id] = newPlayer(user, 'hunter', false);
+  }
+  saveStore(store);
+  broadcastGame(code);
+  res.json({ user: publicUser(user), gameId: code });
+});
+
+app.get('/api/users', requireOrganizer, (_req, res) => {
+  res.json({ users: store.users.map(publicUser) });
+});
+
+app.get('/api/games', requireOrganizer, (req, res) => {
+  const list = Object.values(store.games)
+    .filter((g) => g.organizerId === req.user.id)
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+    .map((g) => {
+      const s = settingsOf(g);
+      return {
+        id: g.id,
+        name: g.name,
+        status: g.status,
+        pingIntervalSeconds: s.pingIntervalSeconds,
+        durationSeconds: s.durationSeconds,
+        playerCount: Object.keys(g.players).length,
+        createdAt: g.createdAt,
+      };
+    });
+  res.json({ games: list });
+});
+
+app.post('/api/games', requireOrganizer, (req, res) => {
+  const body = req.body || {};
+  const organizer = req.user;
+
+  let code = generateGameCode();
+  while (store.games[code]) code = generateGameCode();
+
+  const zone = body.zone;
+  const validZone =
+    zone && isValidLatLng(Number(zone.centerLat), Number(zone.centerLng)) &&
+    Number(zone.radiusMeters) >= 25 && Number(zone.radiusMeters) <= 20000;
+
+  const game = {
+    id: code,
+    name: (String(body.name || '').trim() || `Chasse ${code}`).slice(0, 80),
+    organizerId: organizer.id,
+    settings: mergeSettings({}, body),
+    zone: validZone
+      ? { centerLat: Number(zone.centerLat), centerLng: Number(zone.centerLng), radiusMeters: Number(zone.radiusMeters) }
+      : null,
+    status: 'lobby',
+    winner: null,
+    winReason: null,
+    createdAt: Date.now(),
+    startedAt: null,
+    endsAt: null,
+    lastPingAt: null,
+    nextPingAt: null,
+    players: {},
+  };
+
+  store.games[code] = game;
+  saveStore(store);
+  res.status(201).json({ game: sanitizeGameForUser(game, organizer.id) });
+});
+
+app.get('/api/games/:code', (req, res) => {
+  const code = req.params.code.toUpperCase();
+  const game = store.games[code];
+  if (!game) return res.status(404).json({ error: 'Partie introuvable.' });
+  const s = settingsOf(game);
+  res.json({
+    game: {
+      id: game.id,
+      name: game.name,
+      status: game.status,
+      pingIntervalSeconds: s.pingIntervalSeconds,
+      durationSeconds: s.durationSeconds,
+      huntedCount: s.huntedCount,
+      playerCount: Object.keys(game.players).length,
+    },
+  });
+});
+
+// Capture : le chasseur scanne le QR code affiché sur le téléphone du chassé
+// (ou tape le code de 6 caractères affiché dessous).
+app.post('/api/capture', (req, res) => {
+  const user = req.user;
+  if (!user) return res.status(401).json({ error: 'Connecte-toi à la partie avant de scanner.' });
+  const key = `capture:${user.id}`;
+  if (isRateLimited(key)) return res.status(429).json({ error: 'Trop de codes invalides. Réessaie dans quelques minutes.' });
+
+  const code = String(req.body?.code || '').trim().toUpperCase();
+  const gameId = String(req.body?.gameId || '').trim().toUpperCase();
+  const candidates = gameId && store.games[gameId] ? [store.games[gameId]] : Object.values(store.games);
+  let game = null;
+  let target = null;
+  for (const g of candidates) {
+    if (g.status !== 'running') continue;
+    const t = Object.values(g.players).find((p) => p.captureCode && p.captureCode === code);
+    if (t) {
+      game = g;
+      target = t;
+      break;
+    }
+  }
+  if (!game || !target) {
+    recordFailure(key);
+    return res.status(404).json({ error: 'Code de capture inconnu ou partie terminée.' });
+  }
+  const hunter = game.players[user.id];
+  if (!hunter || hunter.gameRole !== 'hunter') {
+    return res.status(403).json({ error: 'Seul un chasseur de cette partie peut valider une capture.' });
+  }
+  if (!isInPlay(hunter)) return res.status(403).json({ error: 'Tu es éliminé, tu ne peux plus capturer.' });
+  if (isRallyPhase(game)) return res.status(409).json({ error: 'La chasse n’a pas encore commencé (ralliement en cours).' });
+  if (!isInPlay(target)) {
+    return res.status(409).json({ error: `${target.firstName} n’est plus en jeu.`, gameId: game.id });
+  }
+
+  clearFailures(key);
+  eliminate(target, 'capture', Date.now(), hunter.userId);
+  hunter.captures = (hunter.captures || 0) + 1;
+  notifyElimination(game, target);
+  checkWinConditions(game);
+  saveStore(store);
+  broadcastGame(game.id);
+  res.json({ ok: true, gameId: game.id, capturedName: target.firstName });
+});
+
+// --- SOCKET.IO TEMPS RÉEL ---
+
+io.use((socket, next) => {
+  const user = findUser(userIdFromCookieHeader(socket.handshake.headers.cookie));
+  if (!user) return next(new Error('Non authentifié'));
+  socket.data.userId = user.id;
+  next();
+});
+
+io.on('connection', (socket) => {
+  // Renvoie la partie si l'émetteur en est l'organisateur, sinon null.
+  function organizerGame(gameId) {
+    const game = store.games[String(gameId || '').toUpperCase()];
+    if (!game || socket.data.userId !== game.organizerId) return null;
+    return game;
+  }
+
+  socket.on('game:join', ({ gameId } = {}) => {
+    const code = String(gameId || '').toUpperCase();
+    const game = store.games[code];
+    const user = findUser(socket.data.userId);
+    if (!game || !user) {
+      socket.emit('game:error', { message: 'Partie ou utilisateur introuvable.' });
+      return;
+    }
+    socket.data.gameId = code;
+    socket.join(`game:${code}`);
+
+    if (!game.players[user.id]) {
+      const isOrg = user.id === game.organizerId;
+      if (game.status === 'lobby' && (!isOrg || settingsOf(game).organizerPlays)) {
+        game.players[user.id] = newPlayer(user, 'hunter', true);
+      }
+    } else {
+      game.players[user.id].connected = true;
+    }
+    saveStore(store);
+    broadcastGame(code);
+  });
+
+  // Tous les réglages restent modifiables jusqu'au lancement.
+  socket.on('game:updateSettings', ({ gameId, settings, name } = {}) => {
+    const game = organizerGame(gameId);
+    if (!game || game.status !== 'lobby') return;
+    const before = settingsOf(game).organizerPlays;
+    game.settings = mergeSettings(game.settings, settings || {});
+    if (typeof name === 'string' && name.trim()) game.name = name.trim().slice(0, 80);
+    // Activer / désactiver « je joue aussi » ajoute ou retire l'organisateur des joueurs.
+    if (before !== game.settings.organizerPlays) {
+      const org = findUser(game.organizerId);
+      if (game.settings.organizerPlays && org && !game.players[org.id]) {
+        game.players[org.id] = newPlayer(org, 'hunter', true);
+      } else if (!game.settings.organizerPlays) {
+        delete game.players[game.organizerId];
+      }
+    }
+    saveStore(store);
+    broadcastGame(game.id);
+  });
+
+  socket.on('game:setZone', ({ gameId, zone }) => {
+    const game = organizerGame(gameId);
+    if (!game || game.status !== 'lobby') return;
+    if (
+      zone && isValidLatLng(Number(zone.centerLat), Number(zone.centerLng)) &&
+      Number(zone.radiusMeters) >= 25 && Number(zone.radiusMeters) <= 20000
+    ) {
+      game.zone = {
+        centerLat: Number(zone.centerLat),
+        centerLng: Number(zone.centerLng),
+        radiusMeters: Number(zone.radiusMeters),
+      };
+    } else {
+      game.zone = null;
+    }
+    saveStore(store);
+    broadcastGame(game.id);
+  });
+
+  socket.on('game:setReunionPoint', ({ gameId, point }) => {
+    const game = organizerGame(gameId);
+    if (!game || game.status === 'finished') return;
+    if (point && isValidLatLng(Number(point.lat), Number(point.lng))) {
+      game.manualReunionPoint = { lat: Number(point.lat), lng: Number(point.lng) };
+      if (game.status === 'running' && settingsOf(game).reunionMode === 'manual') {
+        game.reunionPoint = game.manualReunionPoint;
+      }
+    } else {
+      game.manualReunionPoint = null;
+    }
+    saveStore(store);
+    broadcastGame(game.id);
+  });
+
+  socket.on('game:removePlayer', ({ gameId, targetUserId }) => {
+    const game = organizerGame(gameId);
+    if (!game || game.status !== 'lobby') return;
+    delete game.players[targetUserId];
+    saveStore(store);
+    broadcastGame(game.id);
+  });
+
+  socket.on('game:start', ({ gameId }) => {
+    const game = organizerGame(gameId);
+    if (!game || game.status !== 'lobby') return;
+    const s = settingsOf(game);
+
+    if (!game.zone) {
+      socket.emit('game:error', { message: 'Place d’abord le centre de la zone de jeu sur la carte.' });
+      return;
+    }
+    if (s.reunionMode === 'manual' && !game.manualReunionPoint) {
+      socket.emit('game:error', { message: 'Place le point de retrouvailles sur la carte, ou passe-le en aléatoire.' });
+      return;
+    }
+
+    // Tirage au sort parmi les joueurs connectés (organisateur compris s'il joue).
+    const connected = Object.values(game.players).filter((p) => p.connected);
+    const wanted = s.huntedCount;
+    if (connected.length <= wanted) {
+      socket.emit('game:error', { message: `Il faut au moins ${wanted + 1} joueurs connectés pour ${wanted} chassé(s).` });
+      return;
+    }
+    for (const p of Object.values(game.players)) {
+      if (!p.connected) delete game.players[p.userId];
+    }
+    const shuffled = connected
+      .map((p) => ({ p, r: crypto.randomInt(0, 2 ** 32) }))
+      .sort((a, b) => a.r - b.r)
+      .map((x) => x.p);
+    const usedCodes = new Set();
+    shuffled.forEach((p, i) => {
+      Object.assign(p, newPlayer({ id: p.userId, firstName: p.firstName, lastName: p.lastName }, i < wanted ? 'hunted' : 'hunter', true), {
+        livePos: p.livePos,
+        firstName: p.firstName,
+        lastName: p.lastName,
+      });
+      if (p.gameRole === 'hunted') {
+        let c = randomCode(6);
+        while (usedCodes.has(c)) c = randomCode(6);
+        usedCodes.add(c);
+        p.captureCode = c;
+      }
+    });
+
+    const now = Date.now();
+    const z = game.zone;
+    game.status = 'running';
+    game.winner = null;
+    game.winReason = null;
+    game.startedAt = now;
+    game.huntStartsAt = now + s.rallySeconds * 1000;
+    game.huntStarted = false;
+    game.endsAt = game.huntStartsAt + s.durationSeconds * 1000;
+    game.nextPingAt = null;
+    game.rallyPoint = randomPointInCircle(z.centerLat, z.centerLng, z.radiusMeters * 0.7);
+    // Extraction : dans la zone finale, pour rester atteignable jusqu'à la fin.
+    const endZone = zoneAt(game, game.endsAt - 1);
+    game.extractionPoint = s.extractionEnabled
+      ? randomPointInCircle(z.centerLat, z.centerLng, (endZone?.radiusMeters || z.radiusMeters) * 0.8)
+      : null;
+    game.extractionAppearsAt = s.extractionEnabled
+      ? Math.max(game.huntStartsAt, game.endsAt - s.extractionLeadSeconds * 1000)
+      : null;
+    game.extractionAnnounced = false;
+    game.reunionPoint =
+      s.reunionMode === 'manual' && game.manualReunionPoint
+        ? game.manualReunionPoint
+        : randomPointInCircle(z.centerLat, z.centerLng, z.radiusMeters * 0.8);
+
+    if (s.rallySeconds === 0) {
+      game.huntStarted = true;
+      triggerHuntedPing(game, now);
+    }
+    saveStore(store);
+    broadcastGame(game.id);
+    io.to(`game:${game.id}`).emit('game:phase', { phase: s.rallySeconds > 0 ? 'rally' : 'hunt' });
+  });
+
+  socket.on('game:manualPing', ({ gameId }) => {
+    const game = organizerGame(gameId);
+    if (!game || game.status !== 'running' || !game.huntStarted) return;
+    triggerHuntedPing(game);
+    broadcastGame(game.id);
+    io.to(`game:${game.id}`).emit('game:ping', { pingedAt: Date.now() });
+  });
+
+  socket.on('game:finish', ({ gameId }) => {
+    const game = organizerGame(gameId);
+    if (!game || game.status !== 'running') return;
+    const end = evaluateEnd({ ...game, endsAt: 0 }) || { winner: 'none', reason: '' };
+    finishGame(game, end.winner, `Partie arrêtée par l’organisateur. ${end.reason}`.trim());
+    broadcastGame(game.id);
+  });
+
+  // Correction manuelle par l'organisateur : éliminer ou remettre en jeu un joueur.
+  socket.on('player:setEliminated', ({ gameId, targetUserId, eliminated }) => {
+    const game = organizerGame(gameId);
+    const p = game?.players[targetUserId];
+    if (!game || game.status !== 'running' || !p) return;
+    if (eliminated) {
+      eliminate(p, 'organizer');
+      notifyElimination(game, p);
+      checkWinConditions(game);
+    } else {
+      Object.assign(p, { eliminated: false, eliminationReason: null, captured: false, capturedBy: null, lives: Math.max(1, p.lives || 0) });
+    }
+    saveStore(store);
+    broadcastGame(game.id);
+  });
+
+  socket.on('player:position', ({ gameId, lat, lng, accuracy }) => {
+    const code = String(gameId || '').toUpperCase();
+    const game = store.games[code];
+    const userId = socket.data.userId;
+    if (!game || !userId || !game.players[userId]) return;
+
+    const latN = Number(lat);
+    const lngN = Number(lng);
+    if (!isValidLatLng(latN, lngN)) return;
+
+    const player = game.players[userId];
+    const prevPos = player.livePos ? { ...player.livePos } : null;
+    player.livePos = {
+      lat: latN,
+      lng: lngN,
+      accuracy: Number.isFinite(Number(accuracy)) ? Number(accuracy) : null,
+      updatedAt: Date.now(),
+    };
+
+    const changed = applyPositionRules(game, player, prevPos);
+    if (changed) checkWinConditions(game);
+
+    if (changed || player.gameRole === 'hunter' || game.status !== 'running') {
+      broadcastGame(code);
+    } else {
+      // Position d'un chassé : seuls lui-même et l'organisateur spectateur la reçoivent.
+      const room = io.sockets.adapter.rooms.get(`game:${code}`);
+      if (room) {
+        for (const sid of room) {
+          const s = io.sockets.sockets.get(sid);
+          const isSpectatingOrganizer = s?.data.userId === game.organizerId && !game.players[game.organizerId];
+          if (s && (s.data.userId === userId || isSpectatingOrganizer)) {
+            s.emit('game:state', sanitizeGameForUser(game, s.data.userId));
+          }
+        }
+      }
+    }
+  });
+
+  socket.on('disconnect', () => {
+    const { gameId, userId } = socket.data || {};
+    if (gameId && userId && store.games[gameId]?.players[userId]) {
+      store.games[gameId].players[userId].connected = false;
+      broadcastGame(gameId);
+    }
+  });
+});
+
+if (process.env.NODE_ENV === 'production') {
+  const distPath = path.join(__dirname, '..', 'dist');
+  app.use(express.static(distPath));
+  app.get('*', (_req, res) => {
+    res.sendFile(path.join(distPath, 'index.html'));
+  });
+}
+
+server.listen(PORT, () => {
+  console.log(`Serveur Parkour Human Track ${APP_VERSION} démarré sur http://localhost:${PORT}`);
+});
+
+// Arrêt propre (docker stop) : on sauvegarde l'état en mémoire avant de quitter.
+let shuttingDown = false;
+function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`${signal} reçu : sauvegarde et arrêt.`);
+  saveStore(store);
+  io.close();
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 5000).unref();
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));

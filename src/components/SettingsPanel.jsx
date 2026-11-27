@@ -1,0 +1,226 @@
+import { useEffect, useState } from 'react';
+import { Settings2, MapPin, CircleDot, Flag } from 'lucide-react';
+
+// Champ numérique qui n'envoie la valeur qu'à la validation (sortie du champ ou Entrée).
+function NumberField({ label, value, unit, onCommit, disabled, step = 1, min = 0, hint }) {
+  const [draft, setDraft] = useState(String(value ?? ''));
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) setDraft(String(value ?? ''));
+  }, [value, focused]);
+
+  function commit() {
+    setFocused(false);
+    const n = Number(draft);
+    if (Number.isFinite(n) && n !== value) onCommit(n);
+    else setDraft(String(value ?? ''));
+  }
+
+  return (
+    <label className="block">
+      <span className="block text-[11px] text-slate-400 mb-1">{label}</span>
+      <div className="flex items-center gap-1.5">
+        <input
+          type="number"
+          inputMode="decimal"
+          step={step}
+          min={min}
+          value={draft}
+          disabled={disabled}
+          onFocus={() => setFocused(true)}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          className="w-full rounded-lg bg-slate-950 border border-slate-800 px-2.5 py-1.5 text-sm text-white disabled:opacity-70 focus:outline-none focus:border-emerald-500"
+        />
+        {unit && <span className="text-[11px] text-slate-500 shrink-0">{unit}</span>}
+      </div>
+      {hint && <span className="block text-[10px] text-slate-500 mt-0.5">{hint}</span>}
+    </label>
+  );
+}
+
+function Toggle({ label, checked, onChange, disabled }) {
+  return (
+    <label className={`flex items-center gap-2 text-xs text-slate-300 ${disabled ? '' : 'cursor-pointer'}`}>
+      <input
+        type="checkbox"
+        checked={Boolean(checked)}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.checked)}
+        className="w-4 h-4 accent-emerald-500"
+      />
+      {label}
+    </label>
+  );
+}
+
+const min = (sec) => Math.round(((sec || 0) / 60) * 10) / 10;
+
+function Group({ title, children }) {
+  return (
+    <div className="space-y-2.5">
+      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{title}</p>
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">{children}</div>
+    </div>
+  );
+}
+
+export default function SettingsPanel({ game, editable, onUpdate, onSetZone, pickMode, setPickMode }) {
+  const s = game.settings;
+  const zone = game.zone;
+  const set = (patch) => onUpdate(patch);
+  const ro = !editable;
+
+  return (
+    <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-5">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold text-white flex items-center gap-2">
+          <Settings2 className="w-4 h-4 text-emerald-400" />
+          Réglages de la partie
+        </h2>
+        <span className="text-[11px] text-slate-500">
+          {editable ? 'Modifiables jusqu’au lancement' : 'Définis par l’organisateur'}
+        </span>
+      </div>
+
+      <div className="space-y-2.5">
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Terrain</p>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 items-end">
+          <NumberField
+            label="Diamètre du terrain"
+            unit="m"
+            step={10}
+            value={zone ? Math.round(zone.radiusMeters * 2) : 600}
+            disabled={ro}
+            onCommit={(d) =>
+              zone
+                ? onSetZone({ ...zone, radiusMeters: Math.max(25, d / 2) })
+                : onSetZone(null, Math.max(25, d / 2))
+            }
+          />
+          {editable && (
+            <button
+              type="button"
+              onClick={() => setPickMode(pickMode === 'zone' ? null : 'zone')}
+              className={`inline-flex items-center justify-center gap-1.5 text-xs px-3 py-2 rounded-xl border cursor-pointer ${
+                pickMode === 'zone'
+                  ? 'bg-emerald-500 text-slate-950 border-emerald-400 font-semibold'
+                  : 'bg-slate-800 text-slate-200 border-slate-700'
+              }`}
+            >
+              <CircleDot className="w-3.5 h-3.5" />
+              {pickMode === 'zone' ? 'Touche la carte…' : zone ? 'Déplacer le centre' : 'Placer le centre'}
+            </button>
+          )}
+          {!zone && <p className="text-[11px] text-amber-300 col-span-2 sm:col-span-1">Centre du terrain à placer sur la carte.</p>}
+        </div>
+      </div>
+
+      <Group title="Joueurs et durée">
+        <NumberField label="Nombre de chassés" value={s.huntedCount} min={1} disabled={ro} onCommit={(v) => set({ huntedCount: v })} />
+        <NumberField label="Durée de chasse" unit="min" value={min(s.durationSeconds)} step={1} disabled={ro} onCommit={(v) => set({ durationSeconds: v * 60 })} />
+        <NumberField label="Ping des chassés" unit="min" value={min(s.pingIntervalSeconds)} step={0.5} disabled={ro} onCommit={(v) => set({ pingIntervalSeconds: v * 60 })} />
+        <div className="col-span-2 sm:col-span-3">
+          <Toggle label="L’organisateur joue aussi (tirage au sort compris)" checked={s.organizerPlays} disabled={ro} onChange={(v) => set({ organizerPlays: v })} />
+        </div>
+      </Group>
+
+      <Group title="Ralliement des chasseurs">
+        <NumberField
+          label="Temps pour rejoindre le point"
+          unit="min"
+          value={min(s.rallySeconds)}
+          step={0.5}
+          disabled={ro}
+          onCommit={(v) => set({ rallySeconds: v * 60 })}
+          hint="Point tiré au sort dans le terrain au lancement"
+        />
+      </Group>
+
+      <Group title="Rétrécissement de la zone">
+        <NumberField label="Nombre de paliers" value={s.shrinkSteps} min={0} disabled={ro} onCommit={(v) => set({ shrinkSteps: v })} hint="0 = zone fixe" />
+        <NumberField label="Diamètre final" unit="m" step={10} value={s.finalRadiusMeters * 2} disabled={ro} onCommit={(v) => set({ finalRadiusMeters: v / 2 })} />
+        <NumberField label="Durée d’un plateau" unit="min" step={0.5} value={min(s.holdSeconds)} disabled={ro} onCommit={(v) => set({ holdSeconds: v * 60 })} />
+        <NumberField label="Durée d’un rétrécissement" unit="min" step={0.5} value={min(s.shrinkSeconds)} disabled={ro} onCommit={(v) => set({ shrinkSeconds: v * 60 })} />
+      </Group>
+
+      <Group title="Tolérances">
+        <NumberField
+          label="Sortie de zone"
+          unit="m"
+          value={s.zoneToleranceMeters}
+          disabled={ro}
+          onCommit={(v) => set({ zoneToleranceMeters: v })}
+          hint="1re sortie : alerte, 2e : -1 vie, 3e : éliminé"
+        />
+        <NumberField
+          label="Arrivée sur un point"
+          unit="m"
+          value={s.pointToleranceMeters}
+          disabled={ro}
+          onCommit={(v) => set({ pointToleranceMeters: v })}
+          hint="Bâtiments, zones privées…"
+        />
+      </Group>
+
+      <Group title="Extraction des chassés">
+        <div className="col-span-2 sm:col-span-3">
+          <Toggle label="Point d’extraction activé" checked={s.extractionEnabled} disabled={ro} onChange={(v) => set({ extractionEnabled: v })} />
+        </div>
+        {s.extractionEnabled && (
+          <NumberField
+            label="Apparaît avant la fin"
+            unit="min"
+            step={0.5}
+            value={min(s.extractionLeadSeconds)}
+            disabled={ro}
+            onCommit={(v) => set({ extractionLeadSeconds: v * 60 })}
+            hint="Temps imparti pour l’atteindre"
+          />
+        )}
+      </Group>
+
+      <div className="space-y-2.5">
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Point de retrouvailles (éliminés et fin de partie)</p>
+        <div className="flex flex-wrap items-center gap-2">
+          {['random', 'manual'].map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              disabled={ro}
+              onClick={() => set({ reunionMode: mode })}
+              className={`text-xs px-3 py-1.5 rounded-xl border ${ro ? '' : 'cursor-pointer'} ${
+                s.reunionMode === mode
+                  ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-200'
+                  : 'bg-slate-950 border-slate-800 text-slate-400'
+              }`}
+            >
+              {mode === 'random' ? 'Aléatoire' : 'Placé à la main'}
+            </button>
+          ))}
+          {editable && s.reunionMode === 'manual' && (
+            <button
+              type="button"
+              onClick={() => setPickMode(pickMode === 'reunion' ? null : 'reunion')}
+              className={`inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-xl border cursor-pointer ${
+                pickMode === 'reunion'
+                  ? 'bg-violet-500 text-white border-violet-400 font-semibold'
+                  : 'bg-slate-800 text-slate-200 border-slate-700'
+              }`}
+            >
+              <Flag className="w-3.5 h-3.5" />
+              {pickMode === 'reunion' ? 'Touche la carte…' : game.manualReunionPoint ? 'Déplacer le point' : 'Placer le point'}
+            </button>
+          )}
+          {editable && s.reunionMode === 'manual' && !game.manualReunionPoint && (
+            <span className="text-[11px] text-amber-300 inline-flex items-center gap-1">
+              <MapPin className="w-3 h-3" /> À placer sur la carte
+            </span>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}

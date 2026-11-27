@@ -1,0 +1,19 @@
+services:
+  parkour-human-track:
+    build:
+      context: .
+      args:
+        APP_VERSION: ${APP_VERSION:-dev}
+    image: parkour-human-track:${APP_VERSION:-dev}
+    container_name: parkour-human-track
+    init: true
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      DATA_DIR: /app/data
+    ports:
+      - "${APP_PORT:-3001}:3001"
+    volumes:
+      - ./data:/app/data

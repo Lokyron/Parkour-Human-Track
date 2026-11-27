@@ -1,0 +1,110 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+html, body, #root {
+  height: 100%;
+}
+
+.leaflet-container {
+  font-family: inherit;
+  background: #020617;
+  z-index: 1;
+}
+
+/* Contrôles Leaflet en thème sombre */
+.leaflet-control-zoom a {
+  background-color: rgba(15, 23, 42, 0.9) !important;
+  color: #e2e8f0 !important;
+  border-color: rgba(51, 65, 85, 0.8) !important;
+  backdrop-filter: blur(8px);
+}
+
+.leaflet-control-zoom a:hover {
+  background-color: rgba(30, 41, 59, 0.95) !important;
+  color: #10b981 !important;
+}
+
+.leaflet-control-attribution {
+  background: rgba(2, 6, 23, 0.75) !important;
+  color: #64748b !important;
+  font-size: 10px !important;
+  backdrop-filter: blur(4px);
+}
+
+.leaflet-control-attribution a {
+  color: #94a3b8 !important;
+}
+
+/* Popups glassmorphism sombre */
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip {
+  background: rgba(15, 23, 42, 0.94) !important;
+  color: #f8fafc !important;
+  border: 1px solid rgba(51, 65, 85, 0.8);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.6) !important;
+}
+
+.leaflet-popup-content {
+  margin: 10px 12px !important;
+}
+
+@keyframes pht-pulse {
+  0% {
+    transform: scale(0.9);
+    opacity: 0.85;
+  }
+  70% {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+}
+
+.pht-marker-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pht-pulse-ring {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  animation: pht-pulse 2s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+.pht-badge {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  border-radius: 9999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  color: #ffffff;
+  border: 2px solid #0f172a;
+  box-shadow: 0 0 14px rgba(0, 0, 0, 0.55);
+}
+
+/* Écran plein « éliminé / extrait » */
+@keyframes pht-overlay-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pht-elim-icon {
+  0% { transform: scale(0.2) rotate(-25deg); opacity: 0; }
+  60% { transform: scale(1.25) rotate(8deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0); }
+}
+@keyframes pht-elim-title {
+  0% { letter-spacing: 1.2em; opacity: 0; filter: blur(6px); }
+  100% { letter-spacing: 0.1em; opacity: 1; filter: blur(0); }
+}
+.pht-overlay-in { animation: pht-overlay-in 0.35s ease-out both; }
+.pht-elim-icon { animation: pht-elim-icon 0.9s cubic-bezier(.2,.9,.3,1.2) 0.1s both; }
+.pht-elim-title { animation: pht-elim-title 0.8s ease-out 0.4s both; }

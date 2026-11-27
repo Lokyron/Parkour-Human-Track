@@ -1,0 +1,149 @@
+{
+  "users": [
+    {
+      "id": "demo-admin-1",
+      "firstName": "Théo",
+      "lastName": "Admin",
+      "email": "admin@demo.fr",
+      "platformRole": "organizer",
+      "isAdmin": true,
+      "createdAt": 1795713752992
+    },
+    {
+      "id": "demo-hunter-1",
+      "firstName": "Lucas",
+      "lastName": "Martin",
+      "email": "lucas@demo.fr",
+      "platformRole": "participant",
+      "isAdmin": false,
+      "createdAt": 1795713752992
+    },
+    {
+      "id": "demo-hunted-1",
+      "firstName": "Emma",
+      "lastName": "Bernard",
+      "email": "emma@demo.fr",
+      "platformRole": "participant",
+      "isAdmin": false,
+      "createdAt": 1795713752992
+    },
+    {
+      "id": "demo-hunted-2",
+      "firstName": "Nolan",
+      "lastName": "Petit",
+      "email": "nolan@demo.fr",
+      "platformRole": "participant",
+      "isAdmin": false,
+      "createdAt": 1795713752992
+    }
+  ],
+  "games": {
+    "DEMO01": {
+      "id": "DEMO01",
+      "name": "Session Démo - Parc Montsouris",
+      "organizerId": "demo-admin-1",
+      "pingIntervalSeconds": 180,
+      "durationSeconds": 1800,
+      "nearMissRadiusMeters": 50,
+      "zone": {
+        "centerLat": 48.8222,
+        "centerLng": 2.3383,
+        "radiusMeters": 450
+      },
+      "status": "finished",
+      "winner": "hunted",
+      "winReason": "Temps écoulé ! Les chassés ont survécu.",
+      "createdAt": 1795713272992,
+      "startedAt": 1795713272992,
+      "endsAt": 1795715072992,
+      "lastPingAt": 1795715033296,
+      "nextPingAt": null,
+      "players": {
+        "demo-admin-1": {
+          "userId": "demo-admin-1",
+          "firstName": "Théo",
+          "lastName": "Admin",
+          "gameRole": "hunter",
+          "captured": false,
+          "connected": true,
+          "distanceMeters": 420,
+          "nearMissCount": 1,
+          "outOfZone": false,
+          "outOfZoneCount": 0,
+          "livePos": {
+            "lat": 48.8232,
+            "lng": 2.3372,
+            "accuracy": 8,
+            "updatedAt": 1795713752992
+          },
+          "pingPos": null
+        },
+        "demo-hunter-1": {
+          "userId": "demo-hunter-1",
+          "firstName": "Lucas",
+          "lastName": "Martin",
+          "gameRole": "hunter",
+          "captured": false,
+          "connected": true,
+          "distanceMeters": 615,
+          "nearMissCount": 0,
+          "outOfZone": false,
+          "outOfZoneCount": 0,
+          "livePos": {
+            "lat": 48.8211,
+            "lng": 2.3396,
+            "accuracy": 10,
+            "updatedAt": 1795713752992
+          },
+          "pingPos": null
+        },
+        "demo-hunted-1": {
+          "userId": "demo-hunted-1",
+          "firstName": "Emma",
+          "lastName": "Bernard",
+          "gameRole": "hunted",
+          "captured": false,
+          "connected": true,
+          "distanceMeters": 890,
+          "nearMissCount": 1,
+          "outOfZone": false,
+          "outOfZoneCount": 0,
+          "livePos": {
+            "lat": 48.824,
+            "lng": 2.3402,
+            "accuracy": 9,
+            "updatedAt": 1795713752992
+          },
+          "pingPos": {
+            "lat": 48.824,
+            "lng": 2.3402,
+            "pingedAt": 1795715033296
+          }
+        },
+        "demo-hunted-2": {
+          "userId": "demo-hunted-2",
+          "firstName": "Nolan",
+          "lastName": "Petit",
+          "gameRole": "hunted",
+          "captured": false,
+          "connected": true,
+          "distanceMeters": 740,
+          "nearMissCount": 0,
+          "outOfZone": false,
+          "outOfZoneCount": 0,
+          "livePos": {
+            "lat": 48.8204,
+            "lng": 2.3364,
+            "accuracy": 12,
+            "updatedAt": 1795713752992
+          },
+          "pingPos": {
+            "lat": 48.8204,
+            "lng": 2.3364,
+            "pingedAt": 1795715033296
+          }
+        }
+      }
+    }
+  }
+}
