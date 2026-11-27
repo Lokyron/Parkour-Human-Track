@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Award, Compass, Flag, History, Mail, Phone, User } from 'lucide-react';
+import { ArrowLeft, Award, Compass, Flag, History, Mail, MessageSquareWarning, Phone, User } from 'lucide-react';
 
 const OUTCOME_LABEL = {
   won: { label: 'Victoire', cls: 'badge-cyan' },
@@ -26,20 +26,28 @@ export default function AccountScreen({ user, onBack }) {
   const [loading, setLoading] = useState(true);
   const [history, setHistory] = useState([]);
   const [stats, setStats] = useState(null);
+  const [claims, setClaims] = useState([]);
+  const [claimSubject, setClaimSubject] = useState('');
+  const [claimGameId, setClaimGameId] = useState('');
+  const [claimMessage, setClaimMessage] = useState('');
+  const [claimFeedback, setClaimFeedback] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/me/history')
-      .then((r) => r.json().then((d) => ({ ok: r.ok, d })))
-      .then(({ ok, d }) => {
+    Promise.all([
+      fetch('/api/me/history').then((r) => r.json().then((d) => ({ ok: r.ok, d }))),
+      fetch('/api/me/claims').then((r) => r.json().then((d) => ({ ok: r.ok, d }))),
+    ])
+      .then(([histRes, claimRes]) => {
         if (cancelled) return;
-        if (!ok) {
-          setError(d.error || 'Impossible de charger l’historique.');
+        if (!histRes.ok) {
+          setError(histRes.d.error || 'Impossible de charger l’historique.');
           return;
         }
-        setHistory(d.history || []);
-        setStats(d.stats || null);
+        setHistory(histRes.d.history || []);
+        setStats(histRes.d.stats || null);
+        if (claimRes.ok) setClaims(claimRes.d.claims || []);
       })
       .catch(() => {
         if (!cancelled) setError('Réseau indisponible.');
@@ -51,6 +59,31 @@ export default function AccountScreen({ user, onBack }) {
       cancelled = true;
     };
   }, [user.id]);
+
+  async function handleSubmitClaim(e) {
+    e.preventDefault();
+    setClaimFeedback('');
+    try {
+      const res = await fetch('/api/claims', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          subject: claimSubject,
+          gameId: claimGameId,
+          message: claimMessage,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Envoi impossible.');
+      setClaims((prev) => [data.claim, ...prev]);
+      setClaimSubject('');
+      setClaimGameId('');
+      setClaimMessage('');
+      setClaimFeedback('Réclamation envoyée à l’administrateur.');
+    } catch (err) {
+      setClaimFeedback(err.message);
+    }
+  }
 
   return (
     <div className="min-h-screen px-4 py-6 max-w-2xl mx-auto space-y-5">
@@ -166,6 +199,67 @@ export default function AccountScreen({ user, onBack }) {
             );
           })}
         </div>
+      </section>
+
+      <section className="panel p-5 space-y-4">
+        <div className="flex items-center gap-2">
+          <MessageSquareWarning className="w-4 h-4 text-violet" />
+          <h2 className="font-display text-sm font-semibold tracking-wider text-ink">
+            Mes réclamations
+          </h2>
+        </div>
+
+        <form onSubmit={handleSubmitClaim} className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-[1fr_140px] gap-2.5">
+            <input
+              type="text"
+              value={claimSubject}
+              onChange={(e) => setClaimSubject(e.target.value)}
+              placeholder="Sujet de la réclamation *"
+              maxLength={120}
+              className="neon-input text-xs"
+              required
+            />
+            <input
+              type="text"
+              value={claimGameId}
+              onChange={(e) => setClaimGameId(e.target.value.toUpperCase())}
+              placeholder="Code partie (opt.)"
+              maxLength={12}
+              className="neon-input text-xs font-tech uppercase"
+            />
+          </div>
+          <textarea
+            value={claimMessage}
+            onChange={(e) => setClaimMessage(e.target.value)}
+            placeholder="Décris le problème rencontré..."
+            rows={3}
+            maxLength={2000}
+            className="neon-input w-full text-xs"
+            required
+          />
+          {claimFeedback && <p className="text-xs text-cyan">{claimFeedback}</p>}
+          <button type="submit" className="btn-cyber btn-ghost px-4 min-h-10 text-xs">
+            Envoyer une réclamation
+          </button>
+        </form>
+
+        {claims.length > 0 && (
+          <div className="space-y-2 pt-2 border-t border-violet/20">
+            {claims.map((c) => (
+              <div key={c.id} className="card-sub p-3 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-ink">{c.subject}</span>
+                  <span className="badge badge-muted">{c.status}</span>
+                </div>
+                <p className="text-xs text-muted">{c.message}</p>
+                {c.adminNote && (
+                  <p className="text-xs text-cyan pt-1">Réponse admin{'\u00a0'}: {c.adminNote}</p>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );

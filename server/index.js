@@ -44,14 +44,19 @@ import {
   authenticateAccount,
   consumePasswordResetToken,
   createAccount,
+  createClaim,
   createPasswordResetToken,
+  ensureGlobalAdmin,
   getUserAggregateStats,
   getUserById,
   getUserHistory,
   initAccountsDb,
+  listAllClaims,
   listRegisteredUsers,
+  listUserClaims,
   migrateFromStore,
   recordGameHistory,
+  updateClaim,
 } from './accounts.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -163,6 +168,7 @@ try {
   store = loadStore();
   initAccountsDb();
   migrateFromStore(store);
+  ensureGlobalAdmin();
 } catch {
   process.exit(1);
 }
@@ -812,6 +818,47 @@ app.get('/api/me/history', (req, res) => {
     history: getUserHistory(req.user.id),
     stats: getUserAggregateStats(req.user.id),
   });
+});
+
+app.get('/api/me/claims', (req, res) => {
+  if (!req.user || req.user.guest) {
+    return res.status(401).json({ error: 'Connecte-toi avec un compte pour consulter tes réclamations.' });
+  }
+  res.json({ claims: listUserClaims(req.user.id) });
+});
+
+app.post('/api/claims', (req, res) => {
+  if (!req.user || req.user.guest) {
+    return res.status(401).json({ error: 'Un compte est requis pour envoyer une réclamation.' });
+  }
+  const result = createClaim({
+    userId: req.user.id,
+    gameId: req.body?.gameId,
+    subject: req.body?.subject,
+    message: req.body?.message,
+  });
+  if (result.error) return res.status(400).json({ error: result.error });
+  res.status(201).json({ claim: result.claim });
+});
+
+app.get('/api/admin/claims', (req, res) => {
+  if (!req.user?.isAdmin) {
+    return res.status(403).json({ error: 'Réservé à l’administrateur global.' });
+  }
+  res.json({ claims: listAllClaims() });
+});
+
+app.patch('/api/admin/claims/:id', (req, res) => {
+  if (!req.user?.isAdmin) {
+    return res.status(403).json({ error: 'Réservé à l’administrateur global.' });
+  }
+  const updated = updateClaim({
+    id: req.params.id,
+    status: req.body?.status,
+    adminNote: req.body?.adminNote,
+  });
+  if (!updated) return res.status(404).json({ error: 'Réclamation introuvable.' });
+  res.json({ claim: updated });
 });
 
 app.post('/api/auth/admin', (req, res) => {

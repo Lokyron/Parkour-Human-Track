@@ -19,6 +19,7 @@ export default function DashboardScreen({
   onLogout,
   onJoinGame,
   onOpenAccount,
+  onOpenAdminClaims,
   initialJoinCode = '',
 }) {
   const [joinCode, setJoinCode] = useState(initialJoinCode);
@@ -183,7 +184,17 @@ export default function DashboardScreen({
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap justify-end">
+          {user.isAdmin && onOpenAdminClaims && (
+            <button
+              type="button"
+              onClick={onOpenAdminClaims}
+              className="btn-cyber btn-admin inline-flex items-center gap-1.5 text-xs min-h-[44px] px-3 cursor-pointer"
+            >
+              <Shield className="w-3.5 h-3.5" />
+              Réclamations
+            </button>
+          )}
           {!user.guest && !user.isAdmin && onOpenAccount && (
             <button
               type="button"

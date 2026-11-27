@@ -442,69 +442,120 @@ body::before {
 @media (prefers-reduced-motion: reduce) {
   /* `animate-pulse` ne sert qu'aux alertes de zone et de proximité : on peut la couper. */
   .glitch-text, .shake, .animate-fade-in, .qr-laser, .damage-flash, .animate-pulse,
-  .pht-bg-orb, .pht-bg-grid {
+  .pht-bg-orb, .pht-bg-grid, .ht-radar-sweep, .ht-gps-blip, .ht-gps-dot::after {
     animation: none !important;
   }
 }
 
-/* Fond animé décoratif de la page d'accueil (CSS uniquement) */
-@keyframes phtOrbFloatA {
-  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
-  50% { transform: translate3d(28px, -22px, 0) scale(1.08); }
+/* Fond tactique animé : grille, radar tournant et balises GPS (CSS uniquement) */
+@keyframes htRadarSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
-@keyframes phtOrbFloatB {
-  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
-  50% { transform: translate3d(-24px, 26px, 0) scale(1.06); }
+@keyframes htPulseRing {
+  0% { transform: scale(0.6); opacity: 0.9; }
+  100% { transform: scale(2.4); opacity: 0; }
 }
-.pht-bg-wrap {
+@keyframes htBlipFade {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}
+.ht-bg-tactical {
   position: fixed;
   inset: 0;
   pointer-events: none;
-  overflow: hidden;
   z-index: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 75% 38%, rgba(0, 229, 255, 0.12), transparent 48%),
+    radial-gradient(circle at 20% 75%, rgba(168, 85, 247, 0.14), transparent 50%),
+    radial-gradient(circle at 85% 85%, rgba(255, 42, 95, 0.09), transparent 40%),
+    #05050d;
 }
-.pht-bg-grid {
+.ht-bg-grid {
   position: absolute;
   inset: 0;
   background-image:
-    linear-gradient(to right, rgba(0, 229, 255, 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(168, 85, 247, 0.04) 1px, transparent 1px);
-  background-size: 44px 44px;
-  mask-image: radial-gradient(ellipse at 50% 30%, rgba(0, 0, 0, 0.85), transparent 78%);
+    linear-gradient(to right, rgba(0, 229, 255, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(168, 85, 247, 0.05) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse at 60% 45%, rgba(0, 0, 0, 0.95) 25%, transparent 82%);
 }
-.pht-bg-orb {
+.ht-bg-radar {
+  position: absolute;
+  right: -12vw;
+  top: 50%;
+  width: min(92vw, 980px);
+  height: min(92vw, 980px);
+  transform: translateY(-50%);
+  border-radius: 9999px;
+  border: 1px solid rgba(0, 229, 255, 0.14);
+  box-shadow: inset 0 0 120px rgba(0, 229, 255, 0.05);
+}
+.ht-bg-radar::before,
+.ht-bg-radar::after {
+  content: '';
   position: absolute;
   border-radius: 9999px;
-  filter: blur(72px);
-  opacity: 0.24;
-  will-change: transform;
+  border: 1px dashed rgba(0, 229, 255, 0.12);
 }
-.pht-bg-orb-cyan {
-  width: 320px;
-  height: 320px;
-  top: -80px;
-  left: -60px;
+.ht-bg-radar::before { inset: 18%; }
+.ht-bg-radar::after { inset: 38%; border-color: rgba(168, 85, 247, 0.18); }
+.ht-radar-sweep {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: conic-gradient(
+    from 0deg,
+    rgba(0, 229, 255, 0.24) 0deg,
+    rgba(0, 229, 255, 0.06) 36deg,
+    transparent 72deg,
+    transparent 360deg
+  );
+  animation: htRadarSpin 8s linear infinite;
+}
+.ht-radar-sweep-fast {
+  animation-duration: 4.5s;
+}
+.ht-gps-blip {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: rgba(0, 229, 255, 0.8);
+  text-shadow: 0 0 10px rgba(0, 229, 255, 0.5);
+  animation: htBlipFade 5s ease-in-out infinite;
+}
+.ht-gps-blip.danger {
+  color: rgba(255, 42, 95, 0.9);
+  text-shadow: 0 0 10px rgba(255, 42, 95, 0.6);
+}
+.ht-gps-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
   background: var(--cyan);
-  animation: phtOrbFloatA 16s ease-in-out infinite;
+  box-shadow: 0 0 14px var(--cyan);
+  position: relative;
 }
-.pht-bg-orb-violet {
-  width: 340px;
-  height: 340px;
-  bottom: -100px;
-  right: -80px;
-  background: var(--violet);
-  animation: phtOrbFloatB 20s ease-in-out infinite;
+.ht-gps-blip.danger .ht-gps-dot {
+  background: var(--danger);
+  box-shadow: 0 0 16px var(--danger);
 }
-.pht-bg-orb-magenta {
-  width: 220px;
-  height: 220px;
-  top: 42%;
-  right: 12%;
-  background: var(--magenta);
-  opacity: 0.14;
-  animation: phtOrbFloatA 24s ease-in-out infinite reverse;
+.ht-gps-dot::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+  border: 1px solid currentColor;
+  animation: htPulseRing 2.2s ease-out infinite;
 }
-.pht-bg-paused .pht-bg-orb {
+.ht-bg-paused .ht-radar-sweep,
+.ht-bg-paused .ht-gps-blip,
+.ht-bg-paused .ht-gps-dot::after {
   animation-play-state: paused;
 }
 

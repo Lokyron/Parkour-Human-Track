@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { ArrowLeft, Compass, Info, Shield } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ArrowLeft, Info, Shield } from 'lucide-react';
+import HumanTrackLogo from './HumanTrackLogo.jsx';
 import { ScanButton } from './QrScanner.jsx';
 
 const inputClass = 'neon-input w-full';
@@ -23,6 +24,9 @@ export default function AuthForms({
   onBack,
 }) {
   const [mode, setMode] = useState(initialMode);
+  useEffect(() => {
+    setMode(initialMode);
+  }, [initialMode]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
@@ -213,11 +217,11 @@ export default function AuthForms({
       )}
 
       <div className="text-center mb-5">
-        <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-cyan/10 border border-cyan/30 text-cyan mb-2">
-          <Compass className="w-6 h-6" />
+        <div className="inline-flex items-center justify-center mb-2">
+          <HumanTrackLogo size={48} />
         </div>
-        <h1 className="brand-title font-display text-2xl font-bold tracking-tight">
-          Parkour Human Track
+        <h1 className="brand-title font-display text-2xl font-bold tracking-wider">
+          HUMAN TRACK
         </h1>
         {initialJoinCode && (
           <p className="text-xs text-cyan mt-1">

@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import AccountScreen from './components/AccountScreen.jsx';
+import AdminClaimsScreen from './components/AdminClaimsScreen.jsx';
 import { AlertProvider } from './components/AlertProvider.jsx';
 import AuthForms from './components/AuthForms.jsx';
 import DashboardScreen from './components/DashboardScreen.jsx';
@@ -7,6 +8,43 @@ import GameRoom from './components/GameRoom.jsx';
 import GmWorkspace from './components/gm/GmWorkspace.jsx';
 import LandingScreen from './components/LandingScreen.jsx';
 import { registerServiceWorker } from './pwa.js';
+
+const AUTH_PATH_TO_MODE = {
+  '/connexion': 'login',
+  '/inscription': 'register',
+  '/mot-de-passe-oublie': 'forgot',
+  '/reinitialisation': 'reset',
+  '/rejoindre': 'guest',
+};
+
+const MODE_TO_AUTH_PATH = {
+  login: '/connexion',
+  register: '/inscription',
+  forgot: '/mot-de-passe-oublie',
+  reset: '/reinitialisation',
+  guest: '/rejoindre',
+};
+
+function parseRoute() {
+  const path = window.location.pathname.replace(/\/+$/, '') || '/';
+  const q = new URLSearchParams(window.location.search);
+  const join = q.get('join') ? q.get('join').toUpperCase() : '';
+  const reset = q.get('reset') || '';
+  const captureCode = q.get('capture');
+  const capture = captureCode
+    ? { code: captureCode.toUpperCase(), gameId: (q.get('game') || '').toUpperCase() }
+    : null;
+  const gameMatch = path.match(/^\/partie\/([a-zA-Z0-9]+)$/);
+
+  return {
+    path,
+    join,
+    reset,
+    capture,
+    routeGameId: gameMatch ? gameMatch[1].toUpperCase() : null,
+    authMode: reset ? 'reset' : join ? 'guest' : AUTH_PATH_TO_MODE[path] || null,
+  };
+}
 
 export default function App() {
   return (
@@ -19,30 +57,37 @@ export default function App() {
 function AppContent() {
   const [user, setUser] = useState(null);
   const [checking, setChecking] = useState(true);
-  const [activeGameId, setActiveGameId] = useState(null);
+  const [initialRoute] = useState(() => parseRoute());
+  const [activeGameId, setActiveGameId] = useState(() => initialRoute.routeGameId);
   const [activeGameIsGm, setActiveGameIsGm] = useState(false);
-  const [showAccount, setShowAccount] = useState(false);
+  const [view, setView] = useState(() => {
+    if (initialRoute.path === '/compte') return 'account';
+    if (initialRoute.path === '/admin') return 'admin';
+    return 'dashboard';
+  });
+  const [authMode, setAuthMode] = useState(() => initialRoute.authMode);
   const [captureNotice, setCaptureNotice] = useState(null);
   const [applyUpdate, setApplyUpdate] = useState(null);
-  const [initialCapture] = useState(() => {
-    const q = new URLSearchParams(window.location.search);
-    const code = q.get('capture');
-    return code ? { code: code.toUpperCase(), gameId: (q.get('game') || '').toUpperCase() } : null;
-  });
-  const [initialJoinCode] = useState(() => {
-    const join = new URLSearchParams(window.location.search).get('join');
-    return join ? join.toUpperCase() : '';
-  });
-  const [initialResetToken] = useState(() => {
-    const reset = new URLSearchParams(window.location.search).get('reset');
-    return reset || '';
-  });
-  const [authMode, setAuthMode] = useState(() => {
-    const q = new URLSearchParams(window.location.search);
-    if (q.get('reset')) return 'reset';
-    if (q.get('join')) return 'guest';
-    return null;
-  });
+
+  const navigate = useCallback((nextPath, { replace = false } = {}) => {
+    if (window.location.pathname !== nextPath) {
+      if (replace) window.history.replaceState(null, '', nextPath);
+      else window.history.pushState(null, '', nextPath);
+    }
+  }, []);
+
+  useEffect(() => {
+    function onPopState() {
+      const r = parseRoute();
+      setAuthMode(r.authMode);
+      setActiveGameId(r.routeGameId);
+      if (r.path === '/compte') setView('account');
+      else if (r.path === '/admin') setView('admin');
+      else setView('dashboard');
+    }
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   // Service worker : installé une fois, il ne reprend la main que sur demande.
   useEffect(() => {
@@ -51,56 +96,103 @@ function AppContent() {
 
   // La session vit dans un cookie httpOnly : on demande au serveur qui on est.
   useEffect(() => {
+    const { join, capture, routeGameId } = initialRoute;
     fetch('/api/auth/me')
       .then((r) => r.json())
       .then(async (d) => {
         const current = d.user || null;
-        // Déjà connecté et arrivé par un QR code : on rejoint directement la partie.
-        if (current && initialJoinCode) {
+        if (current && join) {
           try {
-            const res = await fetch(`/api/games/${encodeURIComponent(initialJoinCode)}/join`, {
+            const res = await fetch(`/api/games/${encodeURIComponent(join)}/join`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: '{}',
             });
             const data = await res.json();
-            if (res.ok) setActiveGameId(data.gameId);
+            if (res.ok) {
+              setActiveGameId(data.gameId);
+              navigate(`/partie/${data.gameId}`, { replace: true });
+            }
           } catch {
-            // ignore : le tableau de bord garde le code pré-rempli
+            // ignore
           }
-          window.history.replaceState(null, '', '/');
         }
-        // Arrivé en scannant le QR de capture d'un chassé.
-        if (initialCapture) {
+        if (current && routeGameId) {
+          try {
+            const res = await fetch(`/api/games/${encodeURIComponent(routeGameId)}`);
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data.game?.gmUserId === current.id) {
+              setActiveGameIsGm(true);
+            }
+          } catch {
+            // ignore
+          }
+        }
+        if (capture) {
           if (!current) {
-            setCaptureNotice({ ok: false, text: 'Ouvre ce QR avec le téléphone qui a rejoint la partie (appareil photo du téléphone connecté), ou saisis le code dans la partie.' });
+            setCaptureNotice({
+              ok: false,
+              text: 'Ouvre ce QR avec le téléphone qui a rejoint la partie (appareil photo du téléphone connecté), ou saisis le code dans la partie.',
+            });
           } else {
             try {
               const res = await fetch('/api/capture', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(initialCapture),
+                body: JSON.stringify(capture),
               });
               const data = await res.json().catch(() => ({}));
-              setCaptureNotice({ ok: res.ok, text: res.ok ? (data.capturedName ? `${data.capturedName} est capturé !` : 'Capture validée !') : data.error || 'Capture refusée.' });
-              if (data.gameId || initialCapture.gameId) setActiveGameId(data.gameId || initialCapture.gameId);
+              setCaptureNotice({
+                ok: res.ok,
+                text: res.ok
+                  ? data.capturedName
+                    ? `${data.capturedName} est capturé !`
+                    : 'Capture validée !'
+                  : data.error || 'Capture refusée.',
+              });
+              const targetGame = data.gameId || capture.gameId;
+              if (targetGame) {
+                setActiveGameId(targetGame);
+                navigate(`/partie/${targetGame}`, { replace: true });
+              }
             } catch {
               setCaptureNotice({ ok: false, text: 'Capture impossible : réseau indisponible.' });
             }
           }
-          window.history.replaceState(null, '', '/');
         }
         setUser(current);
       })
       .catch(() => setUser(null))
       .finally(() => setChecking(false));
-  }, [initialJoinCode, initialCapture]);
+  }, [initialRoute, navigate]);
+
+  function openAuthMode(mode) {
+    setAuthMode(mode);
+    navigate(MODE_TO_AUTH_PATH[mode] || '/connexion');
+  }
+
+  function enterGame(code, isGm = false) {
+    setActiveGameIsGm(Boolean(isGm));
+    setActiveGameId(code);
+    navigate(`/partie/${code}`);
+  }
+
+  function leaveGame() {
+    setActiveGameId(null);
+    setActiveGameIsGm(false);
+    setView('dashboard');
+    navigate('/');
+  }
 
   function handleAuthenticated(u, gameId) {
     setUser(u);
     setAuthMode(null);
-    if (gameId) setActiveGameId(gameId);
-    if (initialJoinCode || initialResetToken) window.history.replaceState(null, '', '/');
+    if (gameId) {
+      enterGame(gameId, false);
+    } else {
+      setView('dashboard');
+      navigate('/', { replace: true });
+    }
   }
 
   async function handleLogout() {
@@ -111,12 +203,18 @@ function AppContent() {
     }
     setUser(null);
     setActiveGameId(null);
-    setShowAccount(false);
+    setActiveGameIsGm(false);
+    setView('dashboard');
     setAuthMode(null);
+    navigate('/', { replace: true });
   }
 
   if (checking) {
-    return <div className="min-h-screen flex items-center justify-center font-tech text-sm text-muted tracking-widest">Chargement…</div>;
+    return (
+      <div className="min-h-screen flex items-center justify-center font-tech text-sm text-muted tracking-widest">
+        Chargement...
+      </div>
+    );
   }
 
   const updateBanner = applyUpdate && (
@@ -159,7 +257,7 @@ function AppContent() {
         <>
           {banner}
           {updateBanner}
-          <LandingScreen onSelectMode={(mode) => setAuthMode(mode)} />
+          <LandingScreen onSelectMode={openAuthMode} />
         </>
       );
     }
@@ -169,10 +267,17 @@ function AppContent() {
         {updateBanner}
         <AuthForms
           initialMode={authMode}
-          initialJoinCode={initialJoinCode}
-          initialResetToken={initialResetToken}
+          initialJoinCode={initialRoute.join}
+          initialResetToken={initialRoute.reset}
           onAuthenticated={handleAuthenticated}
-          onBack={initialResetToken ? undefined : () => setAuthMode(null)}
+          onBack={
+            initialRoute.reset
+              ? undefined
+              : () => {
+                  setAuthMode(null);
+                  navigate('/');
+                }
+          }
         />
       </>
     );
@@ -184,14 +289,7 @@ function AppContent() {
         <>
           {banner}
           {updateBanner}
-          <GmWorkspace
-            gameId={activeGameId}
-            user={user}
-            onLeave={() => {
-              setActiveGameId(null);
-              setActiveGameIsGm(false);
-            }}
-          />
+          <GmWorkspace gameId={activeGameId} user={user} onLeave={leaveGame} />
         </>
       );
     }
@@ -203,21 +301,39 @@ function AppContent() {
           gameId={activeGameId}
           user={user}
           onBecomeGm={() => setActiveGameIsGm(true)}
-          onLeave={() => {
-            setActiveGameId(null);
-            setActiveGameIsGm(false);
+          onLeave={leaveGame}
+        />
+      </>
+    );
+  }
+
+  if (view === 'admin' && user.isAdmin) {
+    return (
+      <>
+        {banner}
+        {updateBanner}
+        <AdminClaimsScreen
+          onBack={() => {
+            setView('dashboard');
+            navigate('/');
           }}
         />
       </>
     );
   }
 
-  if (showAccount && !user.guest) {
+  if (view === 'account' && !user.guest) {
     return (
       <>
         {banner}
         {updateBanner}
-        <AccountScreen user={user} onBack={() => setShowAccount(false)} />
+        <AccountScreen
+          user={user}
+          onBack={() => {
+            setView('dashboard');
+            navigate('/');
+          }}
+        />
       </>
     );
   }
@@ -229,12 +345,16 @@ function AppContent() {
       <DashboardScreen
         user={user}
         onLogout={handleLogout}
-        onJoinGame={(code, isGm = false) => {
-          setActiveGameIsGm(Boolean(isGm));
-          setActiveGameId(code);
+        onJoinGame={enterGame}
+        onOpenAccount={() => {
+          setView('account');
+          navigate('/compte');
         }}
-        onOpenAccount={() => setShowAccount(true)}
-        initialJoinCode={initialJoinCode}
+        onOpenAdminClaims={() => {
+          setView('admin');
+          navigate('/admin');
+        }}
+        initialJoinCode={initialRoute.join}
       />
     </>
   );

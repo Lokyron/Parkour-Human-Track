@@ -95,6 +95,21 @@ function ensureDb(dbPath) {
 
     CREATE INDEX IF NOT EXISTS idx_game_history_user ON game_history (userId, finishedAt DESC);
     CREATE INDEX IF NOT EXISTS idx_password_resets_user ON password_resets (userId);
+
+    CREATE TABLE IF NOT EXISTS claims (
+      id TEXT PRIMARY KEY,
+      userId TEXT NOT NULL,
+      gameId TEXT NOT NULL DEFAULT '',
+      subject TEXT NOT NULL,
+      message TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open',
+      adminNote TEXT NOT NULL DEFAULT '',
+      createdAt INTEGER NOT NULL,
+      updatedAt INTEGER NOT NULL,
+      FOREIGN KEY (userId) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_claims_status ON claims (status, createdAt DESC);
   `);
   return db;
 }
@@ -447,4 +462,79 @@ export function getUserAggregateStats(userId) {
     summary.movingSeconds += Number(h.stats?.movingSeconds || 0);
   }
   return summary;
+}
+
+export function ensureGlobalAdmin({
+  email = process.env.ADMIN_EMAIL || 'admin@humantrack.local',
+  pseudo = process.env.ADMIN_PSEUDO || 'Admin',
+  password = process.env.ADMIN_PASSWORD || '',
+} = {}) {
+  const d = ensureDb();
+  const existing = d.prepare('SELECT * FROM users WHERE isAdmin = 1 LIMIT 1').get();
+  if (existing) return rowToUser(existing);
+  if (!password || !String(password).trim()) return null;
+
+  const cleanEmail = String(email).trim().toLowerCase();
+  const cleanPseudo = String(pseudo).trim();
+  const id = crypto.randomUUID();
+  const now = Date.now();
+  const { hash, salt, params } = hashPassword(String(password));
+
+  d.prepare(`
+    INSERT INTO users (
+      id, firstName, lastName, pseudo, email, phone, platformRole, isAdmin,
+      passwordHash, passwordSalt, passwordParams, mustResetPassword, createdAt
+    ) VALUES (?, 'Admin', 'Human Track', ?, ?, '', 'organizer', 1, ?, ?, ?, 0, ?)
+  `).run(id, cleanPseudo, cleanEmail, hash, salt, params, now);
+
+  return getUserById(id);
+}
+
+export function createClaim({ userId, gameId = '', subject, message }) {
+  const cleanSubject = String(subject || '').trim().slice(0, 120);
+  const cleanMessage = String(message || '').trim().slice(0, 2000);
+  const cleanGame = String(gameId || '').trim().toUpperCase().slice(0, 12);
+  if (!cleanSubject || !cleanMessage) {
+    return { error: 'Le sujet et le message sont obligatoires.' };
+  }
+  const id = crypto.randomUUID();
+  const now = Date.now();
+  ensureDb()
+    .prepare(`
+      INSERT INTO claims (id, userId, gameId, subject, message, status, adminNote, createdAt, updatedAt)
+      VALUES (?, ?, ?, ?, ?, 'open', '', ?, ?)
+    `)
+    .run(id, userId, cleanGame, cleanSubject, cleanMessage, now, now);
+
+  return { claim: ensureDb().prepare('SELECT * FROM claims WHERE id = ?').get(id) };
+}
+
+export function listUserClaims(userId) {
+  return ensureDb()
+    .prepare('SELECT * FROM claims WHERE userId = ? ORDER BY createdAt DESC LIMIT 50')
+    .all(userId);
+}
+
+export function listAllClaims() {
+  return ensureDb()
+    .prepare(`
+      SELECT c.*, u.pseudo AS authorPseudo, u.email AS authorEmail
+      FROM claims c
+      JOIN users u ON u.id = c.userId
+      ORDER BY CASE c.status WHEN 'open' THEN 0 WHEN 'in_review' THEN 1 ELSE 2 END, c.createdAt DESC
+      LIMIT 200
+    `)
+    .all();
+}
+
+export function updateClaim({ id, status, adminNote }) {
+  const allowed = new Set(['open', 'in_review', 'resolved']);
+  const nextStatus = allowed.has(status) ? status : 'in_review';
+  const note = String(adminNote || '').trim().slice(0, 1000);
+  const now = Date.now();
+  const res = ensureDb()
+    .prepare('UPDATE claims SET status = ?, adminNote = ?, updatedAt = ? WHERE id = ?')
+    .run(nextStatus, note, now, id);
+  if (!res.changes) return null;
+  return ensureDb().prepare('SELECT * FROM claims WHERE id = ?').get(id);
 }

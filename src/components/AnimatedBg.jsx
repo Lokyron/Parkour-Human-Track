@@ -16,12 +16,30 @@ export default function AnimatedBg() {
   return (
     <div
       aria-hidden="true"
-      className={`pht-bg-wrap${paused ? ' pht-bg-paused' : ''}`}
+      className={`ht-bg-tactical${paused ? ' ht-bg-paused' : ''}`}
     >
-      <div className="pht-bg-grid" />
-      <div className="pht-bg-orb pht-bg-orb-cyan" />
-      <div className="pht-bg-orb pht-bg-orb-violet" />
-      <div className="pht-bg-orb pht-bg-orb-magenta" />
+      <div className="ht-bg-grid" />
+      <div className="ht-bg-radar">
+        <div className="ht-radar-sweep" />
+      </div>
+      <div className="ht-gps-blip hidden sm:flex" style={{ top: '15%', left: '52%' }}>
+        <span className="ht-gps-dot" />
+        <span>UNIT-04 // 43.6115° N 3.8701° E</span>
+      </div>
+      <div
+        className="ht-gps-blip danger hidden sm:flex"
+        style={{ top: '62%', right: '4%', animationDelay: '1.4s' }}
+      >
+        <span className="ht-gps-dot" />
+        <span>CIBLE-ALPHA // PING 00:42</span>
+      </div>
+      <div
+        className="ht-gps-blip hidden md:flex"
+        style={{ bottom: '8%', left: '3%', animationDelay: '2.6s' }}
+      >
+        <span className="ht-gps-dot" />
+        <span>ZONE 350 M // ACTIVE</span>
+      </div>
     </div>
   );
 }
