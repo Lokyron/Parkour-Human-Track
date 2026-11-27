@@ -40,14 +40,14 @@
   "games": {
     "DEMO01": {
       "id": "DEMO01",
-      "name": "Session Démo - Parc Montsouris",
+      "name": "Session Démo - Promenade du Peyrou",
       "organizerId": "demo-admin-1",
       "pingIntervalSeconds": 180,
       "durationSeconds": 1800,
       "nearMissRadiusMeters": 50,
       "zone": {
-        "centerLat": 48.8222,
-        "centerLng": 2.3383,
+        "centerLat": 43.6114679,
+        "centerLng": 3.8700779,
         "radiusMeters": 450
       },
       "status": "finished",
@@ -71,8 +71,8 @@
           "outOfZone": false,
           "outOfZoneCount": 0,
           "livePos": {
-            "lat": 48.8232,
-            "lng": 2.3372,
+            "lat": 43.6116,
+            "lng": 3.87185,
             "accuracy": 8,
             "updatedAt": 1795713752992
           },
@@ -90,8 +90,8 @@
           "outOfZone": false,
           "outOfZoneCount": 0,
           "livePos": {
-            "lat": 48.8211,
-            "lng": 2.3396,
+            "lat": 43.61105,
+            "lng": 3.8688,
             "accuracy": 10,
             "updatedAt": 1795713752992
           },
@@ -109,14 +109,14 @@
           "outOfZone": false,
           "outOfZoneCount": 0,
           "livePos": {
-            "lat": 48.824,
-            "lng": 2.3402,
+            "lat": 43.61215,
+            "lng": 3.8699,
             "accuracy": 9,
             "updatedAt": 1795713752992
           },
           "pingPos": {
-            "lat": 48.824,
-            "lng": 2.3402,
+            "lat": 43.61215,
+            "lng": 3.8699,
             "pingedAt": 1795715033296
           }
         },
@@ -132,14 +132,14 @@
           "outOfZone": false,
           "outOfZoneCount": 0,
           "livePos": {
-            "lat": 48.8204,
-            "lng": 2.3364,
+            "lat": 43.6104,
+            "lng": 3.8709,
             "accuracy": 12,
             "updatedAt": 1795713752992
           },
           "pingPos": {
-            "lat": 48.8204,
-            "lng": 2.3364,
+            "lat": 43.6104,
+            "lng": 3.8709,
             "pingedAt": 1795715033296
           }
         }

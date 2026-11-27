@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 
-const DEFAULT_CENTER = [48.8566, 2.3522];
+// Repli quand aucune position n'est connue : la Promenade du Peyrou, à Montpellier.
+const DEFAULT_CENTER = [43.6114679, 3.8700779];
 
 const MAP_STYLES = {
   satellite: {

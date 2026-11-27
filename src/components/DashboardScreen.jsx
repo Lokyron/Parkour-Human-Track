@@ -188,7 +188,7 @@ export default function DashboardScreen({
                 type="text"
                 value={gameName}
                 onChange={(e) => setGameName(e.target.value)}
-                placeholder="Ex: Atelier Parkour - Parc Montsouris"
+                placeholder="Ex: Atelier Parkour - Promenade du Peyrou"
                 className="neon-input w-full px-3.5 py-2.5 text-sm"
               />
             </div>
