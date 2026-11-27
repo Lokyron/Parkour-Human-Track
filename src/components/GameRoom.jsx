@@ -3,6 +3,7 @@ import { io } from 'socket.io-client';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   ArrowLeft,
+  LogOut,
   Play,
   Flag,
   Radio,
@@ -112,6 +113,7 @@ export default function GameRoom({ gameId, user, onLeave }) {
   const gameLoadedRef = useRef(false);
   const [copied, setCopied] = useState(false);
   const [showInvite, setShowInvite] = useState(false);
+  const [confirmLeave, setConfirmLeave] = useState(false);
   const [lifeHitAt, setLifeHitAt] = useState(0);
   const [damageFlash, setDamageFlash] = useState(false);
   const [hudShake, setHudShake] = useState(false);
@@ -176,6 +178,11 @@ export default function GameRoom({ gameId, user, onLeave }) {
 
     s.on('connect_error', () => {
       setError('Session expirée ou connexion impossible. Rechargez la page.');
+    });
+
+    // Le serveur a bien retiré le joueur : on referme la vue, sans réémettre game:join.
+    s.on('game:left', () => {
+      onLeave();
     });
 
     s.on('game:error', (payload) => {
@@ -623,7 +630,8 @@ export default function GameRoom({ gameId, user, onLeave }) {
           <button
             onClick={onLeave}
             className="btn-cyber btn-ghost shrink-0 p-2 min-h-[44px] min-w-[44px] flex items-center justify-center"
-            title="Quitter"
+            title="Retour au tableau de bord"
+            aria-label="Retour au tableau de bord"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
@@ -1191,6 +1199,43 @@ export default function GameRoom({ gameId, user, onLeave }) {
             <p className="text-[11px] text-muted card-sub px-3 py-2">
               {game.huntedCount || 1} chassé(s) tiré(s) au sort au lancement parmi les {connectedCount} joueur(s) connecté(s) ; tous les autres seront chasseurs.
             </p>
+          )}
+
+          {/* Quitter pour de bon, tant que la partie n'a pas démarré. Après le lancement,
+              les rôles sont tirés : le serveur refuse, et le bouton disparaît. */}
+          {meInGame && game.status === 'lobby' && (
+            <div className="card-sub p-3 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-muted">
+                Tu ne pourras plus quitter une fois la partie lancée.
+              </span>
+              {confirmLeave ? (
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setConfirmLeave(false)}
+                    className="btn-cyber btn-ghost min-h-[44px] px-3 text-xs"
+                  >
+                    Annuler
+                  </button>
+                  <button
+                    onClick={() => {
+                      setConfirmLeave(false);
+                      socket?.emit('game:leave', { gameId });
+                    }}
+                    className="btn-cyber btn-danger min-h-[44px] px-3 text-xs"
+                  >
+                    Confirmer
+                  </button>
+                </div>
+              ) : (
+                <button
+                  onClick={() => setConfirmLeave(true)}
+                  className="btn-cyber btn-ghost min-h-[44px] px-3 text-xs"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  Quitter la partie
+                </button>
+              )}
+            </div>
           )}
 
           {!meInGame && isOrganizer && game.status === 'lobby' && (

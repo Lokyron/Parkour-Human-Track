@@ -861,6 +861,31 @@ io.on('connection', (socket) => {
     return game;
   }
 
+  // Quitter une partie pour de bon, avant qu'elle démarre. Une fois lancée, c'est refusé :
+  // les rôles sont tirés et retirer un joueur fausserait la partie en cours.
+  socket.on('game:leave', ({ gameId } = {}) => {
+    const code = String(gameId || '').toUpperCase();
+    const game = store.games[code];
+    const userId = socket.data.userId; // identité de session, jamais un id du client
+    if (!game || !userId || !game.players[userId]) {
+      socket.emit('game:error', { message: 'Partie introuvable, ou tu n’y es pas inscrit.' });
+      return;
+    }
+    if (game.status !== 'lobby') {
+      socket.emit('game:error', {
+        message: 'La partie a déjà commencé : impossible de la quitter maintenant.',
+      });
+      return;
+    }
+
+    delete game.players[userId];
+    socket.leave(`game:${code}`);
+    socket.data.gameId = null;
+    saveStore(store);
+    broadcastGame(code);
+    socket.emit('game:left', { gameId: code });
+  });
+
   socket.on('game:join', ({ gameId } = {}) => {
     const code = String(gameId || '').toUpperCase();
     const game = store.games[code];
