@@ -110,7 +110,7 @@ function formatCountdown(ms) {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-export default function GameRoom({ gameId, user, onLeave }) {
+export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
   const [socket, setSocket] = useState(null);
   const [game, setGame] = useState(null);
   const [error, setError] = useState('');
@@ -180,6 +180,10 @@ export default function GameRoom({ gameId, user, onLeave }) {
     });
 
     s.on('game:state', (state) => {
+      if (state.gmUserId && state.gmUserId === user.id) {
+        onBecomeGm?.();
+        return;
+      }
       if (!gameLoadedRef.current) {
         // Premier état (ou reconnexion) : on part du palier déjà atteint, sans rejouer l'animation
         const me = state.players?.find((p) => p.userId === user.id);

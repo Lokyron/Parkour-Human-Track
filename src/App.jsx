@@ -3,6 +3,7 @@ import AccountScreen from './components/AccountScreen.jsx';
 import AuthForms from './components/AuthForms.jsx';
 import DashboardScreen from './components/DashboardScreen.jsx';
 import GameRoom from './components/GameRoom.jsx';
+import GmWorkspace from './components/gm/GmWorkspace.jsx';
 import LandingScreen from './components/LandingScreen.jsx';
 import { registerServiceWorker } from './pwa.js';
 
@@ -10,6 +11,7 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [checking, setChecking] = useState(true);
   const [activeGameId, setActiveGameId] = useState(null);
+  const [activeGameIsGm, setActiveGameIsGm] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
   const [captureNotice, setCaptureNotice] = useState(null);
   const [applyUpdate, setApplyUpdate] = useState(null);
@@ -168,11 +170,35 @@ export default function App() {
   }
 
   if (activeGameId) {
+    if (activeGameIsGm) {
+      return (
+        <>
+          {banner}
+          {updateBanner}
+          <GmWorkspace
+            gameId={activeGameId}
+            user={user}
+            onLeave={() => {
+              setActiveGameId(null);
+              setActiveGameIsGm(false);
+            }}
+          />
+        </>
+      );
+    }
     return (
       <>
         {banner}
         {updateBanner}
-        <GameRoom gameId={activeGameId} user={user} onLeave={() => setActiveGameId(null)} />
+        <GameRoom
+          gameId={activeGameId}
+          user={user}
+          onBecomeGm={() => setActiveGameIsGm(true)}
+          onLeave={() => {
+            setActiveGameId(null);
+            setActiveGameIsGm(false);
+          }}
+        />
       </>
     );
   }
@@ -194,7 +220,10 @@ export default function App() {
       <DashboardScreen
         user={user}
         onLogout={handleLogout}
-        onJoinGame={(code) => setActiveGameId(code)}
+        onJoinGame={(code, isGm = false) => {
+          setActiveGameIsGm(Boolean(isGm));
+          setActiveGameId(code);
+        }}
         onOpenAccount={() => setShowAccount(true)}
         initialJoinCode={initialJoinCode}
       />

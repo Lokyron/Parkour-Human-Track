@@ -882,6 +882,7 @@ app.get('/api/games', requireOrganizer, (req, res) => {
         id: g.id,
         name: g.name,
         status: g.status,
+        gmUserId: g.gmUserId ?? null,
         pingIntervalSeconds: s.pingIntervalSeconds,
         durationSeconds: s.durationSeconds,
         playerCount: Object.keys(g.players).length,
@@ -968,6 +969,7 @@ app.get('/api/games/:code', (req, res) => {
       id: game.id,
       name: game.name,
       status: game.status,
+      gmUserId: game.gmUserId ?? null,
       pingIntervalSeconds: s.pingIntervalSeconds,
       durationSeconds: s.durationSeconds,
       huntedCount: s.huntedCount,
@@ -1299,6 +1301,95 @@ io.on('connection', (socket) => {
     triggerHuntedPing(game);
     broadcastGame(game.id);
     io.to(`game:${game.id}`).emit('game:ping', { pingedAt: Date.now() });
+  });
+
+  socket.on('gm:forcePing', ({ gameId, userId } = {}) => {
+    const game = organizerGame(gameId);
+    if (!game || game.status !== 'running') return;
+    const now = Date.now();
+    if (userId) {
+      const p = game.players[String(userId)];
+      if (!p || p.gameRole !== 'hunted' || !isInPlay(p) || p.paused || !p.livePos) return;
+      p.pingPos = { lat: p.livePos.lat, lng: p.livePos.lng, pingedAt: now };
+      saveStore(store);
+    } else {
+      triggerHuntedPing(game, now);
+    }
+    broadcastGame(game.id);
+    io.to(`game:${game.id}`).emit('game:ping', { pingedAt: now });
+  });
+
+  socket.on('gm:shrinkZone', ({ gameId } = {}) => {
+    const game = organizerGame(gameId);
+    if (!game || game.status !== 'running' || !game.zone) return;
+    const current = zoneAt(game, Date.now());
+    const curRadius = current?.radiusMeters || game.zone.radiusMeters;
+    const nextRadius = current?.nextRadiusMeters && current.nextRadiusMeters < curRadius
+      ? Math.max(25, Math.round(current.nextRadiusMeters))
+      : Math.max(25, Math.round(curRadius * 0.8));
+    game.zone.radiusMeters = nextRadius;
+    game.settings = settingsOf(game);
+    if (game.settings.finalRadiusMeters > nextRadius) {
+      game.settings.finalRadiusMeters = nextRadius;
+    }
+    saveStore(store);
+    broadcastGame(game.id);
+  });
+
+  socket.on('gm:setZone', ({ gameId, zone } = {}) => {
+    const game = organizerGame(gameId);
+    if (!game || game.status === 'finished') return;
+    if (
+      zone && isValidLatLng(Number(zone.centerLat), Number(zone.centerLng)) &&
+      Number(zone.radiusMeters) >= 25 && Number(zone.radiusMeters) <= 20000
+    ) {
+      game.zone = {
+        centerLat: Number(zone.centerLat),
+        centerLng: Number(zone.centerLng),
+        radiusMeters: Number(zone.radiusMeters),
+      };
+      saveStore(store);
+      broadcastGame(game.id);
+    }
+  });
+
+  socket.on('gm:updateSettings', ({ gameId, settings, name } = {}) => {
+    const game = organizerGame(gameId);
+    if (!game || game.status === 'finished') return;
+    game.settings = mergeSettings(game.settings, settings || {});
+    if (game.gmUserId) game.settings.organizerPlays = false;
+    if (typeof name === 'string' && name.trim()) game.name = name.trim().slice(0, 80);
+    saveStore(store);
+    broadcastGame(game.id);
+  });
+
+  socket.on('gm:reinstatePlayer', ({ gameId, targetUserId } = {}) => {
+    const game = organizerGame(gameId);
+    const p = game?.players[String(targetUserId || '')];
+    if (!game || game.status !== 'running' || !p) return;
+    Object.assign(p, {
+      eliminated: false,
+      eliminationReason: null,
+      captured: false,
+      capturedBy: null,
+      lives: Math.max(1, p.lives || 0),
+    });
+    clearZoneTier(p);
+    saveStore(store);
+    broadcastGame(game.id);
+  });
+
+  socket.on('gm:announce', ({ gameId, title, body } = {}) => {
+    const game = organizerGame(gameId);
+    if (!game) return;
+    const cleanTitle = String(title || 'Annonce Game Master').trim().slice(0, 80);
+    const cleanBody = String(body || '').trim().slice(0, 400);
+    if (!cleanBody) return;
+    io.to(`game:${game.id}`).emit('gm:announce', {
+      title: cleanTitle,
+      body: cleanBody,
+      at: Date.now(),
+    });
   });
 
   socket.on('game:finish', ({ gameId }) => {

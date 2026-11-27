@@ -1,0 +1,268 @@
+import { useState } from 'react';
+import {
+  ArrowLeft,
+  LifeBuoy,
+  MapPin,
+  Megaphone,
+  Monitor,
+  Phone,
+  Play,
+  Radar,
+  RotateCcw,
+  Search,
+  Shrink,
+  Square,
+  Users,
+  UserX,
+  Eye,
+} from 'lucide-react';
+import GameMap from '../GameMap.jsx';
+
+export default function GmMobile({
+  game,
+  user,
+  error,
+  clearError,
+  helpAlerts,
+  traces,
+  actions,
+  onLeave,
+  toggleViewport,
+  commsSlot,
+}) {
+  const [tab, setTab] = useState('map'); // 'map' | 'players' | 'comms'
+  const [search, setSearch] = useState('');
+  const [pickZone, setPickZone] = useState(false);
+  const [announceBody, setAnnounceBody] = useState('');
+
+  if (!game) {
+    return (
+      <div className="min-h-screen flex items-center justify-center font-tech text-sm text-muted">
+        Connexion au mode Game Master...
+      </div>
+    );
+  }
+
+  const players = (game.players || []).filter((p) => {
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return `${p.pseudo || ''} ${p.firstName} ${p.lastName || ''}`.toLowerCase().includes(q);
+  });
+
+  function handleMapClick(latlng) {
+    if (!pickZone) return;
+    actions.setZone({
+      centerLat: latlng.lat,
+      centerLng: latlng.lng,
+      radiusMeters: game.zone?.radiusMeters || 350,
+    });
+    setPickZone(false);
+  }
+
+  function handleAnnounce(e) {
+    e.preventDefault();
+    if (!announceBody.trim()) return;
+    actions.announce('Annonce Game Master', announceBody);
+    setAnnounceBody('');
+  }
+
+  return (
+    <div className="min-h-screen flex flex-col max-w-md mx-auto">
+      <header className="px-3 py-2.5 flex items-center justify-between gap-2 border-b border-violet/30 bg-panel/90">
+        <button type="button" onClick={onLeave} className="btn-cyber btn-ghost px-2.5 min-h-10 text-xs">
+          <ArrowLeft className="w-4 h-4" />
+        </button>
+        <div className="text-center min-w-0">
+          <p className="font-display text-sm font-bold text-ink truncate">{game.name}</p>
+          <p className="font-tech text-[11px] text-cyan">{game.id} • GM</p>
+        </div>
+        <button type="button" onClick={toggleViewport} className="btn-cyber btn-ghost px-2.5 min-h-10 text-xs" title="Vue bureau">
+          <Monitor className="w-4 h-4" />
+        </button>
+      </header>
+
+      {error && (
+        <div onClick={clearError} className="mx-3 mt-2 text-xs text-danger bg-danger/10 border border-danger/40 rounded-xl px-3 py-2">
+          {error}
+        </div>
+      )}
+
+      <main className="flex-1 p-3 pb-24 space-y-3">
+        {tab === 'map' && (
+          <div className="space-y-3">
+            <div className="h-[52vh] rounded-xl overflow-hidden border border-violet/30">
+              <GameMap
+                players={game.players || []}
+                currentUserId={user.id}
+                zone={game.zone}
+                zoneNow={game.zoneNow}
+                lastPingAt={game.lastPingAt}
+                traces={game.revealed ? traces : null}
+                alerts={helpAlerts.map((a) => ({ ...a, kind: 'help' }))}
+                onMapClick={handleMapClick}
+              />
+            </div>
+
+            {game.status === 'lobby' && (
+              <button type="button" onClick={actions.startGame} className="btn-cyber btn-primary w-full min-h-12">
+                <Play className="w-4 h-4" /> Lancer la partie
+              </button>
+            )}
+
+            {game.status === 'running' && (
+              <div className="space-y-2">
+                <button type="button" onClick={() => actions.forcePing()} className="btn-cyber btn-primary w-full min-h-12">
+                  <Radar className="w-4 h-4" /> Ping global immédiat
+                </button>
+                <button type="button" onClick={actions.shrinkZone} className="btn-cyber btn-admin w-full min-h-12">
+                  <Shrink className="w-4 h-4" /> Réduire la zone
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setPickZone(!pickZone)}
+              className={`btn-cyber w-full min-h-11 text-xs ${pickZone ? 'btn-primary' : 'btn-ghost'}`}
+            >
+              {pickZone ? 'Touche la carte pour placer la zone...' : 'Redéfinir le centre de zone'}
+            </button>
+          </div>
+        )}
+
+        {tab === 'players' && (
+          <div className="space-y-3">
+            <div className="relative">
+              <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Rechercher un joueur..."
+                className="neon-input w-full pl-9 text-sm"
+              />
+            </div>
+
+            <div className="space-y-2">
+              {players.map((p) => (
+                <div key={p.userId} className="panel p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-semibold text-ink">{p.pseudo || p.firstName}</p>
+                      <p className="text-[11px] text-muted">{p.firstName} {p.lastName}</p>
+                    </div>
+                    {game.status !== 'lobby' && (
+                      <span className={`badge ${p.gameRole === 'hunted' ? 'badge-danger' : 'badge-cyan'}`}>
+                        {p.gameRole === 'hunted' ? 'Chassé' : 'Chasseur'}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    {p.phone && (
+                      <a href={`tel:${p.phone}`} className="btn-cyber btn-ghost min-h-11 text-xs text-cyan">
+                        <Phone className="w-4 h-4" /> Appeler
+                      </a>
+                    )}
+                    {game.status === 'running' && p.gameRole === 'hunted' && !p.eliminated && !p.extracted && (
+                      <button type="button" onClick={() => actions.forcePing(p.userId)} className="btn-cyber btn-ghost min-h-11 text-xs">
+                        <Radar className="w-4 h-4" /> Ping ciblé
+                      </button>
+                    )}
+                    {game.status === 'running' && !p.extracted && (
+                      p.eliminated ? (
+                        <button type="button" onClick={() => actions.reinstatePlayer(p.userId)} className="btn-cyber btn-primary min-h-11 text-xs col-span-2">
+                          <RotateCcw className="w-4 h-4" /> Réintégrer
+                        </button>
+                      ) : (
+                        <button type="button" onClick={() => actions.eliminatePlayer(p.userId)} className="btn-cyber btn-danger min-h-11 text-xs col-span-2">
+                          <UserX className="w-4 h-4" /> Éliminer
+                        </button>
+                      )
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {tab === 'comms' && (
+          <div className="space-y-3">
+            {helpAlerts.map((a) => (
+              <div key={a.userId} className="panel border-danger/60 bg-danger/10 p-3 space-y-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-danger">
+                  <LifeBuoy className="w-4 h-4" /> SOS de {a.pseudo || a.firstName}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {a.phone && (
+                    <a href={`tel:${a.phone}`} className="btn-cyber btn-danger min-h-11 text-xs">
+                      <Phone className="w-4 h-4" /> Appeler
+                    </a>
+                  )}
+                  <button type="button" onClick={() => actions.clearHelp(a.userId)} className="btn-cyber btn-ghost min-h-11 text-xs">
+                    Lever SOS
+                  </button>
+                </div>
+              </div>
+            ))}
+
+            <form onSubmit={handleAnnounce} className="panel p-3 space-y-2.5">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                <Megaphone className="w-4 h-4 text-cyan" /> Annonce rapide
+              </div>
+              <textarea
+                value={announceBody}
+                onChange={(e) => setAnnounceBody(e.target.value)}
+                placeholder="Message à tous les joueurs..."
+                rows={2}
+                maxLength={400}
+                className="neon-input w-full text-sm"
+              />
+              <button type="submit" className="btn-cyber btn-primary w-full min-h-11 text-xs">
+                Envoyer l’annonce
+              </button>
+            </form>
+
+            {commsSlot}
+
+            {game.status === 'running' && (
+              <button type="button" onClick={actions.finishGame} className="btn-cyber btn-danger w-full min-h-11 text-xs">
+                <Square className="w-4 h-4" /> Arrêter la partie
+              </button>
+            )}
+            {game.status === 'finished' && !game.revealed && (
+              <button type="button" onClick={actions.revealGame} className="btn-cyber btn-primary w-full min-h-11 text-xs">
+                <Eye className="w-4 h-4" /> Révéler les tracés
+              </button>
+            )}
+          </div>
+        )}
+      </main>
+
+      <nav className="fixed bottom-0 inset-x-0 z-[1500] bg-panel/95 backdrop-blur-md border-t border-violet/30 max-w-md mx-auto grid grid-cols-3">
+        <button
+          type="button"
+          onClick={() => setTab('map')}
+          className={`py-3 flex flex-col items-center gap-1 text-[11px] cursor-pointer ${tab === 'map' ? 'text-cyan' : 'text-muted'}`}
+        >
+          <MapPin className="w-4 h-4" /> Carte et zone
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('players')}
+          className={`py-3 flex flex-col items-center gap-1 text-[11px] cursor-pointer ${tab === 'players' ? 'text-cyan' : 'text-muted'}`}
+        >
+          <Users className="w-4 h-4" /> Joueurs
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('comms')}
+          className={`py-3 flex flex-col items-center gap-1 text-[11px] cursor-pointer ${tab === 'comms' ? 'text-cyan' : 'text-muted'}`}
+        >
+          <Megaphone className="w-4 h-4" /> Comms
+        </button>
+      </nav>
+    </div>
+  );
+}

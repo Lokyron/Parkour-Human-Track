@@ -130,7 +130,7 @@ export default function DashboardScreen({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Erreur création partie');
-      onJoinGame(data.game.id);
+      onJoinGame(data.game.id, data.game.gmUserId === user.id);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -379,7 +379,7 @@ export default function DashboardScreen({
                 >
                   <div className="flex items-center gap-1 pr-2">
                     <button
-                      onClick={() => onJoinGame(g.id)}
+                      onClick={() => onJoinGame(g.id, g.gmUserId === user.id)}
                       className="flex-1 min-w-0 flex items-center justify-between gap-3 pl-4 pr-2 py-3 text-left cursor-pointer"
                     >
                       <div className="min-w-0">
