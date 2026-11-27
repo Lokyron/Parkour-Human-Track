@@ -39,21 +39,74 @@ const FINAL_SPRINT_PING_SEC = 60; // 1 minute
 
 const APP_VERSION = process.env.APP_VERSION || 'dev';
 
+// URL publique servie par Nginx Proxy Manager (ex. https://chase.lokyron.fr).
+const ALLOWED_ORIGIN = process.env.PUBLIC_ORIGIN
+  ? process.env.PUBLIC_ORIGIN.trim().replace(/\/+$/, '')
+  : null;
+let publicUrl = null;
+if (ALLOWED_ORIGIN) {
+  try {
+    publicUrl = new URL(ALLOWED_ORIGIN);
+  } catch {
+    console.error(`PUBLIC_ORIGIN invalide : ${ALLOWED_ORIGIN}`);
+    process.exit(1);
+  }
+}
+// Vrai quand l'app est censée être joignable en HTTPS : cookies Secure, HSTS, redirection.
+const HTTPS_PUBLIC = publicUrl?.protocol === 'https:';
+const HSTS_ENABLED = HTTPS_PUBLIC && process.env.HSTS !== 'off';
+const HSTS_MAX_AGE = Number(process.env.HSTS_MAX_AGE || 15552000); // 180 jours
+
+// Sources externes autorisées : fonds de carte Leaflet (tous en https).
+const TILE_HOSTS = 'https://*.tile.openstreetmap.org https://server.arcgisonline.com';
+// wss:// vers notre propre origine, pour les navigateurs qui ne font pas correspondre 'self'.
+const WS_SELF = publicUrl ? `wss://${publicUrl.host} ws://${publicUrl.host}` : 'wss: ws:';
+const CSP = [
+  "default-src 'self'",
+  "base-uri 'self'",
+  "object-src 'none'",
+  "frame-ancestors 'none'",
+  "script-src 'self'",
+  // Leaflet et Tailwind posent des styles en ligne.
+  "style-src 'self' 'unsafe-inline'",
+  `img-src 'self' data: blob: ${TILE_HOSTS}`,
+  `connect-src 'self' ${WS_SELF}`,
+  // Flux de la caméra pour le scan de QR code.
+  "media-src 'self' blob:",
+  "worker-src 'self' blob:",
+  "font-src 'self' data:",
+  "form-action 'self'",
+  'upgrade-insecure-requests',
+].join('; ');
+
 const app = express();
 app.disable('x-powered-by');
 // Derrière Nginx Proxy Manager : fait confiance aux en-têtes X-Forwarded-* venant du réseau local.
 app.set('trust proxy', process.env.TRUST_PROXY || 'loopback, linklocal, uniquelocal');
 app.use(express.json({ limit: '20kb' }));
-app.use((_req, res, next) => {
+app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'same-origin');
-  res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(), microphone=()');
+  // camera=(self) : indispensable au scan de QR code, qui lit la caméra depuis cette page.
+  res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(self), microphone=()');
+  res.setHeader('Content-Security-Policy', CSP);
+  if (HSTS_ENABLED && req.secure) {
+    res.setHeader('Strict-Transport-Security', `max-age=${HSTS_MAX_AGE}`);
+  }
   next();
 });
 
+// Un visiteur arrivé en clair sur le domaine public est renvoyé en https.
+// On ne touche pas aux accès directs par IP ni au healthcheck en loopback.
+app.use((req, res, next) => {
+  if (!HTTPS_PUBLIC || req.secure) return next();
+  const host = (req.headers.host || '').toLowerCase();
+  if (host !== publicUrl.host.toLowerCase()) return next();
+  return res.redirect(308, `${ALLOWED_ORIGIN}${req.originalUrl}`);
+});
+
 // Refuse les connexions Socket.IO venant d'un autre site (le cookie de session y est lié).
-const ALLOWED_ORIGIN = process.env.PUBLIC_ORIGIN || null;
 function isOriginAllowed(origin, host) {
   if (!origin) return true; // clients non navigateurs
   if (ALLOWED_ORIGIN) return origin === ALLOWED_ORIGIN;

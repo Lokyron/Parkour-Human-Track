@@ -3,6 +3,14 @@ import crypto from 'node:crypto';
 const COOKIE_NAME = 'pht_session';
 const IS_PROD = process.env.NODE_ENV === 'production';
 
+// Quand l'app est publiée en https, le cookie de session est toujours posé en Secure :
+// même si un en-tête X-Forwarded-Proto manquait, il ne partira jamais en clair.
+const HTTPS_PUBLIC = /^https:/i.test((process.env.PUBLIC_ORIGIN || '').trim());
+
+function isSecureRequest(req) {
+  return Boolean(req?.secure) || HTTPS_PUBLIC;
+}
+
 function requireEnv(name, devFallback) {
   const value = process.env[name];
   if (value && value.trim()) return value;
@@ -70,13 +78,13 @@ export function setSessionCookie(req, res, userId, ttlMs) {
     'SameSite=Lax',
     `Max-Age=${Math.floor(ttlMs / 1000)}`,
   ];
-  if (req.secure) parts.push('Secure');
+  if (isSecureRequest(req)) parts.push('Secure');
   res.setHeader('Set-Cookie', parts.join('; '));
 }
 
 export function clearSessionCookie(req, res) {
   const parts = [`${COOKIE_NAME}=`, 'Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=0'];
-  if (req.secure) parts.push('Secure');
+  if (isSecureRequest(req)) parts.push('Secure');
   res.setHeader('Set-Cookie', parts.join('; '));
 }
 

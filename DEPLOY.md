@@ -43,10 +43,42 @@ proxy_send_timeout 3600s;
 
 NPM transmet déjà `Host` et `X-Forwarded-Proto` : l'app s'en sert pour poser le cookie en `Secure`
 et vérifier l'origine des connexions temps réel. `PUBLIC_ORIGIN` dans `.env` doit valoir
-`https://chase.lokyron.fr`.
+exactement `https://chase.lokyron.fr`, sans slash final.
 
-Vérification : `curl -I https://chase.lokyron.fr/api/health` répond 200, puis ouvrir le site sur
-un téléphone en 4G et autoriser la géolocalisation.
+### HTTPS de bout en bout
+
+Tout le trafic de l'app est en même origine : le client appelle `/api/...` en relatif et ouvre
+Socket.IO sans URL. Il n'y a donc rien à configurer côté client, et aucun contenu mixte
+(les deux fonds de carte Leaflet sont servis en https).
+
+Dès que `PUBLIC_ORIGIN` est en `https:`, l'app :
+
+- pose le cookie de session en `Secure` **même si** `X-Forwarded-Proto` manquait ;
+- envoie `Strict-Transport-Security: max-age=15552000` sur les requêtes https
+  (`HSTS=off` dans `.env` pour le désactiver pendant une mise au point) ;
+- renvoie en `308` vers `https://chase.lokyron.fr` toute requête en clair portant ce `Host`
+  (les accès directs par IP et le healthcheck en loopback ne sont pas touchés) ;
+- envoie une `Content-Security-Policy` avec `upgrade-insecure-requests`, qui autorise
+  `wss://chase.lokyron.fr`, les tuiles OSM / ArcGIS et le flux caméra (`blob:`).
+
+`Permissions-Policy` autorise `geolocation=(self)` et `camera=(self)` : les deux sont nécessaires
+(GPS des joueurs, scan de QR code dans l'app) et les deux n'existent qu'en contexte sécurisé.
+Le scan de QR **ne peut pas** fonctionner en http sur une IP locale : il faut passer par le domaine.
+
+Si NPM tourne dans un réseau qui n'est ni loopback ni privé, renseigner `TRUST_PROXY` dans `.env`
+(sinon `req.secure` reste faux et les redirections ne se déclenchent pas).
+
+### Vérification
+
+```bash
+curl -I https://chase.lokyron.fr/api/health                 # 200 + HSTS + CSP
+curl -I http://chase.lokyron.fr/                            # 308 vers https
+curl -I https://chase.lokyron.fr/socket.io/?EIO=4\&transport=polling   # 200
+```
+
+Puis sur un téléphone en 4G : ouvrir le site, autoriser la géolocalisation, afficher le QR d'une
+partie et le scanner depuis un second téléphone (bouton « Scanner un QR code » **et** appareil
+photo du système — les deux chemins doivent ouvrir la partie).
 
 ## 4. Sauvegardes (PBS)
 
