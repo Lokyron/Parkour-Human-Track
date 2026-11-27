@@ -58,8 +58,14 @@ Dès que `PUBLIC_ORIGIN` est en `https:`, l'app :
   (`HSTS=off` dans `.env` pour le désactiver pendant une mise au point) ;
 - renvoie en `308` vers `https://chase.lokyron.fr` toute requête en clair portant ce `Host`
   (les accès directs par IP et le healthcheck en loopback ne sont pas touchés) ;
-- envoie une `Content-Security-Policy` avec `upgrade-insecure-requests`, qui autorise
-  `wss://chase.lokyron.fr`, les tuiles OSM / ArcGIS et le flux caméra (`blob:`).
+- envoie une `Content-Security-Policy` qui autorise `wss://chase.lokyron.fr`, les tuiles
+  OSM / ArcGIS et le flux caméra (`blob:`). `upgrade-insecure-requests` n'y figure que sur
+  une requête déjà en https : envoyée sur un accès direct en `http://10.1.20.115:3001`, elle
+  ferait réclamer les fichiers en https sur un port sans TLS, donc une page blanche.
+
+Un accès direct en http sur l'IP du LXC reste donc utilisable pour un test rapide, cookie de
+session compris. Dès que la requête vise `chase.lokyron.fr`, le cookie repasse en `Secure`
+et la redirection vers https s'applique.
 
 `Permissions-Policy` autorise `geolocation=(self)` et `camera=(self)` : les deux sont nécessaires
 (GPS des joueurs, scan de QR code dans l'app) et les deux n'existent qu'en contexte sécurisé.

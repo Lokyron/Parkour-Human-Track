@@ -61,7 +61,7 @@ const HSTS_MAX_AGE = Number(process.env.HSTS_MAX_AGE || 15552000); // 180 jours
 const TILE_HOSTS = 'https://*.tile.openstreetmap.org https://server.arcgisonline.com';
 // wss:// vers notre propre origine, pour les navigateurs qui ne font pas correspondre 'self'.
 const WS_SELF = publicUrl ? `wss://${publicUrl.host} ws://${publicUrl.host}` : 'wss: ws:';
-const CSP = [
+const CSP_BASE = [
   "default-src 'self'",
   "base-uri 'self'",
   "object-src 'none'",
@@ -78,8 +78,14 @@ const CSP = [
   "worker-src 'self' blob:",
   "font-src 'self' data:",
   "form-action 'self'",
-  'upgrade-insecure-requests',
 ].join('; ');
+
+// `upgrade-insecure-requests` ne part que sur une requête déjà en https.
+// Envoyée sur un accès direct en http (http://10.1.20.115:3001), elle ferait réclamer
+// les fichiers en https sur un port qui ne parle pas TLS : page blanche.
+function cspFor(req) {
+  return req.secure ? `${CSP_BASE}; upgrade-insecure-requests` : CSP_BASE;
+}
 
 const app = express();
 app.disable('x-powered-by');
@@ -92,7 +98,7 @@ app.use((req, res, next) => {
   res.setHeader('Referrer-Policy', 'same-origin');
   // camera=(self) : indispensable au scan de QR code, qui lit la caméra depuis cette page.
   res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(self), microphone=()');
-  res.setHeader('Content-Security-Policy', CSP);
+  res.setHeader('Content-Security-Policy', cspFor(req));
   if (HSTS_ENABLED && req.secure) {
     res.setHeader('Strict-Transport-Security', `max-age=${HSTS_MAX_AGE}`);
   }

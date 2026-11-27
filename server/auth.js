@@ -3,12 +3,26 @@ import crypto from 'node:crypto';
 const COOKIE_NAME = 'pht_session';
 const IS_PROD = process.env.NODE_ENV === 'production';
 
-// Quand l'app est publiée en https, le cookie de session est toujours posé en Secure :
-// même si un en-tête X-Forwarded-Proto manquait, il ne partira jamais en clair.
-const HTTPS_PUBLIC = /^https:/i.test((process.env.PUBLIC_ORIGIN || '').trim());
+// Hôte public servi en https (ex. chase.lokyron.fr), déduit de PUBLIC_ORIGIN.
+const PUBLIC_HTTPS_HOST = (() => {
+  const raw = (process.env.PUBLIC_ORIGIN || '').trim();
+  if (!/^https:/i.test(raw)) return null;
+  try {
+    return new URL(raw).host.toLowerCase();
+  } catch {
+    return null;
+  }
+})();
 
+// Le cookie est posé en Secure si la requête est déjà en https, ou si elle vise le
+// domaine public — là, même sans X-Forwarded-Proto, la session ne doit pas partir en clair.
+// Un accès direct en http sur l'IP du LXC reste utilisable pour les tests : le cookie
+// y serait sinon refusé par le navigateur, et plus personne ne pourrait se connecter.
 function isSecureRequest(req) {
-  return Boolean(req?.secure) || HTTPS_PUBLIC;
+  if (req?.secure) return true;
+  if (!PUBLIC_HTTPS_HOST) return false;
+  const host = String(req?.headers?.host || '').toLowerCase();
+  return host === PUBLIC_HTTPS_HOST;
 }
 
 function requireEnv(name, devFallback) {
