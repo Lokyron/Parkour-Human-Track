@@ -9,6 +9,10 @@ export const TIMEOUT_RULE = process.env.TIMEOUT_RULE || 'draw';
 
 export const LIVES = 2;
 
+// Nombre minimum de joueurs connectés pour lancer une partie. En dessous, une chasse
+// à l'homme n'a pas de sens : il faut au moins un chassé et deux chasseurs.
+export const MIN_PLAYERS = 3;
+
 export const DEFAULT_SETTINGS = {
   durationSeconds: 1800,
   pingIntervalSeconds: 180,
@@ -124,43 +128,197 @@ export function eliminate(p, reason, t = Date.now(), by = null) {
   p.captured = reason === 'capture';
   p.capturedAt = reason === 'capture' ? t : p.capturedAt || null;
   p.capturedBy = by;
+  clearZoneTier(p);
 }
 
-// Sortie de zone : 1re = alerte, 2e = une vie perdue, 3e = éliminé (avec 2 vies).
+// Paliers de sortie de zone : durée du chrono à chaque palier (le palier ne redescend jamais).
+export const ZONE_DURATIONS = { 1: 45_000, 2: 30_000, 3: 20_000 };
+// Sans position depuis ce délai, l'escalade est gelée (tunnel, PWA en arrière-plan sur iPhone).
+// Doit rester **plus court que le plus court des paliers** (20 s au palier 3) : sinon un joueur
+// qui perd le signal alors qu'il est déjà au palier 2 ou 3 serait éliminé sur une position
+// périmée, avant même que le gel s'applique. Le client émet toutes les 5 s : 15 s, c'est trois
+// échantillons manqués.
+export const ZONE_FREEZE_AFTER_MS = 15_000;
+
+// Statistiques de fin de partie, à zéro.
+export function newStats() {
+  return {
+    distanceM: 0,
+    movingMs: 0,
+    stillMs: 0,
+    outOfZoneMs: 0,
+    longestStillMs: 0,
+    maxDistFromCenterM: 0,
+    finalSprintM: 0,
+    topSpeedKmh: 0,
+  };
+}
+
+// Champs de suivi d'un joueur (tracé, détresse, paliers de zone).
+export function newTrackingState() {
+  return {
+    _trace: [],
+    traceCount: 0,
+    lastSeenAt: 0,
+    atReunion: false,
+    help: null,
+    paused: false,
+    zoneTier: 0,
+    zoneDeadlineAt: null,
+    zoneRemainingMs: null,
+    zoneFrozen: false,
+    stats: newStats(),
+  };
+}
+
+// Remet à zéro le palier (élimination, extraction).
+export function clearZoneTier(p) {
+  p.zoneTier = 0;
+  p.zoneDeadlineAt = null;
+  p.zoneRemainingMs = null;
+  p.zoneFrozen = false;
+}
+
+// Machine à paliers de sortie de zone, appelée chaque seconde par joueur.
 // Hystérésis : on sort au-delà de rayon + tolérance, on rentre en revenant sous le rayon.
-// Renvoie l'évènement déclenché ('warning' | 'life' | 'eliminated') ou null.
-export function applyZoneRule(game, p, t = Date.now()) {
-  if (game.status !== 'running' || !isInPlay(p) || !p.livePos) return null;
-  const zone = zoneAt(game, t);
+// Renvoie la liste des évènements : 'tier' | 'safe' | 'eliminated'.
+export function tickZone(game, p, now = Date.now()) {
+  const events = [];
+  const last = p._zoneTickAt ?? now;
+  p._zoneTickAt = now;
+  if (game.status !== 'running' || !isInPlay(p) || !p.livePos) return events;
+  // En détresse : exempt de la zone (le temps restant est restitué à la levée de la pause).
+  if (p.paused) return events;
+  const zone = zoneAt(game, now);
   if (!zone) {
     p.outOfZone = false;
-    return null;
+    return events;
   }
+
+  // Gel faute de position fraîche : le palier reste acquis, le chrono n'avance plus.
+  if (now - (p.lastSeenAt || 0) > ZONE_FREEZE_AFTER_MS) {
+    if (p.outOfZone && p.zoneTier > 0 && p.zoneDeadlineAt) {
+      p.zoneDeadlineAt += now - last;
+      if (!p.zoneFrozen) {
+        p.zoneFrozen = true;
+        events.push('tier');
+      }
+    }
+    return events;
+  }
+  if (p.zoneFrozen) {
+    p.zoneFrozen = false;
+    if (p.zoneTier > 0 && p.zoneDeadlineAt) events.push('tier');
+  }
+
   const tol = game.settings?.zoneToleranceMeters ?? DEFAULT_SETTINGS.zoneToleranceMeters;
   const d = haversineMeters(zone.centerLat, zone.centerLng, p.livePos.lat, p.livePos.lng);
   p.distanceToZoneEdgeMeters = Math.round(d - zone.radiusMeters);
+  if (!p.stats) p.stats = newStats();
 
   if (!p.outOfZone && d > zone.radiusMeters + tol) {
     p.outOfZone = true;
     p.outOfZoneCount = (p.outOfZoneCount || 0) + 1;
-    p.lastZoneEventAt = t;
-    if (p.outOfZoneCount === 1) {
-      p.lastZoneEvent = 'warning';
-    } else {
-      p.lives = Math.max(0, LIVES - (p.outOfZoneCount - 1));
-      if (p.lives <= 0) {
-        p.lastZoneEvent = 'eliminated';
-        eliminate(p, 'zone', t);
-      } else {
-        p.lastZoneEvent = 'life';
-      }
-    }
-    return p.lastZoneEvent;
+    if (!p.zoneTier) p.zoneTier = 1;
+    p.zoneDeadlineAt = now + ZONE_DURATIONS[p.zoneTier];
+    events.push('tier');
+    return events;
   }
   if (p.outOfZone && d <= zone.radiusMeters) {
     p.outOfZone = false;
+    if (p.zoneTier > 0) {
+      p.zoneDeadlineAt = null;
+      events.push('safe');
+    }
+    return events;
   }
-  return null;
+  if (!p.outOfZone) return events;
+
+  // Toujours dehors.
+  p.stats.outOfZoneMs += Math.min(now - last, 5000);
+  if (!p.zoneTier) {
+    p.zoneTier = 1;
+    p.zoneDeadlineAt = now + ZONE_DURATIONS[1];
+    events.push('tier');
+  } else if (!p.zoneDeadlineAt) {
+    // Chrono suspendu (redémarrage, fin de pause) : rechargé à plein.
+    p.zoneDeadlineAt = now + ZONE_DURATIONS[p.zoneTier];
+    events.push('tier');
+  } else if (now >= p.zoneDeadlineAt) {
+    if (p.zoneTier === 1) {
+      p.zoneTier = 2;
+      p.lives = Math.max(0, (p.lives ?? LIVES) - 1);
+      p.zoneDeadlineAt = now + ZONE_DURATIONS[2];
+      if (p.lives <= 0) {
+        eliminate(p, 'zone', now);
+        events.push('eliminated');
+      } else {
+        events.push('tier');
+      }
+    } else if (p.zoneTier === 2) {
+      p.zoneTier = 3;
+      p.zoneDeadlineAt = now + ZONE_DURATIONS[3];
+      events.push('tier');
+    } else {
+      eliminate(p, 'zone', now);
+      events.push('eliminated');
+    }
+  }
+  return events;
+}
+
+// Mise en détresse / levée : l'appelant gère l'état, ceci ne fait que le chrono de zone.
+// Le temps restant est mémorisé à la pause et restitué tel quel à la levée (jamais rechargé à plein).
+export function setPaused(p, paused, now = Date.now()) {
+  if (paused) {
+    if (!p.paused && p.zoneDeadlineAt) p.zoneRemainingMs = Math.max(0, p.zoneDeadlineAt - now);
+    p.zoneDeadlineAt = null;
+  } else if (p.paused && p.zoneRemainingMs != null) {
+    if (p.outOfZone && p.zoneTier > 0) p.zoneDeadlineAt = now + p.zoneRemainingMs;
+    p.zoneRemainingMs = null;
+  }
+  p.paused = paused;
+  p.zoneFrozen = false;
+}
+
+const POINT_MIN_INTERVAL_MS = 4500;
+const STILL_THRESHOLD_M = 5;
+const MAX_STATS_GAP_MS = 60_000; // au-delà : trou de signal, on n'attribue pas le temps à immobile/mouvement
+
+// Enregistre une position dans le tracé et les statistiques (indépendant de l'état de la partie).
+// Renvoie le point retenu, ou null s'il est trop proche du précédent dans le temps.
+export function recordTrackPoint(game, p, pos, now = Date.now(), inFinalSprint = false) {
+  if (!p._trace) p._trace = [];
+  if (!p.stats) p.stats = newStats();
+  const prev = p._trace[p._trace.length - 1] || null;
+  if (prev && now - prev.t < POINT_MIN_INTERVAL_MS) return null;
+  const point = { t: now, lat: pos.lat, lng: pos.lng };
+  const st = p.stats;
+
+  if (game.zone) {
+    const c = haversineMeters(game.zone.centerLat, game.zone.centerLng, pos.lat, pos.lng);
+    st.maxDistFromCenterM = Math.max(st.maxDistFromCenterM, Math.round(c));
+  }
+  if (prev) {
+    const dt = now - prev.t;
+    const d = haversineMeters(prev.lat, prev.lng, pos.lat, pos.lng);
+    if (dt <= MAX_STATS_GAP_MS) {
+      if (d < STILL_THRESHOLD_M) {
+        st.stillMs += dt;
+        p._stillRunMs = (p._stillRunMs || 0) + dt;
+        st.longestStillMs = Math.max(st.longestStillMs, p._stillRunMs);
+      } else {
+        p._stillRunMs = 0;
+        st.movingMs += dt;
+        st.distanceM += d;
+        if (inFinalSprint) st.finalSprintM += d;
+      }
+      st.topSpeedKmh = Math.max(st.topSpeedKmh, Math.min(45, (d / dt) * 3.6));
+    }
+  }
+  p._trace.push(point);
+  p.traceCount = (p.traceCount || 0) + 1;
+  return point;
 }
 
 export function isNear(pos, point, tolerance) {
@@ -178,13 +336,23 @@ export function evaluateEnd(game, t = Date.now()) {
   const hunted = Object.values(game.players).filter((p) => p.gameRole === 'hunted');
   if (hunted.length === 0) return null;
   const extracted = hunted.filter((p) => p.extracted);
-  const stillIn = hunted.filter(isInPlay);
+  // Un chassé en détresse est sorti du jeu : il ne compte plus parmi ceux encore en jeu.
+  const stillIn = hunted.filter((p) => isInPlay(p) && !p.paused);
 
   if (stillIn.length === 0) {
     if (extracted.length > 0) {
       return {
         winner: 'hunted',
         reason: `${extracted.map((p) => p.firstName).join(', ')} ${extracted.length > 1 ? 'ont' : 'a'} rejoint le point d'extraction !`,
+      };
+    }
+    // Un chassé qui a appelé à l'aide est sorti du jeu sans avoir été pris : le dire,
+    // plutôt que d'annoncer une capture qui n'a pas eu lieu.
+    const inDistress = hunted.filter((p) => p.paused && !p.captured && !p.eliminated);
+    if (inDistress.length > 0) {
+      return {
+        winner: 'hunters',
+        reason: `Partie interrompue : ${inDistress.map((p) => p.firstName).join(', ')} ${inDistress.length > 1 ? 'ont' : 'a'} demandé de l'aide.`,
       };
     }
     return { winner: 'hunters', reason: 'Tous les chassés ont été attrapés ou éliminés !' };

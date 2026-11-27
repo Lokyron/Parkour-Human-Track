@@ -7,8 +7,10 @@ import { Server } from 'socket.io';
 import { loadStore, saveStore, generateGameCode, haversineMeters } from './store.js';
 import {
   LIVES,
+  MIN_PLAYERS,
   TIMEOUT_RULE,
-  applyZoneRule,
+  ZONE_DURATIONS,
+  clearZoneTier,
   distanceTo,
   eliminate,
   evaluateEnd,
@@ -16,10 +18,15 @@ import {
   isNear,
   isRallyPhase,
   mergeSettings,
+  newTrackingState,
   randomCode,
   randomPointInCircle,
+  recordTrackPoint,
+  setPaused,
+  tickZone,
   zoneAt,
 } from './rules.js';
+import { appendTracePoint, flushTraces, purgeOldTraces, readTraces, readTracesSync } from './traces.js';
 import {
   ADMIN_SESSION_MS,
   PLAYER_SESSION_MS,
@@ -36,6 +43,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3001;
 const FINAL_SPRINT_WINDOW_MS = 5 * 60 * 1000; // 5 dernières minutes
 const FINAL_SPRINT_PING_SEC = 60; // 1 minute
+const UNREACHABLE_AFTER_MS = 45_000; // sous la durée du palier 1 : l'organisateur est prévenu avant toute escalade
+const TRACE_FLUSH_MS = 5000;
+const TRACE_PURGE_MS = 24 * 3600 * 1000;
+const BOOT_AT = Date.now();
 
 const APP_VERSION = process.env.APP_VERSION || 'dev';
 
@@ -216,6 +227,7 @@ function newPlayer(user, gameRole, connected) {
     extracted: false,
     livePos: null,
     pingPos: null,
+    ...newTrackingState(),
   };
 }
 
@@ -259,6 +271,7 @@ function sanitizeGameForUser(game, viewerUserId) {
   const viewerRole = viewerPlayer?.gameRole || null;
   const viewerOut = viewerPlayer && !isInPlay(viewerPlayer);
   const viewerPos = viewerPlayer?.livePos || null;
+  const revealed = Boolean(game.revealed);
 
   const players = Object.values(game.players).map((p) => {
     const isSelf = p.userId === viewerUserId;
@@ -291,7 +304,23 @@ function sanitizeGameForUser(game, viewerUserId) {
       outOfZoneCount: p.outOfZoneCount || 0,
       atRally: Boolean(p.atRally),
       distanceMeters: Math.round(p.distanceMeters || 0),
-      nearMissCount: isFinished || isSpectator ? p.nearMissCount || 0 : undefined,
+      nearMissCount: revealed || isSpectator ? p.nearMissCount || 0 : undefined,
+      stats: revealed ? p.stats || null : undefined,
+      traceCount: revealed ? p.traceCount || 0 : undefined,
+      atReunion: isFinished || isSelf || isSpectator ? Boolean(p.atReunion) : undefined,
+      paused: Boolean(p.paused),
+      // Détresse : objet complet pour l'organisateur (même s'il joue : la sécurité prime, et le joueur en détresse
+      // est sorti du jeu) et l'intéressé, sans position pour les autres.
+      help: p.help
+        ? isOrganizerUser || isSelf
+          ? p.help
+          : { firstName: p.firstName, at: p.help.at }
+        : null,
+      lastSeenAt: isSpectator ? p.lastSeenAt || 0 : undefined,
+      zoneFrozen: isSpectator || isSelf ? Boolean(p.zoneFrozen) : undefined,
+      // Palier et chrono : pour le joueur lui-même uniquement (reconnexion), pas pour les autres.
+      zoneTier: isSelf ? p.zoneTier || 0 : undefined,
+      zoneDeadlineAt: isSelf ? p.zoneDeadlineAt || null : undefined,
       distanceFromViewerMeters,
       livePos,
       pingPos,
@@ -320,6 +349,9 @@ function sanitizeGameForUser(game, viewerUserId) {
     zoneNow,
     status: game.status,
     phase: game.status === 'running' ? (isRallyPhase(game, now) ? 'rally' : 'hunt') : game.status,
+    revealed,
+    revealedAt: game.revealedAt || null,
+    revealedBy: game.revealedBy || null,
     winner: game.winner || null,
     winReason: game.winReason || null,
     timeoutRule: TIMEOUT_RULE,
@@ -367,7 +399,7 @@ function emitToUser(gameId, userId, event, payload) {
 
 function triggerHuntedPing(game, now = Date.now()) {
   for (const player of Object.values(game.players)) {
-    if (player.gameRole === 'hunted' && isInPlay(player) && player.livePos) {
+    if (player.gameRole === 'hunted' && isInPlay(player) && !player.paused && player.livePos) {
       player.pingPos = { lat: player.livePos.lat, lng: player.livePos.lng, pingedAt: now };
     }
   }
@@ -382,6 +414,13 @@ function finishGame(game, winner, reason) {
   game.winReason = reason;
   game.nextPingAt = null;
   game.finishedAt = Date.now();
+  game.revealed = false;
+  for (const p of Object.values(game.players)) {
+    p.zoneDeadlineAt = null;
+    p.zoneFrozen = false;
+    // atReunion est calculé pendant la partie : on repart de zéro pour que le regroupement soit réel.
+    p.atReunion = false;
+  }
   saveStore(store);
 }
 
@@ -400,6 +439,44 @@ function notifyElimination(game, p) {
   });
 }
 
+function emitZoneTier(game, p) {
+  emitToUser(game.id, p.userId, 'zone:tier', {
+    tier: p.zoneTier,
+    deadlineAt: p.zoneDeadlineAt,
+    lives: p.lives ?? LIVES,
+    durationMs: ZONE_DURATIONS[p.zoneTier] || 0,
+    frozen: Boolean(p.zoneFrozen),
+  });
+}
+
+// Applique les évènements de la machine à paliers. Renvoie true si quelque chose a changé.
+function dispatchZoneEvents(game, p, events) {
+  for (const ev of events) {
+    if (ev === 'tier') emitZoneTier(game, p);
+    else if (ev === 'safe') emitToUser(game.id, p.userId, 'zone:safe', { tier: p.zoneTier });
+    else if (ev === 'eliminated') notifyElimination(game, p);
+  }
+  return events.length > 0;
+}
+
+// Regroupement : tous les joueurs connectés (éliminés compris) sont arrivés. Jamais vrai sur un ensemble vide.
+function shouldAutoReveal(game) {
+  if (game.status !== 'finished' || game.revealed || !game.reunionPoint) return false;
+  const connected = Object.values(game.players).filter((p) => p.connected);
+  return connected.length > 0 && connected.every((p) => p.atReunion);
+}
+
+function revealGame(game, by) {
+  if (game.status !== 'finished' || game.revealed) return;
+  game.revealed = true;
+  game.revealedAt = Date.now();
+  game.revealedBy = by;
+  flushTraces(game.id);
+  saveStore(store);
+  io.to(`game:${game.id}`).emit('game:revealed', { by });
+  broadcastGame(game.id);
+}
+
 // Règles liées à la position : distance, zone, ralliement, extraction, frôlements.
 function applyPositionRules(game, p, prevPos, now = Date.now()) {
   if (game.status !== 'running') return false;
@@ -411,13 +488,6 @@ function applyPositionRules(game, p, prevPos, now = Date.now()) {
     if (step >= 1 && step <= 500) p.distanceMeters = (p.distanceMeters || 0) + step;
   }
 
-  const event = applyZoneRule(game, p, now);
-  if (event) {
-    changed = true;
-    emitToUser(game.id, p.userId, 'player:zone', { event, lives: p.lives, strikes: p.outOfZoneCount });
-    if (event === 'eliminated') notifyElimination(game, p);
-  }
-
   if (p.gameRole === 'hunter' && game.rallyPoint && isRallyPhase(game, now)) {
     const at = isNear(p.livePos, game.rallyPoint, s.pointToleranceMeters);
     if (at !== Boolean(p.atRally)) {
@@ -427,12 +497,13 @@ function applyPositionRules(game, p, prevPos, now = Date.now()) {
   }
 
   if (
-    p.gameRole === 'hunted' && isInPlay(p) && game.extractionPoint &&
+    p.gameRole === 'hunted' && isInPlay(p) && !p.paused && game.extractionPoint &&
     now >= game.extractionAppearsAt && isNear(p.livePos, game.extractionPoint, s.pointToleranceMeters)
   ) {
     p.extracted = true;
     p.extractedAt = now;
     p.outOfZone = false;
+    clearZoneTier(p);
     changed = true;
     emitToUser(game.id, p.userId, 'player:extracted', {});
   }
@@ -469,16 +540,33 @@ function applyPositionRules(game, p, prevPos, now = Date.now()) {
 setInterval(() => {
   const now = Date.now();
   for (const game of Object.values(store.games)) {
+    // Regroupement : la partie est finie mais pas encore révélée.
+    if (game.status === 'finished' && !game.revealed) {
+      if (shouldAutoReveal(game)) revealGame(game, 'auto');
+      continue;
+    }
     if (game.status !== 'running') continue;
     let changed = false;
 
-    // La zone bouge même si les joueurs ne bougent pas.
+    // La zone bouge même si les joueurs ne bougent pas : paliers de sortie de zone.
     for (const p of Object.values(game.players)) {
-      const event = applyZoneRule(game, p, now);
-      if (event) {
-        changed = true;
-        emitToUser(game.id, p.userId, 'player:zone', { event, lives: p.lives, strikes: p.outOfZoneCount });
-        if (event === 'eliminated') notifyElimination(game, p);
+      if (dispatchZoneEvents(game, p, tickZone(game, p, now))) changed = true;
+
+      // Injoignable : une seule notification par épisode, à l'organisateur seul.
+      if (
+        isInPlay(p) && !p.paused && p.lastSeenAt && !p._unreachableNotified &&
+        now - Math.max(p.lastSeenAt, BOOT_AT) > UNREACHABLE_AFTER_MS
+      ) {
+        p._unreachableNotified = true;
+        // Un organisateur qui joue ne reçoit pas la position (rien ne la justifie côté sécurité).
+        const organizerSpectates = !game.players[game.organizerId];
+        emitToUser(game.id, game.organizerId, 'player:unreachable', {
+          userId: p.userId,
+          firstName: p.firstName,
+          lastSeenAt: p.lastSeenAt,
+          lat: organizerSpectates ? p.livePos?.lat ?? null : null,
+          lng: organizerSpectates ? p.livePos?.lng ?? null : null,
+        });
       }
     }
 
@@ -520,6 +608,24 @@ setInterval(() => {
     }
   }
 }, 1000);
+
+// Tracés : écriture par lots, rechargement des parties en cours, conservation d'un an.
+setInterval(() => flushTraces(), TRACE_FLUSH_MS);
+function purgeTraces() {
+  const n = purgeOldTraces(store.games);
+  if (n > 0) console.log(`${n} tracé(s) de plus d'un an supprimé(s).`);
+}
+purgeTraces();
+setInterval(purgeTraces, TRACE_PURGE_MS).unref();
+for (const game of Object.values(store.games)) {
+  if (game.status === 'running' || (game.status === 'finished' && !game.revealed)) {
+    const byUser = readTracesSync(game.id);
+    for (const p of Object.values(game.players)) {
+      p._trace = byUser[p.userId] || [];
+      if (!p.stats) p.stats = newTrackingState().stats;
+    }
+  }
+}
 
 // --- API REST ---
 
@@ -676,6 +782,22 @@ app.get('/api/games/:code', (req, res) => {
   });
 });
 
+// Tracés complets : tirés une fois, jamais via game:state. Refusés tant que la partie n'est pas révélée.
+app.get('/api/games/:code/traces', async (req, res) => {
+  const game = store.games[String(req.params.code || '').toUpperCase()];
+  if (!game) return res.status(404).json({ error: 'Partie introuvable.' });
+  const isMember = req.user && (game.players[req.user.id] || game.organizerId === req.user.id);
+  if (!isMember) return res.status(403).json({ error: 'Réservé aux participants de la partie.' });
+  if (!game.revealed) return res.status(403).json({ error: 'Les tracés seront visibles après la révélation.' });
+  try {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ traces: await readTraces(game.id) });
+  } catch (err) {
+    console.error('Erreur lecture tracés:', err);
+    res.status(500).json({ error: 'Impossible de lire les tracés.' });
+  }
+});
+
 // Capture : le chasseur scanne le QR code affiché sur le téléphone du chassé
 // (ou tape le code de 6 caractères affiché dessous).
 app.post('/api/capture', (req, res) => {
@@ -708,7 +830,7 @@ app.post('/api/capture', (req, res) => {
   }
   if (!isInPlay(hunter)) return res.status(403).json({ error: 'Tu es éliminé, tu ne peux plus capturer.' });
   if (isRallyPhase(game)) return res.status(409).json({ error: 'La chasse n’a pas encore commencé (ralliement en cours).' });
-  if (!isInPlay(target)) {
+  if (!isInPlay(target) || target.paused) {
     return res.status(409).json({ error: `${target.firstName} n’est plus en jeu.`, gameId: game.id });
   }
 
@@ -760,6 +882,9 @@ io.on('connection', (socket) => {
     }
     saveStore(store);
     broadcastGame(code);
+    // Son propre tracé, pour le retrouver après une reconnexion.
+    const me = game.players[user.id];
+    if (me && game.status !== 'lobby') socket.emit('trace:self', { points: me._trace || [] });
   });
 
   // Tous les réglages restent modifiables jusqu'au lancement.
@@ -841,6 +966,12 @@ io.on('connection', (socket) => {
     // Tirage au sort parmi les joueurs connectés (organisateur compris s'il joue).
     const connected = Object.values(game.players).filter((p) => p.connected);
     const wanted = s.huntedCount;
+    if (connected.length < MIN_PLAYERS) {
+      socket.emit('game:error', {
+        message: `Il faut au moins ${MIN_PLAYERS} joueurs connectés pour lancer une partie (actuellement ${connected.length}).`,
+      });
+      return;
+    }
     if (connected.length <= wanted) {
       socket.emit('game:error', { message: `Il faut au moins ${wanted + 1} joueurs connectés pour ${wanted} chassé(s).` });
       return;
@@ -856,6 +987,7 @@ io.on('connection', (socket) => {
     shuffled.forEach((p, i) => {
       Object.assign(p, newPlayer({ id: p.userId, firstName: p.firstName, lastName: p.lastName }, i < wanted ? 'hunted' : 'hunter', true), {
         livePos: p.livePos,
+        lastSeenAt: p.lastSeenAt,
         firstName: p.firstName,
         lastName: p.lastName,
       });
@@ -943,16 +1075,30 @@ io.on('connection', (socket) => {
     const lngN = Number(lng);
     if (!isValidLatLng(latN, lngN)) return;
 
+    const now = Date.now();
     const player = game.players[userId];
     const prevPos = player.livePos ? { ...player.livePos } : null;
     player.livePos = {
       lat: latN,
       lng: lngN,
       accuracy: Number.isFinite(Number(accuracy)) ? Number(accuracy) : null,
-      updatedAt: Date.now(),
+      updatedAt: now,
     };
 
-    const changed = applyPositionRules(game, player, prevPos);
+    // Suivi indépendant de la phase : il doit aussi tourner pendant le regroupement (finished, non révélée).
+    player.lastSeenAt = now;
+    player._unreachableNotified = false;
+    const tracking = game.status === 'running' || (game.status === 'finished' && !game.revealed);
+    if (tracking) {
+      if (game.reunionPoint) player.atReunion = isNear(player.livePos, game.reunionPoint, settingsOf(game).pointToleranceMeters);
+      const point = recordTrackPoint(game, player, player.livePos, now, isFinalSprint(game, now));
+      if (point) {
+        appendTracePoint(game.id, userId, point);
+        socket.emit('trace:point', point);
+      }
+    }
+
+    const changed = game.status === 'running' ? applyPositionRules(game, player, prevPos) : false;
     if (changed) checkWinConditions(game);
 
     if (changed || player.gameRole === 'hunter' || game.status !== 'running') {
@@ -970,6 +1116,63 @@ io.on('connection', (socket) => {
         }
       }
     }
+  });
+
+  // Détresse : le joueur sort du jeu (ni capturable, ni pingé, zone gelée, ne compte plus pour la victoire).
+  // Lui-même ne peut pas se remettre en jeu : seul l'organisateur lève l'alerte.
+  socket.on('player:help', ({ gameId, reason } = {}) => {
+    const game = store.games[String(gameId || '').toUpperCase()];
+    const p = game?.players[socket.data.userId];
+    if (!game || !p || (game.status !== 'running' && game.status !== 'finished') || p.help) return;
+    const now = Date.now();
+    p.help = {
+      at: now,
+      lat: p.livePos?.lat ?? null,
+      lng: p.livePos?.lng ?? null,
+      reason: reason === 'battery' ? 'battery' : 'other',
+    };
+    setPaused(p, true, now);
+    saveStore(store);
+    emitToUser(game.id, game.organizerId, 'help:raised', {
+      userId: p.userId,
+      firstName: p.firstName,
+      lat: p.help.lat,
+      lng: p.help.lng,
+      at: now,
+      reason: p.help.reason,
+    });
+    // Les autres sont prévenus, sans aucune position.
+    const room = io.sockets.adapter.rooms.get(`game:${game.id}`);
+    for (const sid of room || []) {
+      const s = io.sockets.sockets.get(sid);
+      if (s && s.data.userId !== p.userId && s.data.userId !== game.organizerId) {
+        s.emit('help:notice', { firstName: p.firstName });
+      }
+    }
+    broadcastGame(game.id);
+  });
+
+  // Levée de la détresse : organisateur seul (identité de session), pour un joueur donné.
+  socket.on('player:help:clear', ({ gameId, targetUserId } = {}) => {
+    const game = store.games[String(gameId || '').toUpperCase()];
+    if (!game) return;
+    if (socket.data.userId !== game.organizerId) return;
+    const p = game.players[String(targetUserId || '')];
+    if (!p || !p.help) return;
+    p.help = null;
+    setPaused(p, false);
+    saveStore(store);
+    if (game.status === 'running' && p.zoneDeadlineAt) emitZoneTier(game, p);
+    broadcastGame(game.id);
+  });
+
+  // Révélation manuelle : organisateur seul, partie terminée. S'il joue, il doit être arrivé.
+  socket.on('game:reveal', ({ gameId } = {}) => {
+    const game = organizerGame(gameId);
+    if (!game || game.status !== 'finished' || game.revealed) return;
+    const me = game.players[socket.data.userId];
+    if (me && game.reunionPoint && !me.atReunion) return;
+    revealGame(game, 'organizer');
   });
 
   socket.on('disconnect', () => {
@@ -1022,6 +1225,7 @@ function shutdown(signal) {
   shuttingDown = true;
   console.log(`${signal} reçu : sauvegarde et arrêt.`);
   saveStore(store);
+  flushTraces();
   io.close();
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 5000).unref();

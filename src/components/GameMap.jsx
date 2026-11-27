@@ -36,6 +36,28 @@ function createPlayerIcon({ initials, kind, glowColor, pulse, outOfZone }) {
   });
 }
 
+// Les prénoms viennent des joueurs : on échappe avant de les mettre dans une infobulle HTML
+function escapeHtml(text) {
+  return String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+
+// Marqueur d'alerte : plus gros que les joueurs, rouge danger, halo animé
+function createDistressIcon(kind) {
+  const color = kind === 'help' ? '#ff2a5f' : '#f59e0b';
+  return L.divIcon({
+    className: '',
+    iconSize: [52, 52],
+    iconAnchor: [26, 26],
+    popupAnchor: [0, -24],
+    html: `
+      <div class="pht-marker-wrap" style="width:52px;height:52px;">
+        <div style="position:absolute;width:52px;height:52px;border-radius:9999px;background:${color};opacity:0.6;animation:pulse 1.1s infinite;"></div>
+        <div style="position:relative;width:40px;height:40px;border-radius:9999px;background:${color};border:3px solid #fff;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:700;color:#fff;box-shadow:0 0 22px ${color};">${kind === 'help' ? 'SOS' : '?'}</div>
+      </div>
+    `,
+  });
+}
+
 function createEffectIcon(className, extraStyle = '') {
   return L.divIcon({
     className: '',
@@ -56,6 +78,9 @@ function createPointIcon({ emoji, color }) {
 }
 
 // points : [{ key, lat, lng, emoji, color, label, toleranceMeters }]
+// selfTrace : [[lat, lng], ...] tracé du joueur lui-même pendant la partie
+// alerts : [{ userId, firstName, kind: 'help' | 'unreachable', reason, at, lat, lng, distanceMeters }] (organisateur)
+// traces : [{ userId, name, color, points: [[lat, lng], ...] }] tracés révélés en fin de partie
 export default function GameMap({
   players,
   currentUserId,
@@ -63,12 +88,18 @@ export default function GameMap({
   zoneNow,
   points = [],
   lastPingAt = null,
+  selfTrace = null,
+  selfColor = '#00e5ff',
+  traces = null,
+  alerts = null,
   onMapClick,
 }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
   const tileLayerRef = useRef(null);
   const layerGroupRef = useRef(null);
+  const traceGroupRef = useRef(null);
+  const tracesFittedRef = useRef(null);
   const hasCenteredRef = useRef(false);
   const onMapClickRef = useRef(onMapClick);
   const [mapStyle, setMapStyle] = useState('satellite');
@@ -157,6 +188,8 @@ export default function GameMap({
     }).addTo(map);
 
     const group = L.layerGroup().addTo(map);
+    // Les tracés vivent dans leur propre groupe : ils changent toutes les 5 s sans redessiner le reste.
+    traceGroupRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
     tileLayerRef.current = tileLayer;
     layerGroupRef.current = group;
@@ -172,6 +205,7 @@ export default function GameMap({
       mapRef.current = null;
       tileLayerRef.current = null;
       layerGroupRef.current = null;
+      traceGroupRef.current = null;
     };
   }, []);
 
@@ -188,6 +222,50 @@ export default function GameMap({
     }).addTo(map);
     tileLayerRef.current.bringToBack();
   }, [mapStyle]);
+
+  // Tracés : le sien pendant la partie, ceux de tous une fois la partie révélée
+  useEffect(() => {
+    const map = mapRef.current;
+    const group = traceGroupRef.current;
+    if (!map || !group) return;
+
+    group.clearLayers();
+
+    if (selfTrace && selfTrace.length > 1) {
+      L.polyline(selfTrace, {
+        color: selfColor,
+        weight: 3,
+        opacity: 0.55,
+        dashArray: '2 6',
+        interactive: false,
+      }).addTo(group);
+    }
+
+    if (traces && traces.length > 0) {
+      const all = [];
+      for (const t of traces) {
+        if (!t.points || t.points.length === 0) continue;
+        const line = L.polyline(t.points, { color: t.color, weight: 3.5, opacity: 0.85 }).addTo(group);
+        const label = document.createElement('span');
+        label.textContent = t.name;
+        line.bindTooltip(label, { sticky: true });
+        L.circleMarker(t.points[t.points.length - 1], {
+          radius: 5,
+          color: '#fff',
+          weight: 1.5,
+          fillColor: t.color,
+          fillOpacity: 1,
+          interactive: false,
+        }).addTo(group);
+        all.push(...t.points);
+      }
+      // Cadrage une seule fois à l'arrivée des tracés, pas à chaque interrupteur
+      if (all.length > 0 && tracesFittedRef.current === null) {
+        tracesFittedRef.current = true;
+        map.fitBounds(all, { padding: [30, 30], maxZoom: 17 });
+      }
+    }
+  }, [selfTrace, selfColor, traces]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -323,6 +401,36 @@ export default function GameMap({
       }
     }
 
+    // 3. Alertes : au-dessus de tout le reste
+    for (const a of alerts || []) {
+      if (!Number.isFinite(a.lat) || !Number.isFinite(a.lng)) continue;
+      bounds.push([a.lat, a.lng]);
+      const isHelp = a.kind === 'help';
+      const clock = new Date(a.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+      const reason = a.reason === 'battery' ? 'Batterie faible' : 'Besoin d’aide';
+      const distance =
+        a.distanceMeters == null
+          ? ''
+          : `<br/><span style="color:#e2e8f0;">Distance : <strong>${a.distanceMeters >= 1000 ? `${(a.distanceMeters / 1000).toFixed(1)} km` : `${a.distanceMeters} m`}</strong></span>`;
+      const marker = L.marker([a.lat, a.lng], {
+        icon: createDistressIcon(a.kind),
+        zIndexOffset: 2000,
+        title: `${a.firstName} : ${isHelp ? 'détresse' : 'injoignable'}`,
+      });
+      marker.bindPopup(
+        `<div style="font-size:12px;line-height:1.45;">
+          <strong style="color:#fff;">${escapeHtml(a.firstName)}</strong><br/>
+          ${
+            isHelp
+              ? `<strong style="color:#ff2a5f;">DÉTRESSE</strong> • appel à ${clock}<br/><span style="color:#94a3b8;">Raison : ${reason}</span>`
+              : `<strong style="color:#f59e0b;">INJOIGNABLE</strong><br/><span style="color:#94a3b8;">Dernier signal à ${clock} (dernière position connue)</span>`
+          }
+          ${distance}
+        </div>`
+      );
+      marker.addTo(group);
+    }
+
     if (!hasCenteredRef.current && bounds.length > 0) {
       hasCenteredRef.current = true;
       if (bounds.length === 1) {
@@ -331,7 +439,7 @@ export default function GameMap({
         map.fitBounds(bounds, { padding: [40, 40], maxZoom: 16 });
       }
     }
-  }, [players, currentUserId, zone, zoneNow, points]);
+  }, [players, currentUserId, zone, zoneNow, points, alerts]);
 
   return (
     <div className="relative w-full h-full min-h-[340px] rounded-2xl overflow-hidden border border-violet/30 shadow-2xl">

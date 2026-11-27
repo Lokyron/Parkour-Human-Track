@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
+export const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 const DATA_FILE = path.join(DATA_DIR, 'data.json');
 const SEED_FILE = path.join(__dirname, '..', 'seed', 'demo-data.json');
 
@@ -13,9 +13,19 @@ const DEFAULT_DATA = {
 };
 
 function normalize(parsed) {
+  const games = parsed.games && typeof parsed.games === 'object' ? parsed.games : {};
+  // Reprise après redémarrage : les chronos de sortie de zone sont suspendus, le palier est conservé.
+  // Sans cela, un serveur arrêté quelques minutes éliminerait en trois ticks des joueurs rentrés depuis.
+  for (const game of Object.values(games)) {
+    if (game?.status !== 'running') continue;
+    for (const p of Object.values(game.players || {})) {
+      p.zoneDeadlineAt = null;
+      p.zoneFrozen = false;
+    }
+  }
   return {
     users: Array.isArray(parsed.users) ? parsed.users : [],
-    games: parsed.games && typeof parsed.games === 'object' ? parsed.games : {},
+    games,
   };
 }
 

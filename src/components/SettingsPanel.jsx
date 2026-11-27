@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Settings2, MapPin, CircleDot, Flag } from 'lucide-react';
+import { buzz, canVibrate, isEnabled, setEnabled, unlockAudio } from '../feedback.js';
 
 // Champ numérique qui n'envoie la valeur qu'à la validation (sortie du champ ou Entrée).
 function NumberField({ label, value, unit, onCommit, disabled, step = 1, min = 0, hint }) {
@@ -56,6 +57,31 @@ function Toggle({ label, checked, onChange, disabled }) {
       />
       <span className={`switch-pill ${checked ? 'on' : ''}`} aria-hidden="true" />
     </label>
+  );
+}
+
+// Interrupteur du retour haptique et sonore, propre à l'appareil (stocké en localStorage).
+export function FeedbackToggle() {
+  const [on, setOn] = useState(isEnabled());
+
+  function handleChange(next) {
+    setEnabled(next);
+    setOn(next);
+    if (next) {
+      unlockAudio();
+      buzz('ping'); // petit essai pour que le joueur sente ce que ça donne
+    }
+  }
+
+  return (
+    <div className="space-y-1">
+      <Toggle label="Vibrations et sons" checked={on} onChange={handleChange} />
+      {!canVibrate() && (
+        <p className="text-[10px] text-muted px-1">
+          Ce navigateur ne peut pas faire vibrer le téléphone (iPhone) : un bip est joué à la place. Garde l’écran allumé.
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -211,6 +237,11 @@ export default function SettingsPanel({ game, editable, onUpdate, onSetZone, pic
             </span>
           )}
         </div>
+      </div>
+
+      <div className="space-y-2.5">
+        <p className="hud-label text-violet">Sur ton téléphone</p>
+        <FeedbackToggle />
       </div>
     </section>
   );

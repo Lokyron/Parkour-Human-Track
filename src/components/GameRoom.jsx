@@ -23,16 +23,71 @@ import {
   Heart,
   Skull,
   ScanLine,
+  LifeBuoy,
+  BatteryLow,
 } from 'lucide-react';
 import GameMap from './GameMap.jsx';
-import SettingsPanel from './SettingsPanel.jsx';
+import SettingsPanel, { FeedbackToggle } from './SettingsPanel.jsx';
+import EndStats, { normalizeTraces, traceColor } from './EndStats.jsx';
 import { ScanButton } from './QrScanner.jsx';
+import { buzz, unlockAudio } from '../feedback.js';
+
+// Doit rester aligné sur MIN_PLAYERS de server/rules.js : le serveur refuse de toute façon,
+// le bouton est grisé avant pour que l'organisateur comprenne pourquoi.
+const MIN_PLAYERS = 3;
 
 const ELIMINATION_TEXT = {
   capture: 'Tu as été attrapé',
   zone: 'Tu es sorti de la zone trop de fois',
   organizer: 'L’organisateur t’a éliminé',
 };
+
+// Durées des paliers de sortie de zone, en secondes (repli si le serveur n'envoie pas durationMs)
+const ZONE_TIER_SECONDS = { 1: 45, 2: 30, 3: 20 };
+
+const ZONE_TIER_STYLE = {
+  1: { box: 'bg-amber-500/20 border-amber-500 text-amber-100', chrono: 'text-amber-300', bar: 'bg-amber-400' },
+  2: { box: 'bg-orange-500/25 border-orange-500 text-orange-100', chrono: 'text-orange-300', bar: 'bg-orange-400' },
+  3: { box: 'bg-danger/30 border-danger text-ink animate-pulse', chrono: 'text-danger', bar: 'bg-danger' },
+};
+
+const ZONE_TIER_COPY = {
+  1: { title: 'HORS ZONE', text: 'Reviens dans le cercle avant la fin du décompte, sinon tu perds une vie.' },
+  2: { title: 'VIE PERDUE', text: 'Un joker est brûlé. Reviens vite dans la zone.' },
+  3: { title: 'DERNIER SURSIS', text: 'Tu n’es pas éliminé : rentre dans la zone avant la fin du décompte, sinon c’est fini.' },
+};
+
+const HELP_REASON_LABEL = { battery: 'batterie faible', other: 'besoin d’aide' };
+
+// Durée écoulée lisible : « 12 s », « 3 min », « 1 h 05 »
+function formatAgo(ms) {
+  const sec = Math.max(0, Math.round(ms / 1000));
+  if (sec < 60) return `${sec} s`;
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min} min`;
+  return `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}`;
+}
+
+function formatClock(ts) {
+  return new Date(ts).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+}
+
+function formatDistance(m) {
+  return m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${m} m`;
+}
+
+// Distance en mètres entre deux positions { lat, lng }
+function distanceBetween(a, b) {
+  const R = 6371000;
+  const rad = (d) => (d * Math.PI) / 180;
+  const dLat = rad(b.lat - a.lat);
+  const dLng = rad(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return Math.round(2 * R * Math.asin(Math.sqrt(h)));
+}
+
+// Au-delà de ce silence, la liste des joueurs affiche « dernier signal il y a X »
+const SILENT_AFTER_MS = 15_000;
 
 function formatCountdown(ms) {
   if (!ms || ms <= 0) return '00:00';
@@ -60,6 +115,21 @@ export default function GameRoom({ gameId, user, onLeave }) {
   const [lifeHitAt, setLifeHitAt] = useState(0);
   const [damageFlash, setDamageFlash] = useState(false);
   const [hudShake, setHudShake] = useState(false);
+  const [zoneEvt, setZoneEvt] = useState(null); // { tier, deadlineAt, durationMs, frozen, active }
+  const [tierFlash, setTierFlash] = useState(null); // { tier, lives }
+  const [selfTrace, setSelfTrace] = useState([]); // [[lat, lng], ...]
+  const [helpLocal, setHelpLocal] = useState(null); // null = on suit le serveur
+  const [helpDialog, setHelpDialog] = useState(false);
+  const [unreachable, setUnreachable] = useState({}); // userId -> { firstName, lat, lng, lastSeenAt } (organisateur)
+  const [orgPos, setOrgPos] = useState(null); // position locale de l'organisateur qui ne joue pas
+  const [batteryAlert, setBatteryAlert] = useState(null); // pourcentage, ou null
+  const [tracesStatus, setTracesStatus] = useState('idle'); // 'idle' | 'loading' | 'ready' | 'error'
+  const [traces, setTraces] = useState([]); // [{ userId, points }]
+  const [tracesRetry, setTracesRetry] = useState(0);
+  const [hiddenTraces, setHiddenTraces] = useState(() => new Set());
+  const lastZoneTierRef = useRef(0);
+  const zoneActiveRef = useRef(false);
+  const tracesRequestedRef = useRef(-1);
 
   const isOrganizer = game?.organizerId === user.id;
   const meInGame = game?.players?.find((p) => p.userId === user.id);
@@ -69,15 +139,33 @@ export default function GameRoom({ gameId, user, onLeave }) {
     return () => clearInterval(id);
   }, []);
 
+  // Le navigateur n'autorise le son qu'après un geste : on débloque au premier contact.
+  useEffect(() => {
+    const events = ['pointerdown', 'touchstart', 'keydown'];
+    const unlock = () => {
+      unlockAudio();
+      events.forEach((e) => window.removeEventListener(e, unlock));
+    };
+    events.forEach((e) => window.addEventListener(e, unlock));
+    return () => events.forEach((e) => window.removeEventListener(e, unlock));
+  }, []);
+
   useEffect(() => {
     const s = io({ transports: ['websocket', 'polling'] });
     setSocket(s);
 
     s.on('connect', () => {
+      // Un événement de zone reçu avant la coupure est périmé : à la reconnexion, l'état de partie fait foi
+      setZoneEvt(null);
       s.emit('game:join', { gameId });
     });
 
     s.on('game:state', (state) => {
+      if (!gameLoadedRef.current) {
+        // Premier état (ou reconnexion) : on part du palier déjà atteint, sans rejouer l'animation
+        const me = state.players?.find((p) => p.userId === user.id);
+        lastZoneTierRef.current = Math.max(lastZoneTierRef.current, me?.zoneTier || 0);
+      }
       gameLoadedRef.current = true;
       setGame(state);
       if (state.zone?.radiusMeters) {
@@ -98,13 +186,53 @@ export default function GameRoom({ gameId, user, onLeave }) {
 
     s.on('player:eliminated', (payload) => setOverlay({ type: 'eliminated', ...payload }));
     s.on('player:extracted', () => setOverlay({ type: 'extracted' }));
-    s.on('player:zone', ({ event, lives }) => {
-      if (event === 'warning') {
-        setNotice({ tone: 'warn', text: 'Alerte : tu es sorti de la zone ! Prochaine sortie = une vie en moins.' });
-      } else if (event === 'life') {
-        setLifeHitAt(Date.now());
-        setNotice({ tone: 'error', text: `Vie perdue ! Il te reste ${lives} vie. Prochaine sortie = élimination.` });
+    s.on('zone:tier', ({ tier, deadlineAt, lives, durationMs, frozen }) => {
+      const prevTier = lastZoneTierRef.current;
+      const wasActive = zoneActiveRef.current;
+      lastZoneTierRef.current = Math.max(prevTier, tier);
+      zoneActiveRef.current = true;
+      setZoneEvt({ tier, deadlineAt, durationMs, frozen: Boolean(frozen), active: true });
+      // Un renvoi du même palier (position gelée, reprise) ne doit pas faire vibrer à nouveau
+      if (tier > prevTier || !wasActive) buzz(`zone-${tier}`);
+      if (tier > prevTier && prevTier > 0) {
+        setTierFlash({ tier, lives });
+        if (tier === 2) setLifeHitAt(Date.now());
       }
+    });
+    s.on('zone:safe', ({ tier }) => {
+      zoneActiveRef.current = false;
+      setZoneEvt((prev) => ({
+        tier: Math.max(prev?.tier || 0, tier || 0),
+        deadlineAt: null,
+        durationMs: prev?.durationMs,
+        frozen: false,
+        active: false,
+      }));
+      setNotice({ tone: 'info', text: 'Tu es de retour dans la zone. Le palier atteint reste acquis.' });
+    });
+    s.on('trace:self', ({ points }) => {
+      setSelfTrace(
+        Array.isArray(points)
+          ? points.filter((p) => Number.isFinite(p?.lat) && Number.isFinite(p?.lng)).map((p) => [p.lat, p.lng])
+          : []
+      );
+    });
+    s.on('trace:point', ({ lat, lng }) => {
+      if (Number.isFinite(lat) && Number.isFinite(lng)) setSelfTrace((prev) => [...prev, [lat, lng]]);
+    });
+    s.on('help:raised', ({ firstName, reason }) => {
+      buzz('help');
+      setNotice({ tone: 'error', text: `${firstName} demande de l’aide (${HELP_REASON_LABEL[reason] || HELP_REASON_LABEL.other}).` });
+    });
+    s.on('help:notice', ({ firstName }) => {
+      setNotice({ tone: 'warn', text: `${firstName} a demandé de l’aide.` });
+    });
+    s.on('player:unreachable', ({ userId, firstName, lastSeenAt, lat, lng }) => {
+      if (userId) setUnreachable((prev) => ({ ...prev, [userId]: { firstName, lat, lng, lastSeenAt } }));
+      setNotice({ tone: 'warn', text: `${firstName} est injoignable : plus de position depuis un moment.` });
+    });
+    s.on('game:revealed', () => {
+      setNotice({ tone: 'info', text: 'Les statistiques et les parcours sont révélés !' });
     });
     s.on('game:phase', ({ phase }) => {
       if (phase === 'hunt') setNotice({ tone: 'info', text: 'La chasse commence !' });
@@ -124,15 +252,21 @@ export default function GameRoom({ gameId, user, onLeave }) {
     }
 
     setGpsStatus('active');
+    let lastEmitAt = 0;
+    const emitFix = (pos) => {
+      lastEmitAt = Date.now();
+      socket.emit('player:position', {
+        gameId,
+        lat: pos.coords.latitude,
+        lng: pos.coords.longitude,
+        accuracy: pos.coords.accuracy,
+      });
+    };
+
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
         setGpsStatus('active');
-        socket.emit('player:position', {
-          gameId,
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          accuracy: pos.coords.accuracy,
-        });
+        emitFix(pos);
       },
       () => {
         setGpsStatus('denied');
@@ -144,8 +278,78 @@ export default function GameRoom({ gameId, user, onLeave }) {
       }
     );
 
-    return () => navigator.geolocation.clearWatch(watchId);
+    // watchPosition se tait quand on ne bouge pas : sans émission régulière, le serveur
+    // ne peut pas mesurer le temps d'immobilité. On redemande une position fraîche toutes les 5 s.
+    const tickId = setInterval(() => {
+      if (Date.now() - lastEmitAt < 2500) return;
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          setGpsStatus('active');
+          emitFix(pos);
+        },
+        (err) => {
+          // Un délai dépassé ponctuel n'est pas un refus : on ne signale que la permission retirée
+          if (err.code === err.PERMISSION_DENIED) setGpsStatus('denied');
+        },
+        { enableHighAccuracy: true, maximumAge: 4000, timeout: 10000 }
+      );
+    }, 5000);
+
+    return () => {
+      navigator.geolocation.clearWatch(watchId);
+      clearInterval(tickId);
+    };
   }, [socket, gameId, Boolean(meInGame), simMode]);
+
+  // Organisateur qui ne joue pas : sa position reste locale (elle ne sert qu'à mesurer la distance aux alertes)
+  const watchOrgPos = isOrganizer && !meInGame && game?.status === 'running';
+  useEffect(() => {
+    if (!watchOrgPos || !('geolocation' in navigator)) return;
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => setOrgPos({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+      () => setOrgPos(null),
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+    );
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, [watchOrgPos]);
+
+  // Alertes en cours : détresses (position de l'appel) et joueurs injoignables (dernière position connue)
+  const viewerPos = meInGame?.livePos || orgPos;
+  const helpAlerts = useMemo(() => {
+    if (!isOrganizer || !game?.players) return [];
+    const list = [];
+    for (const p of game.players) {
+      let alert = null;
+      if (p.help) {
+        const lat = p.help.lat ?? p.livePos?.lat ?? null;
+        const lng = p.help.lng ?? p.livePos?.lng ?? null;
+        alert = { kind: 'help', reason: p.help.reason, at: p.help.at, lat, lng };
+      } else {
+        const u = unreachable[p.userId];
+        const stillSilent = u && p.lastSeenAt != null && p.lastSeenAt <= u.lastSeenAt;
+        if (stillSilent && !p.paused && !p.eliminated && !p.extracted && !p.captured) {
+          alert = {
+            kind: 'unreachable',
+            reason: null,
+            at: u.lastSeenAt,
+            lat: u.lat ?? p.livePos?.lat ?? null,
+            lng: u.lng ?? p.livePos?.lng ?? null,
+          };
+        }
+      }
+      if (!alert) continue;
+      const hasPos = Number.isFinite(alert.lat) && Number.isFinite(alert.lng);
+      list.push({
+        ...alert,
+        userId: p.userId,
+        firstName: p.firstName,
+        lat: hasPos ? alert.lat : null,
+        lng: hasPos ? alert.lng : null,
+        distanceMeters: hasPos && viewerPos ? distanceBetween(viewerPos, alert) : null,
+      });
+    }
+    return list.sort((a, b) => a.at - b.at);
+  }, [game?.players, isOrganizer, unreachable, viewerPos?.lat, viewerPos?.lng]);
 
   const joinUrl = useMemo(() => {
     if (typeof window === 'undefined') return '';
@@ -177,6 +381,85 @@ export default function GameRoom({ gameId, user, onLeave }) {
     };
   }, [lifeHitAt]);
 
+  // Animation plein écran d'un changement de palier : se ferme seule
+  useEffect(() => {
+    if (!tierFlash) return;
+    const id = setTimeout(() => setTierFlash(null), 4500);
+    return () => clearTimeout(id);
+  }, [tierFlash]);
+
+  // Détresse : on repasse sur l'état serveur dès qu'il a rattrapé l'action locale
+  const serverHelp = Boolean(meInGame?.help);
+  useEffect(() => {
+    setHelpLocal(null);
+  }, [serverHelp]);
+  const helpSent = helpLocal ?? serverHelp;
+
+  // Batterie faible : l'API n'existe que sur Chrome/Android. Ailleurs on se tait.
+  const batteryWatch = Boolean(meInGame) && game?.status === 'running';
+  useEffect(() => {
+    if (!batteryWatch || typeof navigator.getBattery !== 'function') return;
+    let battery = null;
+    let cancelled = false;
+    const asked = new Set();
+    const check = () => {
+      if (!battery || battery.charging) return;
+      const pct = Math.round(battery.level * 100);
+      const threshold = pct <= 10 ? 10 : pct <= 20 ? 20 : null;
+      if (!threshold || asked.has(threshold)) return;
+      asked.add(threshold);
+      if (threshold === 10) asked.add(20);
+      setBatteryAlert(pct);
+    };
+    navigator
+      .getBattery()
+      .then((b) => {
+        if (cancelled) return;
+        battery = b;
+        b.addEventListener('levelchange', check);
+        b.addEventListener('chargingchange', check);
+        check();
+      })
+      .catch(() => {
+        // API refusée par le navigateur : pas d'alerte batterie, rien d'autre à faire
+      });
+    return () => {
+      cancelled = true;
+      if (battery) {
+        battery.removeEventListener('levelchange', check);
+        battery.removeEventListener('chargingchange', check);
+      }
+    };
+  }, [batteryWatch]);
+
+  // Tracés de tous les joueurs : un seul GET, une fois la partie révélée
+  const isRevealed = Boolean(game?.revealed);
+  useEffect(() => {
+    if (!isRevealed || tracesRequestedRef.current === tracesRetry) return;
+    tracesRequestedRef.current = tracesRetry;
+    setTracesStatus('loading');
+    fetch(`/api/games/${gameId}/traces`)
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Tracés indisponibles');
+        setTraces(normalizeTraces(data));
+        setTracesStatus('ready');
+      })
+      .catch(() => setTracesStatus('error'));
+  }, [isRevealed, gameId, tracesRetry]);
+
+  const playersSig = game?.players?.map((p) => `${p.userId}${p.firstName}${p.lastName}`).join('|');
+  const mapTraces = useMemo(() => {
+    if (!isRevealed || tracesStatus !== 'ready' || !game) return null;
+    return traces
+      .filter((t) => !hiddenTraces.has(t.userId))
+      .map((t) => {
+        const idx = game.players.findIndex((p) => p.userId === t.userId);
+        const p = game.players[idx];
+        return { ...t, color: traceColor(Math.max(idx, 0)), name: p ? `${p.firstName} ${p.lastName}` : '?' };
+      });
+  }, [isRevealed, tracesStatus, traces, hiddenTraces, playersSig]);
+
   const mapPoints = useMemo(() => {
     if (!game) return [];
     const tol = game.settings?.pointToleranceMeters;
@@ -187,6 +470,26 @@ export default function GameRoom({ gameId, user, onLeave }) {
     if (reunion) pts.push({ ...reunion, emoji: '🤝', color: '#a855f7', label: 'Point de retrouvailles', toleranceMeters: game.reunionPoint ? tol : 0 });
     return pts;
   }, [game]);
+
+  function sendHelp(reason) {
+    socket?.emit('player:help', { gameId, reason });
+    setHelpLocal(true);
+    setHelpDialog(false);
+    setBatteryAlert(null);
+    buzz('help');
+  }
+
+  // Seul l'organisateur lève une alerte : le serveur ignore targetUserId venant d'un autre
+  function clearHelp(targetUserId) {
+    socket?.emit('player:help:clear', { gameId, targetUserId });
+  }
+
+  function dismissUnreachable(userId) {
+    setUnreachable((prev) => {
+      const { [userId]: _removed, ...rest } = prev;
+      return rest;
+    });
+  }
 
   function updateSettings(patch) {
     socket?.emit('game:updateSettings', { gameId, settings: patch });
@@ -281,6 +584,27 @@ export default function GameRoom({ gameId, user, onLeave }) {
   const extractionInMs = game.extractionAppearsAt ? Math.max(0, game.extractionAppearsAt - now) : 0;
   const winnerLabel =
     game.winner === 'hunters' ? 'Victoire des chasseurs !' : game.winner === 'hunted' ? 'Victoire des chassés !' : 'Aucun gagnant';
+
+  // Palier de sortie de zone : l'événement serveur prime, l'état de partie sert à la reconnexion
+  const myTier = Math.max(zoneEvt?.tier || 0, meInGame?.zoneTier || 0);
+  const zoneActive = zoneEvt ? zoneEvt.active : Boolean(meInGame?.zoneDeadlineAt);
+  const zoneDeadlineAt = zoneEvt ? zoneEvt.deadlineAt : meInGame?.zoneDeadlineAt;
+  const zoneFrozen = Boolean(zoneEvt?.frozen) && zoneActive;
+  const zoneRemainingMs = zoneDeadlineAt ? Math.max(0, zoneDeadlineAt - now) : 0;
+  const zoneDurationMs = zoneEvt?.durationMs || (ZONE_TIER_SECONDS[myTier] || 45) * 1000;
+  const showZoneBanner = game.status === 'running' && iAmIn && myTier > 0;
+  const tierStyle = ZONE_TIER_STYLE[myTier] || ZONE_TIER_STYLE[1];
+  const tierCopy = ZONE_TIER_COPY[myTier] || ZONE_TIER_COPY[1];
+
+  // Regroupement et révélation (§7 du contrat)
+  const inReunion = game.status === 'finished' && !game.revealed;
+  const missingAtReunion = game.reunionPoint ? game.players.filter((p) => p.connected && !p.atReunion) : [];
+  const canReveal =
+    isOrganizer && inReunion && (!meInGame || !game.reunionPoint || Boolean(meInGame.atReunion));
+  const coloredPlayers = game.players.map((p, i) => ({ ...p, color: traceColor(i) }));
+  const canAskHelp = Boolean(meInGame) && (game.status === 'running' || inReunion);
+  const selfColor = myRole === 'hunted' ? '#ff2a5f' : '#00e5ff';
+
   const outcomeOf = (p) => {
     if (p.gameRole === 'hunted') {
       if (p.extracted) return 'Extrait (gagnant)';
@@ -349,6 +673,60 @@ export default function GameRoom({ gameId, user, onLeave }) {
         </div>
       </header>
 
+      {/* Alertes en cours : en tête pour l'organisateur */}
+      {isOrganizer && helpAlerts.length > 0 && (
+        <section className="panel border-danger p-3 space-y-2" role="alert" aria-label="Alertes en cours">
+          <h2 className="font-display text-sm font-bold text-danger flex items-center gap-2">
+            <LifeBuoy className="w-4 h-4" />
+            {helpAlerts.length} alerte{helpAlerts.length > 1 ? 's' : ''} en cours
+          </h2>
+          {helpAlerts.map((a) => (
+            <div
+              key={a.userId}
+              className="card-sub border border-danger/60 flex flex-wrap items-center justify-between gap-2 px-3 py-2.5"
+            >
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-ink">
+                  {a.firstName}
+                  <span className="text-muted">
+                    {' '}
+                    •{' '}
+                    {a.kind === 'help'
+                      ? `demande de l’aide (${HELP_REASON_LABEL[a.reason] || HELP_REASON_LABEL.other})`
+                      : 'injoignable'}
+                  </span>
+                </p>
+                <p className="text-[11px] text-muted font-tech">
+                  {a.kind === 'help' ? 'Depuis' : 'Dernier signal il y a'} {formatAgo(now - a.at)} ({formatClock(a.at)}) •{' '}
+                  {a.lat == null
+                    ? 'position inconnue'
+                    : a.distanceMeters != null
+                      ? `à ${formatDistance(a.distanceMeters)} de vous`
+                      : 'distance inconnue (votre position n’est pas disponible)'}
+                </p>
+              </div>
+              {a.kind === 'help' ? (
+                <button
+                  type="button"
+                  onClick={() => clearHelp(a.userId)}
+                  className="btn-cyber btn-danger shrink-0 min-h-[44px] px-3 text-xs"
+                >
+                  Lever l’alerte
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => dismissUnreachable(a.userId)}
+                  className="btn-cyber btn-ghost shrink-0 min-h-[44px] px-3 text-xs"
+                >
+                  Masquer
+                </button>
+              )}
+            </div>
+          ))}
+        </section>
+      )}
+
       {/* Alerte hors zone */}
       {notice && (
         <div
@@ -361,6 +739,75 @@ export default function GameRoom({ gameId, user, onLeave }) {
           }`}
         >
           {notice.text}
+        </div>
+      )}
+
+      {/* Détresse envoyée : seul l'organisateur peut la lever */}
+      {helpSent && canAskHelp && (
+        <div className="bg-danger/20 border border-danger rounded-2xl px-4 py-3 space-y-1 text-ink">
+          <p className="text-sm font-display font-bold flex items-center gap-2">
+            <LifeBuoy className="w-5 h-5 text-danger shrink-0" />
+            L’organisateur est prévenu
+          </p>
+          <p className="text-xs">
+            Il connaît ta position et va venir te chercher : reste où tu es. Tu es retiré du jeu le temps de
+            l’intervention (plus de ping, plus de capture). Lui seul peut lever l’alerte.
+          </p>
+        </div>
+      )}
+
+      {/* Batterie faible (Chrome/Android uniquement) */}
+      {batteryAlert != null && !helpSent && canAskHelp && (
+        <div className="bg-amber-500/20 border border-amber-500 rounded-2xl px-4 py-3 text-amber-100 space-y-2">
+          <p className="text-xs font-medium flex items-center gap-2">
+            <BatteryLow className="w-5 h-5 shrink-0" />
+            Batterie à {batteryAlert} %. Prévenir l’organisateur avant que le téléphone s’éteigne ?
+          </p>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => sendHelp('battery')} className="btn-cyber btn-danger min-h-[44px] px-3 text-xs">
+              Signaler ma batterie
+            </button>
+            <button type="button" onClick={() => setBatteryAlert(null)} className="btn-cyber btn-ghost min-h-[44px] px-3 text-xs">
+              Ignorer
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Palier de sortie de zone */}
+      {showZoneBanner && (
+        <div className={`rounded-2xl border-2 px-4 py-3.5 space-y-2 ${zoneActive ? tierStyle.box : 'bg-cyan/10 border-cyan/40 text-ink'}`}>
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="font-display text-sm font-bold tracking-widest flex items-center gap-2">
+                <AlertTriangle className="w-5 h-5 shrink-0" />
+                {zoneActive ? tierCopy.title : 'DE RETOUR DANS LA ZONE'}
+                <span className="badge badge-muted font-tech">Palier {myTier}/3</span>
+              </p>
+              <p className="text-xs mt-1">
+                {zoneActive
+                  ? zoneFrozen
+                    ? 'Position perdue, décompte suspendu. Remets ton GPS en route et reviens dans la zone.'
+                    : tierCopy.text
+                  : `Le palier ${myTier} reste acquis. Une nouvelle sortie relance un décompte de ${Math.round(
+                      (ZONE_TIER_SECONDS[myTier] || 45)
+                    )} s.`}
+              </p>
+            </div>
+            {zoneActive && !zoneFrozen && (
+              <span className={`font-tech text-4xl font-black shrink-0 ${tierStyle.chrono}`}>
+                {formatCountdown(zoneRemainingMs)}
+              </span>
+            )}
+          </div>
+          {zoneActive && !zoneFrozen && (
+            <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+              <div
+                className={`h-full ${tierStyle.bar} transition-[width] duration-1000 ease-linear`}
+                style={{ width: `${Math.min(100, (zoneRemainingMs / zoneDurationMs) * 100)}%` }}
+              />
+            </div>
+          )}
         </div>
       )}
 
@@ -456,15 +903,6 @@ export default function GameRoom({ gameId, user, onLeave }) {
         </form>
       )}
 
-      {meInGame?.outOfZone && game.status === 'running' && iAmIn && (
-        <div className="bg-danger/20 border border-danger rounded-2xl px-4 py-3 flex items-center gap-3 text-ink">
-          <AlertTriangle className="w-5 h-5 text-danger shrink-0" />
-          <p className="text-xs font-medium">
-            Hors zone ! Reviens dans le cercle vert. Sorties : {meInGame.outOfZoneCount} • Vies : {meInGame.lives}
-          </p>
-        </div>
-      )}
-
       {/* HUD Chrono + Prochain Ping + Distance cible */}
       {game.status === 'running' && (
         <div className={`grid grid-cols-2 sm:grid-cols-4 gap-2.5 ${hudShake ? 'shake' : ''}`}>
@@ -550,40 +988,82 @@ export default function GameRoom({ gameId, user, onLeave }) {
                 {winnerLabel}
               </h2>
               <p className="text-xs text-muted">{game.winReason}</p>
-              {game.reunionPoint && (
-                <p className="text-xs text-violet mt-1">🤝 Tout le monde au point de retrouvailles{game.reunionPoint.distanceMeters != null ? ` (à ${game.reunionPoint.distanceMeters} m)` : ''}.</p>
-              )}
             </div>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="text-muted border-b border-violet/25">
-                  <th className="py-2 pr-3">Joueur</th>
-                  <th className="py-2 px-2">Rôle</th>
-                  <th className="py-2 px-2">Distance</th>
-                  <th className="py-2 px-2">Frôlements (&lt;{game.nearMissRadiusMeters}m)</th>
-                  <th className="py-2 pl-2">Hors zone</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-violet/15">
+          {inReunion ? (
+            <div className="space-y-3">
+              {game.reunionPoint ? (
+                <div className="card-sub px-3.5 py-3 space-y-2">
+                  <p className="text-sm text-violet font-medium">
+                    🤝 Rendez-vous au point de retrouvailles{game.reunionPoint.distanceMeters != null ? ` : à ${game.reunionPoint.distanceMeters} m` : ''}.
+                  </p>
+                  {missingAtReunion.length > 0 ? (
+                    <div className="space-y-1.5">
+                      <p className="hud-label">Pas encore arrivés ({missingAtReunion.length})</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {missingAtReunion.map((p) => (
+                          <span key={p.userId} className="badge badge-muted">
+                            {p.firstName} {p.lastName}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-cyan">Tout le monde est arrivé.</p>
+                  )}
+                  <p className="text-[11px] text-muted">
+                    Les parcours et les statistiques seront dévoilés quand tout le monde sera là.
+                  </p>
+                </div>
+              ) : (
+                <p className="text-xs text-muted">
+                  Retrouvez-vous, puis l’organisateur dévoilera les parcours et les statistiques.
+                </p>
+              )}
+
+              <div className="space-y-1.5">
                 {game.players.map((p) => (
-                  <tr key={p.userId} className="text-ink">
-                    <td className="py-2 pr-3 font-medium">
-                      {p.firstName} {p.lastName}
-                    </td>
-                    <td className="py-2 px-2">
-                      {p.gameRole === 'hunter' ? 'Chasseur' : 'Chassé'} • {outcomeOf(p)}
-                    </td>
-                    <td className="py-2 px-2 font-tech">{p.distanceMeters} m</td>
-                    <td className="py-2 px-2 font-tech">{p.nearMissCount ?? 0}</td>
-                    <td className="py-2 pl-2 font-tech">{p.outOfZoneCount ?? 0}</td>
-                  </tr>
+                  <div key={p.userId} className="flex items-center justify-between gap-2 text-xs text-ink">
+                    <span className="font-medium">{p.firstName} {p.lastName}</span>
+                    <span className="text-muted">{p.gameRole === 'hunter' ? 'Chasseur' : 'Chassé'} • {outcomeOf(p)}</span>
+                  </div>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </div>
+
+              {canReveal && (
+                <button
+                  type="button"
+                  onClick={() => socket?.emit('game:reveal', { gameId })}
+                  className="btn-cyber btn-admin w-full inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 text-xs"
+                >
+                  <Activity className="w-3.5 h-3.5" />
+                  Révéler les statistiques
+                </button>
+              )}
+              {isOrganizer && meInGame && game.reunionPoint && !meInGame.atReunion && (
+                <p className="text-[11px] text-muted">Rejoins toi aussi le point de retrouvailles pour pouvoir révéler.</p>
+              )}
+            </div>
+          ) : (
+            <EndStats
+              players={coloredPlayers}
+              outcomeOf={outcomeOf}
+              tracesStatus={tracesStatus}
+              hidden={hiddenTraces}
+              onToggle={(id) =>
+                setHiddenTraces((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(id)) next.delete(id);
+                  else next.add(id);
+                  return next;
+                })
+              }
+              onSolo={(id) => setHiddenTraces(new Set(game.players.filter((p) => p.userId !== id).map((p) => p.userId)))}
+              onShowAll={() => setHiddenTraces(new Set())}
+              onRetry={() => setTracesRetry((n) => n + 1)}
+            />
+          )}
         </div>
       )}
 
@@ -598,6 +1078,10 @@ export default function GameRoom({ gameId, user, onLeave }) {
             zoneNow={game.status === 'running' ? game.zoneNow : null}
             points={mapPoints}
             lastPingAt={game.lastPingAt}
+            selfTrace={meInGame && !game.revealed ? selfTrace : null}
+            selfColor={selfColor}
+            traces={mapTraces}
+            alerts={isOrganizer ? helpAlerts : null}
             onMapClick={pickMode || simMode ? handleMapClick : null}
           />
         </div>
@@ -621,6 +1105,12 @@ export default function GameRoom({ gameId, user, onLeave }) {
           </span>
         </div>
       </div>
+
+      {game.status !== 'lobby' && meInGame && (
+        <div className="max-w-sm">
+          <FeedbackToggle />
+        </div>
+      )}
 
       {game.status === 'lobby' && (
           <SettingsPanel
@@ -683,8 +1173,12 @@ export default function GameRoom({ gameId, user, onLeave }) {
             {isOrganizer && game.status === 'lobby' && (
               <button
                 onClick={() => socket?.emit('game:start', { gameId })}
-                disabled={connectedCount <= (game.huntedCount || 1)}
-                title={`Il faut au moins ${(game.huntedCount || 1) + 1} joueurs connectés`}
+                disabled={connectedCount < MIN_PLAYERS || connectedCount <= (game.huntedCount || 1)}
+                title={
+                  connectedCount < MIN_PLAYERS
+                    ? `Il faut au moins ${MIN_PLAYERS} joueurs connectés (actuellement ${connectedCount})`
+                    : `Il faut au moins ${(game.huntedCount || 1) + 1} joueurs connectés pour ${game.huntedCount || 1} chassé(s)`
+                }
                 className="btn-cyber btn-primary inline-flex items-center gap-1.5 min-h-[44px] px-3.5 text-xs disabled:opacity-40"
               >
                 <Play className="w-3.5 h-3.5" />
@@ -716,6 +1210,11 @@ export default function GameRoom({ gameId, user, onLeave }) {
           <div className="space-y-2">
             {game.players.map((p) => {
               const isHunter = p.gameRole === 'hunter';
+              // lastSeenAt n'existe que pour l'organisateur (absent s'il joue) : on se tait sinon
+              const silentMs =
+                game.status === 'running' && isOrganizer && p.lastSeenAt > 0 && !p.eliminated && !p.extracted && !p.captured && now - p.lastSeenAt >= SILENT_AFTER_MS
+                  ? now - p.lastSeenAt
+                  : null;
               return (
                 <div
                   key={p.userId}
@@ -754,6 +1253,11 @@ export default function GameRoom({ gameId, user, onLeave }) {
                           'En attente GPS'
                         )}
                       </p>
+                      {silentMs != null && (
+                        <p className="text-[11px] text-amber-300 font-tech">
+                          Dernier signal il y a {formatAgo(silentMs)}
+                        </p>
+                      )}
                     </div>
                   </div>
 
@@ -770,6 +1274,17 @@ export default function GameRoom({ gameId, user, onLeave }) {
                       </span>
                     )}
 
+                    {game.status === 'running' && p.zoneFrozen && (
+                      <span className="badge badge-muted" title="Le décompte de sortie de zone est suspendu">
+                        Décompte gelé
+                      </span>
+                    )}
+                    {p.help && (
+                      <span className="badge badge-danger inline-flex items-center gap-1">
+                        <LifeBuoy className="w-3 h-3" />
+                        Détresse
+                      </span>
+                    )}
                     {game.status === 'running' && (p.eliminated || p.extracted) && (
                       <span className="badge badge-muted">{outcomeOf(p)}</span>
                     )}
@@ -851,6 +1366,68 @@ export default function GameRoom({ gameId, user, onLeave }) {
       </div>
 
       {damageFlash && <div className="damage-flash" />}
+
+      {canAskHelp && !helpSent && (
+        <button
+          type="button"
+          onClick={() => setHelpDialog(true)}
+          className="btn-cyber btn-danger fixed bottom-4 right-4 z-[1500] inline-flex items-center gap-2 min-h-[48px] px-4 text-xs shadow-lg"
+          aria-label="Demander de l’aide"
+        >
+          <LifeBuoy className="w-4 h-4" />
+          SOS
+        </button>
+      )}
+
+      {helpDialog && (
+        <div
+          className="fixed inset-0 z-[2500] bg-deep/90 backdrop-blur-md flex items-center justify-center px-4"
+          onClick={() => setHelpDialog(false)}
+        >
+          <div className="panel p-5 space-y-3 w-full max-w-sm" onClick={(e) => e.stopPropagation()}>
+            <h2 className="font-display text-base font-bold text-ink flex items-center gap-2">
+              <LifeBuoy className="w-5 h-5 text-danger" />
+              Demander de l’aide
+            </h2>
+            <p className="text-xs text-muted">
+              L’organisateur recevra ta position exacte et viendra te chercher. Tu seras retiré du jeu le temps de
+              l’intervention : plus de ping, plus de capture, plus de sortie de zone. Seul l’organisateur pourra lever l’alerte.
+            </p>
+            <button type="button" onClick={() => sendHelp('battery')} className="btn-cyber btn-danger w-full min-h-[48px] text-sm">
+              Ma batterie lâche
+            </button>
+            <button type="button" onClick={() => sendHelp('other')} className="btn-cyber btn-danger w-full min-h-[48px] text-sm">
+              Venez me chercher
+            </button>
+            <button type="button" onClick={() => setHelpDialog(false)} className="btn-cyber btn-ghost w-full min-h-[44px] text-xs">
+              Annuler
+            </button>
+          </div>
+        </div>
+      )}
+
+      {tierFlash && (
+        <div className="fullscreen-event fs-danger" onClick={() => setTierFlash(null)}>
+          <AlertTriangle className="w-24 h-24 text-danger pht-elim-icon" />
+          <p className="mt-6 text-4xl font-display font-black tracking-widest text-danger pht-elim-title">
+            <span className="glitch-text inline-block">
+              {tierFlash.tier === 2 ? 'JOKER BRÛLÉ' : 'DERNIER SURSIS'}
+            </span>
+          </p>
+          <p className="mt-3 text-ink max-w-xs">
+            {tierFlash.tier === 2
+              ? `Tu as perdu une vie${Number.isFinite(tierFlash.lives) ? ` : il t’en reste ${tierFlash.lives}` : ''}. Reviens dans la zone.`
+              : 'Encore un joker de brûlé. Tu n’es pas éliminé : tu as un dernier sursis pour rentrer dans la zone.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => setTierFlash(null)}
+            className="btn-cyber btn-ghost mt-8 min-h-[44px] px-5 text-sm"
+          >
+            Compris
+          </button>
+        </div>
+      )}
 
       {overlay && (
         <div className={`fullscreen-event ${overlay.type === 'eliminated' ? 'fs-danger' : 'fs-cyan'}`}>

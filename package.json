@@ -1,6 +1,6 @@
 {
   "name": "parkour-human-track",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,7 +10,9 @@
     "build": "vite build && node tools/build-sw.mjs",
     "start": "NODE_ENV=production node server/index.js",
     "icons": "node tools/make-icons.mjs public",
-    "test:sw": "node tools/sw-test.mjs"
+    "test:sw": "node tools/sw-test.mjs",
+    "test:zone": "node tools/test-zone.mjs",
+    "test": "npm run test:sw && npm run test:zone"
   },
   "dependencies": {
     "@fontsource/jetbrains-mono": "^5.3.0",
