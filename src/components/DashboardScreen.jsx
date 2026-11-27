@@ -123,7 +123,7 @@ export default function DashboardScreen({
           organizerPlays,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Erreur création partie');
       onJoinGame(data.game.id, data.game.gmUserId === user.id);
     } catch (err) {
@@ -144,7 +144,7 @@ export default function DashboardScreen({
         headers: { 'Content-Type': 'application/json' },
         body: '{}',
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Partie introuvable');
       onJoinGame(data.gameId);
     } catch (err) {

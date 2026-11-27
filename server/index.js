@@ -472,7 +472,7 @@ function sanitizeGameForUser(game, viewerUserId) {
         : null,
     extractionAppearsAt: s.extractionEnabled ? game.extractionAppearsAt || null : null,
     reunionPoint: seeReunion ? pointView(game.reunionPoint || game.manualReunionPoint, viewerPos) : null,
-    manualReunionPoint: isOrganizerUser ? game.manualReunionPoint || null : null,
+    manualReunionPoint: isManager ? game.manualReunionPoint || null : null,
     myCaptureCode:
       viewerPlayer?.gameRole === 'hunted' && isInPlay(viewerPlayer) && game.status === 'running'
         ? viewerPlayer.captureCode || null
@@ -2080,6 +2080,14 @@ if (process.env.NODE_ENV === 'production') {
     res.sendFile(path.join(distPath, 'index.html'));
   });
 }
+
+app.use((err, req, res, next) => {
+  if (req.path.startsWith('/api/')) {
+    console.error('Erreur API:', err);
+    return res.status(500).json({ error: 'Erreur interne du serveur.' });
+  }
+  return next(err);
+});
 
 server.listen(PORT, () => {
   console.log(`Serveur Parkour Human Track ${APP_VERSION} démarré sur http://localhost:${PORT}`);
