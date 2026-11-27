@@ -46,6 +46,7 @@ import {
   consumePasswordResetToken,
   createAccount,
   createClaim,
+  createPasswordResetForUserId,
   createPasswordResetToken,
   deleteAllUserHistory,
   deleteUserAccount,
@@ -1007,6 +1008,67 @@ app.patch('/api/admin/claims/:id', (req, res) => {
   res.json({ claim: updated });
 });
 
+app.get('/api/admin/users', (req, res) => {
+  if (!req.user?.isAdmin) {
+    return res.status(403).json({ error: 'Réservé à l’administrateur global.' });
+  }
+  res.json({ users: listRegisteredUsers() });
+});
+
+app.post('/api/admin/users/:id/reset-password', (req, res) => {
+  if (!req.user?.isAdmin) {
+    return res.status(403).json({ error: 'Réservé à l’administrateur global.' });
+  }
+  const target = getUserById(req.params.id);
+  if (!target || target.isAdmin) {
+    return res.status(404).json({ error: 'Compte utilisateur introuvable.' });
+  }
+  const created = createPasswordResetForUserId(target.id);
+  if (!created) return res.status(404).json({ error: 'Compte utilisateur introuvable.' });
+  const origin = (process.env.PUBLIC_ORIGIN || '').trim() || `http://localhost:${PORT}`;
+  const resetUrl = `${origin}/?reset=${created.token}`;
+  sendMail({
+    to: created.user.email,
+    template: 'password-reset',
+    params: {
+      pseudo: created.user.pseudo,
+      firstName: created.user.firstName,
+      resetUrl,
+    },
+  });
+  res.json({ ok: true, resetUrl });
+});
+
+app.get('/api/admin/users/:id/export', (req, res) => {
+  if (!req.user?.isAdmin) {
+    return res.status(403).json({ error: 'Réservé à l’administrateur global.' });
+  }
+  const payload = exportUserData(req.params.id);
+  if (!payload) return res.status(404).json({ error: 'Compte introuvable.' });
+  res.setHeader('Content-Disposition', `attachment; filename="human-track-${payload.account.pseudo || 'user'}.json"`);
+  res.json(payload);
+});
+
+app.delete('/api/admin/users/:id', (req, res) => {
+  if (!req.user?.isAdmin) {
+    return res.status(403).json({ error: 'Réservé à l’administrateur global.' });
+  }
+  const target = getUserById(req.params.id);
+  if (!target || target.isAdmin) {
+    return res.status(404).json({ error: 'Compte utilisateur introuvable ou protégé.' });
+  }
+  for (const game of Object.values(store.games)) {
+    if (game.status === 'lobby' && game.players?.[target.id]) {
+      delete game.players[target.id];
+      broadcastGame(game.id);
+    }
+  }
+  deleteUserAccount(target.id);
+  saveStore(store);
+  broadcastAdminStats();
+  res.json({ ok: true });
+});
+
 app.post('/api/auth/admin', (req, res) => {
   const ip = req.ip;
   if (isRateLimited(ip)) {
@@ -1029,6 +1091,9 @@ app.post('/api/auth/logout', (req, res) => {
 
 // Un joueur rejoint une partie avec son pseudo, sans compte.
 app.post('/api/games/:code/join', (req, res) => {
+  if (req.user?.isAdmin) {
+    return res.status(403).json({ error: 'Le compte administrateur global ne peut pas rejoindre ou jouer une partie.' });
+  }
   const code = String(req.params.code || '').toUpperCase();
   const game = store.games[code];
   if (!game) return res.status(404).json({ error: 'Partie introuvable.' });
@@ -1130,6 +1195,9 @@ app.delete('/api/games/:code', requireOrganizer, (req, res) => {
 });
 
 app.post('/api/games', requireOrganizer, (req, res) => {
+  if (req.user.isAdmin) {
+    return res.status(403).json({ error: 'Le compte administrateur global sert uniquement à administrer la plateforme.' });
+  }
   const body = req.body || {};
   const organizer = req.user;
 
@@ -1321,7 +1389,7 @@ io.on('connection', (socket) => {
     const code = String(gameId || '').toUpperCase();
     const game = store.games[code];
     const user = findUser(socket.data.userId);
-    if (!game || !user) {
+    if (!game || !user || user.isAdmin) {
       socket.emit('game:error', { message: 'Partie ou utilisateur introuvable.' });
       return;
     }

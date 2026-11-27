@@ -5,10 +5,15 @@ import {
   ArrowLeft,
   CheckCircle2,
   Clock,
+  Download,
   Gamepad2,
+  KeyRound,
+  LogOut,
   MessageSquareWarning,
+  Search,
   Send,
   Shield,
+  Trash2,
   Users,
 } from 'lucide-react';
 import { AvatarBadge } from './AvatarBadge.jsx';
@@ -25,26 +30,33 @@ const GAME_STATUS = {
   finished: { label: 'Terminée', cls: 'badge-violet' },
 };
 
-export default function AdminClaimsScreen({ onBack }) {
-  const [tab, setTab] = useState('live'); // 'live' | 'claims'
+export default function AdminClaimsScreen({ onBack, onLogout }) {
+  const [tab, setTab] = useState('live'); // 'live' | 'claims' | 'users'
   const [stats, setStats] = useState(null);
   const [claims, setClaims] = useState([]);
+  const [usersList, setUsersList] = useState([]);
+  const [userSearch, setUserSearch] = useState('');
   const [selectedId, setSelectedId] = useState(null);
   const [replyText, setReplyText] = useState('');
+  const [adminNotice, setAdminNotice] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    fetch('/api/admin/claims')
-      .then((r) => r.json().then((d) => ({ ok: r.ok, d })))
-      .then(({ ok, d }) => {
-        if (!ok) {
-          setError(d.error || 'Chargement impossible.');
+    Promise.all([
+      fetch('/api/admin/claims').then((r) => r.json().then((d) => ({ ok: r.ok, d }))),
+      fetch('/api/admin/users').then((r) => r.json().then((d) => ({ ok: r.ok, d }))),
+    ])
+      .then(([claimsRes, usersRes]) => {
+        if (!claimsRes.ok) {
+          setError(claimsRes.d.error || 'Chargement impossible.');
           return;
         }
-        setClaims(d.claims || []);
-        if (d.stats) setStats(d.stats);
-        if (d.claims?.[0]) setSelectedId(d.claims[0].id);
+        setClaims(claimsRes.d.claims || []);
+        if (claimsRes.d.stats) setStats(claimsRes.d.stats);
+        if (claimsRes.d.claims?.[0]) setSelectedId(claimsRes.d.claims[0].id);
+        if (usersRes.ok) setUsersList(usersRes.d.users || []);
       })
       .catch(() => setError('Réseau indisponible.'))
       .finally(() => setLoading(false));
@@ -95,18 +107,57 @@ export default function AdminClaimsScreen({ onBack }) {
     }
   }
 
+  async function handleResetUserPassword(u) {
+    setError('');
+    setAdminNotice('');
+    try {
+      const res = await fetch(`/api/admin/users/${encodeURIComponent(u.id)}/reset-password`, {
+        method: 'POST',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Réinitialisation impossible.');
+      setAdminNotice(`Lien de réinitialisation généré pour ${u.pseudo} (${u.email}) : ${data.resetUrl}`);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleDeleteUser(u) {
+    setError('');
+    setAdminNotice('');
+    try {
+      const res = await fetch(`/api/admin/users/${encodeURIComponent(u.id)}`, {
+        method: 'DELETE',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Suppression impossible.');
+      setUsersList((prev) => prev.filter((item) => item.id !== u.id));
+      setDeleteTarget(null);
+      setAdminNotice(`Compte ${u.pseudo} supprimé définitivement.`);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   const selectedClaim = claims.find((c) => c.id === selectedId) || claims[0] || null;
   const openCount = claims.filter((c) => c.status !== 'resolved').length;
+  const filteredUsers = usersList.filter((u) => {
+    const q = userSearch.trim().toLowerCase();
+    if (!q) return true;
+    return `${u.pseudo} ${u.firstName} ${u.lastName} ${u.email}`.toLowerCase().includes(q);
+  });
 
   return (
     <div className="min-h-screen px-4 py-6 max-w-5xl mx-auto space-y-5">
-      <button
-        type="button"
-        onClick={onBack}
-        className="inline-flex items-center gap-1.5 text-xs text-muted hover:text-ink min-h-10 cursor-pointer"
-      >
-        <ArrowLeft className="w-4 h-4" /> Retour au tableau de bord
-      </button>
+      {onBack && (
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex items-center gap-1.5 text-xs text-muted hover:text-ink min-h-10 cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4" /> Retour
+        </button>
+      )}
 
       <header className="panel p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -123,23 +174,45 @@ export default function AdminClaimsScreen({ onBack }) {
           </div>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setTab('live')}
-            className={`btn-cyber px-4 min-h-10 text-xs inline-flex items-center gap-1.5 ${tab === 'live' ? 'btn-primary' : 'btn-ghost'}`}
+            className={`btn-cyber px-3.5 min-h-10 text-xs inline-flex items-center gap-1.5 ${tab === 'live' ? 'btn-primary' : 'btn-ghost'}`}
           >
             <Activity className="w-4 h-4" /> Temps réel
           </button>
           <button
             type="button"
             onClick={() => setTab('claims')}
-            className={`btn-cyber px-4 min-h-10 text-xs inline-flex items-center gap-1.5 ${tab === 'claims' ? 'btn-primary' : 'btn-ghost'}`}
+            className={`btn-cyber px-3.5 min-h-10 text-xs inline-flex items-center gap-1.5 ${tab === 'claims' ? 'btn-primary' : 'btn-ghost'}`}
           >
             <MessageSquareWarning className="w-4 h-4" /> Réclamations ({openCount})
           </button>
+          <button
+            type="button"
+            onClick={() => setTab('users')}
+            className={`btn-cyber px-3.5 min-h-10 text-xs inline-flex items-center gap-1.5 ${tab === 'users' ? 'btn-primary' : 'btn-ghost'}`}
+          >
+            <Users className="w-4 h-4" /> Utilisateurs ({usersList.length})
+          </button>
+          {onLogout && (
+            <button
+              type="button"
+              onClick={onLogout}
+              className="btn-cyber btn-ghost px-3 min-h-10 text-xs inline-flex items-center gap-1.5"
+            >
+              <LogOut className="w-3.5 h-3.5" /> Déconnexion
+            </button>
+          )}
         </div>
       </header>
+
+      {adminNotice && (
+        <div className="text-xs text-cyan bg-cyan/10 border border-cyan/30 rounded-xl px-4 py-2.5 break-all">
+          {adminNotice}
+        </div>
+      )}
 
       {error && (
         <div className="text-xs text-danger bg-danger/10 border border-danger/30 rounded-xl px-4 py-2.5">
@@ -312,6 +385,94 @@ export default function AdminClaimsScreen({ onBack }) {
               </>
             )}
           </section>
+        </div>
+      )}
+
+      {tab === 'users' && (
+        <div className="space-y-4">
+          <div className="relative">
+            <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={userSearch}
+              onChange={(e) => setUserSearch(e.target.value)}
+              placeholder="Rechercher un compte par pseudo, nom ou e-mail..."
+              className="neon-input w-full pl-10 text-xs"
+            />
+          </div>
+
+          <div className="space-y-2.5">
+            {filteredUsers.map((u) => (
+              <div key={u.id} className="panel p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <AvatarBadge avatarId={u.avatarId} size="md" />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm font-semibold text-ink">{u.pseudo}</span>
+                      {u.isAdmin && <span className="badge badge-violet">Admin global</span>}
+                      {u.mustResetPassword && <span className="badge badge-danger">MDP à réinitialiser</span>}
+                    </div>
+                    <p className="text-xs text-muted truncate">
+                      {u.firstName} {u.lastName} • {u.email} {u.phone ? `• ${u.phone}` : ''}
+                    </p>
+                  </div>
+                </div>
+
+                {!u.isAdmin && (
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleResetUserPassword(u)}
+                      className="btn-cyber btn-ghost px-3 min-h-9 text-xs inline-flex items-center gap-1.5"
+                    >
+                      <KeyRound className="w-3.5 h-3.5 text-cyan" /> Reset MDP
+                    </button>
+                    <a
+                      href={`/api/admin/users/${encodeURIComponent(u.id)}/export`}
+                      className="btn-cyber btn-ghost px-3 min-h-9 text-xs inline-flex items-center gap-1.5"
+                    >
+                      <Download className="w-3.5 h-3.5" /> Export RGPD
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(u)}
+                      className="btn-cyber btn-danger px-3 min-h-9 text-xs inline-flex items-center gap-1.5"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Supprimer
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-[2100] bg-deep/90 backdrop-blur-md flex items-center justify-center px-4"
+          onClick={() => setDeleteTarget(null)}
+        >
+          <div className="panel max-w-sm w-full p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
+            <h3 className="font-display text-base font-bold text-danger">
+              Supprimer le compte utilisateur
+            </h3>
+            <p className="text-xs text-muted leading-relaxed">
+              Confirmer la suppression définitive du compte <strong className="text-ink">{deleteTarget.pseudo}</strong> ({deleteTarget.email}) et de toutes ses données{'\u00a0'}?
+            </p>
+            <div className="flex gap-2 justify-end">
+              <button type="button" onClick={() => setDeleteTarget(null)} className="btn-cyber btn-ghost px-4 min-h-10 text-xs">
+                Annuler
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDeleteUser(deleteTarget)}
+                className="btn-cyber btn-danger px-4 min-h-10 text-xs"
+              >
+                Supprimer définitivement
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

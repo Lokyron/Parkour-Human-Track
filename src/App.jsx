@@ -315,6 +315,16 @@ function AppContent() {
     );
   }
 
+  if (user.isAdmin) {
+    return (
+      <>
+        {banner}
+        {updateBanner}
+        <AdminClaimsScreen onLogout={handleLogout} />
+      </>
+    );
+  }
+
   if (activeGameId) {
     if (activeGameIsGm) {
       return (

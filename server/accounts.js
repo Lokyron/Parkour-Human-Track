@@ -314,13 +314,19 @@ function hashToken(rawToken) {
 export function createPasswordResetToken(email) {
   const row = getUserByEmail(email);
   if (!row) return null;
+  return createPasswordResetForUserId(row.id);
+}
+
+export function createPasswordResetForUserId(userId) {
+  const user = getUserById(userId);
+  if (!user) return null;
   const rawToken = crypto.randomBytes(32).toString('base64url');
   const tokenHash = hashToken(rawToken);
   const expiresAt = Date.now() + RESET_TTL_MS;
   ensureDb()
     .prepare('INSERT INTO password_resets (tokenHash, userId, expiresAt, usedAt) VALUES (?, ?, ?, NULL)')
-    .run(tokenHash, row.id, expiresAt);
-  return { token: rawToken, user: rowToUser(row), expiresAt };
+    .run(tokenHash, user.id, expiresAt);
+  return { token: rawToken, user, expiresAt };
 }
 
 export function consumePasswordResetToken(rawToken, newPassword) {
