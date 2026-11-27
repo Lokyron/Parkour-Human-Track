@@ -35,11 +35,14 @@ import {
   checkAdminPassword,
   clearFailures,
   clearSessionCookie,
+  createToken,
   isRateLimited,
   recordFailure,
   setSessionCookie,
   userIdFromCookieHeader,
+  verifyToken,
 } from './auth.js';
+import { buildOtpAuthUri, generateTotpSecret, verifyTotp } from './totp.js';
 import {
   addClaimMessage,
   authenticateAccount,
@@ -51,9 +54,12 @@ import {
   deleteAllUserHistory,
   deleteUserAccount,
   deleteUserHistoryEntry,
+  disableTotp,
+  enableTotp,
   ensureGlobalAdmin,
   exportUserData,
   getClaimById,
+  getRawUserById,
   getUserAggregateStats,
   getUserById,
   getUserHistory,
@@ -64,6 +70,7 @@ import {
   migrateFromStore,
   purgeOldGameHistory,
   recordGameHistory,
+  setPendingTotpSecret,
   updateClaim,
   updateUserAvatar,
 } from './accounts.js';
@@ -224,6 +231,7 @@ function selfUser(u) {
     ...publicUser(u),
     email: u.email || '',
     phone: u.phone || '',
+    totpEnabled: Boolean(u.totpEnabled),
   };
 }
 
@@ -822,8 +830,67 @@ app.post('/api/auth/login', (req, res) => {
     return res.status(401).json({ error: result.error });
   }
   clearFailures(key);
+  if (result.user.isAdmin && result.user.totpEnabled) {
+    const challengeToken = createToken(`totp:${result.user.id}`, 5 * 60 * 1000);
+    return res.json({ requiresTotp: true, challengeToken });
+  }
   setSessionCookie(req, res, result.user.id, ADMIN_SESSION_MS);
   res.json({ user: selfUser(result.user) });
+});
+
+app.post('/api/auth/totp/verify', (req, res) => {
+  const key = `totp:${req.ip}`;
+  if (isRateLimited(key)) {
+    return res.status(429).json({ error: 'Trop de tentatives. Réessaie dans quelques minutes.' });
+  }
+  const { challengeToken, code } = req.body || {};
+  const uid = verifyToken(challengeToken);
+  if (!uid || !String(uid).startsWith('totp:')) {
+    recordFailure(key);
+    return res.status(401).json({ error: 'Session de vérification expirée. Reconnecte-toi.' });
+  }
+  const raw = getRawUserById(String(uid).slice(5));
+  if (!raw || !raw.totpEnabled || !verifyTotp(raw.totpSecret, code)) {
+    recordFailure(key);
+    return res.status(401).json({ error: 'Code TOTP invalide.' });
+  }
+  clearFailures(key);
+  setSessionCookie(req, res, raw.id, ADMIN_SESSION_MS);
+  res.json({ user: selfUser(getUserById(raw.id)) });
+});
+
+app.post('/api/admin/totp/setup', (req, res) => {
+  if (!req.user?.isAdmin) {
+    return res.status(403).json({ error: 'Réservé à l’administrateur global.' });
+  }
+  const secret = generateTotpSecret();
+  setPendingTotpSecret(req.user.id, secret);
+  const otpauthUri = buildOtpAuthUri({ secret, label: req.user.pseudo || 'Admin' });
+  res.json({ secret, otpauthUri });
+});
+
+app.post('/api/admin/totp/confirm', (req, res) => {
+  if (!req.user?.isAdmin) {
+    return res.status(403).json({ error: 'Réservé à l’administrateur global.' });
+  }
+  const raw = getRawUserById(req.user.id);
+  if (!raw?.totpSecret || !verifyTotp(raw.totpSecret, req.body?.code)) {
+    return res.status(400).json({ error: 'Code TOTP invalide.' });
+  }
+  const updated = enableTotp(req.user.id);
+  res.json({ ok: true, user: selfUser(updated) });
+});
+
+app.post('/api/admin/totp/disable', (req, res) => {
+  if (!req.user?.isAdmin) {
+    return res.status(403).json({ error: 'Réservé à l’administrateur global.' });
+  }
+  const raw = getRawUserById(req.user.id);
+  if (!raw?.totpSecret || !verifyTotp(raw.totpSecret, req.body?.code)) {
+    return res.status(400).json({ error: 'Code TOTP invalide pour désactiver la 2FA.' });
+  }
+  const updated = disableTotp(req.user.id);
+  res.json({ ok: true, user: selfUser(updated) });
 });
 
 app.post('/api/auth/password/forgot', (req, res) => {

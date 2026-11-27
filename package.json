@@ -14,7 +14,8 @@
     "test:zone": "node tools/test-zone.mjs",
     "test:accounts": "node tools/test-accounts.mjs",
     "test:mailer": "node tools/test-mailer.mjs",
-    "test": "npm run test:sw && npm run test:zone && npm run test:accounts && npm run test:mailer"
+    "test:totp": "node tools/test-totp.mjs",
+    "test": "npm run test:sw && npm run test:zone && npm run test:accounts && npm run test:mailer && npm run test:totp"
   },
   "dependencies": {
     "@fontsource/jetbrains-mono": "^5.3.0",

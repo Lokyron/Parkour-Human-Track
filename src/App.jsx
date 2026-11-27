@@ -320,7 +320,11 @@ function AppContent() {
       <>
         {banner}
         {updateBanner}
-        <AdminClaimsScreen onLogout={handleLogout} />
+        <AdminClaimsScreen
+          user={user}
+          onUserUpdated={(next) => setUser(next)}
+          onLogout={handleLogout}
+        />
       </>
     );
   }

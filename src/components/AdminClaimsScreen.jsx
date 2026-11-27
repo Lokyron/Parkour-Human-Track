@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { QRCodeSVG } from 'qrcode.react';
 import { io } from 'socket.io-client';
 import {
   Activity,
@@ -30,8 +31,8 @@ const GAME_STATUS = {
   finished: { label: 'Terminée', cls: 'badge-violet' },
 };
 
-export default function AdminClaimsScreen({ onBack, onLogout }) {
-  const [tab, setTab] = useState('live'); // 'live' | 'claims' | 'users'
+export default function AdminClaimsScreen({ user, onUserUpdated, onBack, onLogout }) {
+  const [tab, setTab] = useState('live'); // 'live' | 'claims' | 'users' | 'security'
   const [stats, setStats] = useState(null);
   const [claims, setClaims] = useState([]);
   const [usersList, setUsersList] = useState([]);
@@ -40,6 +41,8 @@ export default function AdminClaimsScreen({ onBack, onLogout }) {
   const [replyText, setReplyText] = useState('');
   const [adminNotice, setAdminNotice] = useState('');
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [totpSetup, setTotpSetup] = useState(null); // { secret, otpauthUri }
+  const [totpCode, setTotpCode] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -139,6 +142,59 @@ export default function AdminClaimsScreen({ onBack, onLogout }) {
     }
   }
 
+  async function handleStartTotp() {
+    setError('');
+    setAdminNotice('');
+    try {
+      const res = await fetch('/api/admin/totp/setup', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Configuration impossible.');
+      setTotpSetup(data);
+      setTotpCode('');
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleConfirmTotp(e) {
+    e.preventDefault();
+    setError('');
+    try {
+      const res = await fetch('/api/admin/totp/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: totpCode }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Code invalide.');
+      setTotpSetup(null);
+      setTotpCode('');
+      if (data.user) onUserUpdated?.(data.user);
+      setAdminNotice('Double authentification (TOTP) activée sur le compte administrateur.');
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleDisableTotp(e) {
+    e.preventDefault();
+    setError('');
+    try {
+      const res = await fetch('/api/admin/totp/disable', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: totpCode }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Code invalide.');
+      setTotpCode('');
+      if (data.user) onUserUpdated?.(data.user);
+      setAdminNotice('Double authentification (TOTP) désactivée.');
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   const selectedClaim = claims.find((c) => c.id === selectedId) || claims[0] || null;
   const openCount = claims.filter((c) => c.status !== 'resolved').length;
   const filteredUsers = usersList.filter((u) => {
@@ -195,6 +251,13 @@ export default function AdminClaimsScreen({ onBack, onLogout }) {
             className={`btn-cyber px-3.5 min-h-10 text-xs inline-flex items-center gap-1.5 ${tab === 'users' ? 'btn-primary' : 'btn-ghost'}`}
           >
             <Users className="w-4 h-4" /> Utilisateurs ({usersList.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('security')}
+            className={`btn-cyber px-3.5 min-h-10 text-xs inline-flex items-center gap-1.5 ${tab === 'security' ? 'btn-primary' : 'btn-ghost'}`}
+          >
+            <KeyRound className="w-4 h-4" /> 2FA ({user?.totpEnabled ? 'ON' : 'OFF'})
           </button>
           {onLogout && (
             <button
@@ -446,6 +509,82 @@ export default function AdminClaimsScreen({ onBack, onLogout }) {
             ))}
           </div>
         </div>
+      )}
+
+      {tab === 'security' && (
+        <section className="panel p-5 space-y-4 max-w-lg">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-display text-sm font-bold text-ink">
+              Double authentification administrateur (TOTP)
+            </h2>
+            <span className={`badge ${user?.totpEnabled ? 'badge-cyan' : 'badge-muted'}`}>
+              {user?.totpEnabled ? 'Activée' : 'Désactivée'}
+            </span>
+          </div>
+
+          {!user?.totpEnabled && !totpSetup && (
+            <div className="space-y-3">
+              <p className="text-xs text-muted leading-relaxed">
+                Protège le compte administrateur avec un code à 6 chiffres (Google Authenticator, FreeOTP, 1Password, Authy...).
+              </p>
+              <button type="button" onClick={handleStartTotp} className="btn-cyber btn-primary px-4 min-h-10 text-xs">
+                Activer la 2FA (TOTP)
+              </button>
+            </div>
+          )}
+
+          {totpSetup && (
+            <form onSubmit={handleConfirmTotp} className="space-y-4">
+              <p className="text-xs text-muted">
+                Scanne ce QR code dans ton application d’authentification, puis saisis le code à 6 chiffres pour confirmer.
+              </p>
+              <div className="bg-white p-3 rounded-xl inline-block">
+                <QRCodeSVG value={totpSetup.otpauthUri} size={180} />
+              </div>
+              <p className="text-[11px] text-muted font-tech break-all">
+                Clé manuelle{'\u00a0'}: <span className="text-cyan">{totpSetup.secret}</span>
+              </p>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
+                  placeholder="Code 6 chiffres"
+                  className="neon-input flex-1 text-xs font-tech tracking-widest"
+                  required
+                />
+                <button type="submit" className="btn-cyber btn-primary px-4 min-h-10 text-xs">
+                  Confirmer
+                </button>
+              </div>
+            </form>
+          )}
+
+          {user?.totpEnabled && (
+            <form onSubmit={handleDisableTotp} className="space-y-3 pt-2 border-t border-violet/20">
+              <p className="text-xs text-muted">
+                Pour désactiver la 2FA, saisis un code TOTP valide.
+              </p>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
+                  placeholder="Code 6 chiffres"
+                  className="neon-input flex-1 text-xs font-tech tracking-widest"
+                  required
+                />
+                <button type="submit" className="btn-cyber btn-danger px-4 min-h-10 text-xs">
+                  Désactiver la 2FA
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
       )}
 
       {deleteTarget && (

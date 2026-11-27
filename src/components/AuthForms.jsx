@@ -35,6 +35,8 @@ export default function AuthForms({
   // Connexion
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [totpChallenge, setTotpChallenge] = useState('');
+  const [totpCode, setTotpCode] = useState('');
 
   // Inscription
   const [firstName, setFirstName] = useState('');
@@ -90,6 +92,29 @@ export default function AuthForms({
     setLoading(true);
     try {
       const data = await post('/api/auth/login', { identifier, password });
+      if (data.requiresTotp && data.challengeToken) {
+        setTotpChallenge(data.challengeToken);
+        setTotpCode('');
+        setMode('totp');
+        return;
+      }
+      await joinIfNeeded(data.user);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleTotpVerify(e) {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      const data = await post('/api/auth/totp/verify', {
+        challengeToken: totpChallenge,
+        code: totpCode,
+      });
       await joinIfNeeded(data.user);
     } catch (err) {
       setError(err.message);
@@ -279,6 +304,48 @@ export default function AuthForms({
             </button>
             <button type="button" onClick={() => switchMode('register')} className="text-cyan hover:underline cursor-pointer">
               Créer un compte
+            </button>
+          </div>
+        </form>
+      )}
+
+      {mode === 'totp' && (
+        <form onSubmit={handleTotpVerify} className="panel animate-fade-in p-5 space-y-4">
+          <div className="flex items-center gap-2 text-violet">
+            <Shield className="w-4 h-4" />
+            <h2 className="font-display text-sm font-semibold tracking-wider text-ink">
+              Double authentification (TOTP)
+            </h2>
+          </div>
+          <p className="text-xs text-muted">
+            Saisis le code à 6 chiffres généré par ton application d’authentification.
+          </p>
+          <div>
+            <label className="block text-xs font-medium text-muted mb-1">Code à 6 chiffres *</label>
+            <input
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]{6}"
+              maxLength={6}
+              value={totpCode}
+              onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
+              placeholder="000000"
+              className={`${inputClass} font-tech text-center tracking-[0.4em] text-lg`}
+              autoFocus
+              required
+            />
+          </div>
+          {error && (
+            <div className="text-xs text-danger bg-danger/10 border border-danger/30 rounded-xl px-3 py-2">
+              {error}
+            </div>
+          )}
+          <button type="submit" disabled={loading} className="btn-cyber btn-primary w-full min-h-11 disabled:opacity-50">
+            {loading ? 'Vérification...' : 'Valider le code'}
+          </button>
+          <div className="text-center text-xs">
+            <button type="button" onClick={() => switchMode('login')} className="text-muted hover:text-ink cursor-pointer">
+              Retour à la connexion
             </button>
           </div>
         </form>

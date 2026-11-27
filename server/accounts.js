@@ -70,10 +70,16 @@ function ensureDb(dbPath) {
       createdAt INTEGER NOT NULL
     );
   `);
-  // Migration douce : ajouter avatarId si la base existait déjà avant cette colonne.
+  // Migration douce : ajouter avatarId et colonnes TOTP si la base existait déjà.
   const cols = db.prepare('PRAGMA table_info(users)').all();
   if (!cols.some((c) => c.name === 'avatarId')) {
     db.exec("ALTER TABLE users ADD COLUMN avatarId TEXT NOT NULL DEFAULT 'ghost'");
+  }
+  if (!cols.some((c) => c.name === 'totpSecret')) {
+    db.exec('ALTER TABLE users ADD COLUMN totpSecret TEXT');
+  }
+  if (!cols.some((c) => c.name === 'totpEnabled')) {
+    db.exec('ALTER TABLE users ADD COLUMN totpEnabled INTEGER NOT NULL DEFAULT 0');
   }
   db.exec(`
 
@@ -212,6 +218,7 @@ function rowToUser(row) {
     mustResetPassword: Boolean(row.mustResetPassword),
     emailVerifiedAt: row.emailVerifiedAt || null,
     avatarId: row.avatarId || 'ghost',
+    totpEnabled: Boolean(row.totpEnabled),
     createdAt: row.createdAt,
     guest: false,
   };
@@ -508,7 +515,14 @@ export function ensureGlobalAdmin({
 } = {}) {
   const d = ensureDb();
   const existing = d.prepare('SELECT * FROM users WHERE isAdmin = 1 LIMIT 1').get();
-  if (existing) return rowToUser(existing);
+  if (existing) {
+    if (password && String(password).trim() && !verifyPassword(String(password), existing)) {
+      const { hash, salt, params } = hashPassword(String(password));
+      d.prepare('UPDATE users SET passwordHash = ?, passwordSalt = ?, passwordParams = ?, mustResetPassword = 0 WHERE id = ?')
+        .run(hash, salt, params, existing.id);
+    }
+    return getUserById(existing.id);
+  }
   if (!password || !String(password).trim()) return null;
 
   const cleanEmail = String(email).trim().toLowerCase();
@@ -649,6 +663,31 @@ export function exportUserData(userId) {
     gameHistory: getUserHistory(userId, 1000),
     claims: listUserClaims(userId),
   };
+}
+
+export function getRawUserById(userId) {
+  if (!userId) return null;
+  return ensureDb().prepare('SELECT * FROM users WHERE id = ?').get(userId) || null;
+}
+
+export function setPendingTotpSecret(userId, secret) {
+  ensureDb()
+    .prepare('UPDATE users SET totpSecret = ?, totpEnabled = 0 WHERE id = ?')
+    .run(secret, userId);
+}
+
+export function enableTotp(userId) {
+  ensureDb()
+    .prepare('UPDATE users SET totpEnabled = 1 WHERE id = ?')
+    .run(userId);
+  return getUserById(userId);
+}
+
+export function disableTotp(userId) {
+  ensureDb()
+    .prepare('UPDATE users SET totpSecret = NULL, totpEnabled = 0 WHERE id = ?')
+    .run(userId);
+  return getUserById(userId);
 }
 
 export function deleteUserAccount(userId) {
