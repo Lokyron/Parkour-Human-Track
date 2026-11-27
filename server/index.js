@@ -28,6 +28,7 @@ import {
 } from './rules.js';
 import { appendTracePoint, deleteTraces, flushTraces, purgeOldTraces, readTraces, readTracesSync } from './traces.js';
 import { ackAlert, getPendingAlertsForUser, pushAlert, summarizeAlertsForGm } from './alerts.js';
+import { sendMail } from './mailer.js';
 import {
   ADMIN_SESSION_MS,
   PLAYER_SESSION_MS,
@@ -734,6 +735,11 @@ app.post('/api/auth/register', (req, res) => {
   }
   clearFailures(key);
   setSessionCookie(req, res, result.user.id, ADMIN_SESSION_MS);
+  sendMail({
+    to: result.user.email,
+    template: 'welcome',
+    params: { pseudo: result.user.pseudo, firstName: result.user.firstName },
+  });
   res.status(201).json({ user: selfUser(result.user) });
 });
 
@@ -762,7 +768,15 @@ app.post('/api/auth/password/forgot', (req, res) => {
   const created = createPasswordResetToken(req.body?.email);
   if (created) {
     const origin = (process.env.PUBLIC_ORIGIN || '').trim() || `http://localhost:${PORT}`;
-    console.log(`[auth] Lien de réinitialisation pour ${created.user.email} : ${origin}/?reset=${created.token}`);
+    sendMail({
+      to: created.user.email,
+      template: 'password-reset',
+      params: {
+        pseudo: created.user.pseudo,
+        firstName: created.user.firstName,
+        resetUrl: `${origin}/?reset=${created.token}`,
+      },
+    });
   }
   res.json({
     ok: true,
