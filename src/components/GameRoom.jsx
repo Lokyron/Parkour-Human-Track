@@ -33,6 +33,7 @@ import {
   VideoOff,
 } from 'lucide-react';
 import { useRtcStar } from '../hooks/useRtcStar.js';
+import ConfirmButton from './ConfirmButton.jsx';
 import GameMap from './GameMap.jsx';
 import SettingsPanel, { FeedbackToggle } from './SettingsPanel.jsx';
 import EndStats, { normalizeTraces, traceColor } from './EndStats.jsx';
@@ -1101,13 +1102,14 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
             <Radio className="w-3.5 h-3.5" />
             Ping maintenant
           </button>
-          <button
-            onClick={() => socket?.emit('game:finish', { gameId })}
-            className="btn-cyber btn-ghost inline-flex items-center gap-1.5 min-h-[44px] px-3 text-xs"
+          <ConfirmButton
+            onConfirm={() => socket?.emit('game:finish', { gameId })}
+            confirmLabel="Confirmer la fin ?"
+            className="btn-cyber btn-ghost inline-flex items-center gap-1.5 min-h-[44px] px-3 text-xs border-danger/40 text-danger"
           >
             <Flag className="w-3.5 h-3.5" />
             Terminer la partie
-          </button>
+          </ConfirmButton>
         </div>
       )}
 
@@ -1530,19 +1532,35 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
                       <span className="badge badge-muted">{outcomeOf(p)}</span>
                     )}
                     {game.status === 'running' && isOrganizer && !p.extracted && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          socket?.emit('player:setEliminated', {
-                            gameId,
-                            targetUserId: p.userId,
-                            eliminated: !p.eliminated,
-                          })
-                        }
-                        className="btn-cyber btn-ghost min-h-[36px] px-2.5 text-[11px]"
-                      >
-                        {p.eliminated ? 'Remettre en jeu' : 'Éliminer'}
-                      </button>
+                      p.eliminated ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            socket?.emit('player:setEliminated', {
+                              gameId,
+                              targetUserId: p.userId,
+                              eliminated: false,
+                            })
+                          }
+                          className="btn-cyber btn-ghost min-h-[36px] px-2.5 text-[11px]"
+                        >
+                          Remettre en jeu
+                        </button>
+                      ) : (
+                        <ConfirmButton
+                          onConfirm={() =>
+                            socket?.emit('player:setEliminated', {
+                              gameId,
+                              targetUserId: p.userId,
+                              eliminated: true,
+                            })
+                          }
+                          confirmLabel="Confirmer ?"
+                          className="btn-cyber btn-ghost min-h-[36px] px-2.5 text-[11px] text-danger border-danger/40"
+                        >
+                          Éliminer
+                        </ConfirmButton>
+                      )
                     )}
                     {isOrganizer && game.status === 'lobby' && p.userId !== user.id && !p.guest && (
                       <button

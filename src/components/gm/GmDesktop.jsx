@@ -18,6 +18,7 @@ import {
   Eye,
   X,
 } from 'lucide-react';
+import ConfirmButton from '../ConfirmButton.jsx';
 import GameMap from '../GameMap.jsx';
 import SettingsPanel from '../SettingsPanel.jsx';
 
@@ -261,9 +262,13 @@ export default function GmDesktop({
                           <RotateCcw className="w-3 h-3" /> Réintégrer
                         </button>
                       ) : (
-                        <button type="button" onClick={() => actions.eliminatePlayer(p.userId)} className="btn-cyber btn-danger px-2.5 min-h-8 text-[11px]">
+                        <ConfirmButton
+                          onConfirm={() => actions.eliminatePlayer(p.userId)}
+                          confirmLabel="Confirmer ?"
+                          className="btn-cyber btn-danger px-2.5 min-h-8 text-[11px]"
+                        >
                           <UserX className="w-3 h-3" /> Éliminer
-                        </button>
+                        </ConfirmButton>
                       )
                     )}
                     {game.status === 'lobby' && (
@@ -321,9 +326,15 @@ export default function GmDesktop({
                   <Shrink className="w-4 h-4" /> Réduire la zone
                 </button>
               </div>
-              <button type="button" onClick={actions.finishGame} className="btn-cyber btn-danger w-full min-h-10 text-xs">
-                <Square className="w-4 h-4" /> Arrêter la partie
-              </button>
+              <div className="pt-2.5 border-t border-danger/25">
+                <ConfirmButton
+                  onConfirm={actions.finishGame}
+                  confirmLabel="Confirmer l’arrêt ?"
+                  className="btn-cyber btn-danger w-full min-h-10 text-xs"
+                >
+                  <Square className="w-4 h-4" /> Arrêter la partie
+                </ConfirmButton>
+              </div>
             </div>
           )}
 

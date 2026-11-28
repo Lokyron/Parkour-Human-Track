@@ -1,0 +1,1102 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Parkour Human Track — Maquettes Review UI/UX & Accessibilité</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Orbitron:wght@600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #05050d;
+      --panel: rgba(12, 14, 28, 0.94);
+      --panel-solid: #0c0e1c;
+      --border: rgba(0, 229, 255, 0.25);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --cyan: #00e5ff;
+      --cyan-dark: #00b8d4;
+      --violet: #a855f7;
+      --danger: #e11d48;
+      --danger-bright: #ff2a5f;
+      --amber: #f59e0b;
+      --green: #10b981;
+      --role-accent: #ff2a5f;
+      --role-gradient: linear-gradient(135deg, #ff2a5f, #ec4899, #ff6b2b);
+      --role-text-on-accent: #05050d;
+    }
+
+    body.role-hunter {
+      --role-accent: #00e5ff;
+      --role-gradient: linear-gradient(135deg, #00e5ff, #38bdf8);
+      --role-text-on-accent: #05050d;
+    }
+
+    body.sunlight {
+      --bg: #0b0e18;
+      --panel: #111626;
+      --panel-solid: #111626;
+      --border: rgba(255, 255, 255, 0.38);
+      --text: #ffffff;
+      --muted: #cbd5e1;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: radial-gradient(circle at 20% 0%, rgba(0, 229, 255, 0.08), transparent 45%),
+                  radial-gradient(circle at 80% 100%, rgba(168, 85, 247, 0.08), transparent 45%),
+                  var(--bg);
+      color: var(--text);
+      font-family: 'Space Grotesk', system-ui, sans-serif;
+      font-size: 14px;
+      line-height: 1.45;
+      min-height: 100vh;
+    }
+
+    .font-display { font-family: 'Orbitron', sans-serif; }
+    .font-mono { font-family: 'JetBrains Mono', monospace; }
+
+    /* Top Review Toolbar */
+    .review-bar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(5, 5, 13, 0.96);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .review-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .review-brand h1 {
+      margin: 0;
+      font-size: 16px;
+      letter-spacing: 0.04em;
+      color: var(--cyan);
+    }
+    .review-badge {
+      font-size: 12px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: rgba(0, 229, 255, 0.14);
+      border: 1px solid rgba(0, 229, 255, 0.4);
+      color: var(--cyan);
+      font-weight: 600;
+    }
+
+    .tab-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .tab-btn {
+      min-height: 44px;
+      padding: 8px 14px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .tab-btn:hover { border-color: var(--cyan); }
+    .tab-btn[aria-selected="true"] {
+      background: var(--cyan);
+      color: #05050d;
+      border-color: var(--cyan);
+    }
+
+    .controls-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .toggle-btn {
+      min-height: 44px;
+      padding: 6px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      background: var(--panel-solid);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .toggle-btn.active {
+      border-color: var(--amber);
+      background: rgba(245, 158, 11, 0.18);
+      color: #fde68a;
+    }
+
+    /* Main Container */
+    .container {
+      max-width: 1260px;
+      margin: 0 auto;
+      padding: 24px 20px 60px;
+    }
+
+    .view-panel { display: none; }
+    .view-panel.active { display: block; }
+
+    .section-intro {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px 20px;
+      margin-bottom: 24px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+    }
+    .section-intro h2 {
+      margin: 0 0 6px;
+      font-size: 18px;
+      color: #fff;
+    }
+    .section-intro p {
+      margin: 0;
+      color: var(--muted);
+      max-width: 760px;
+    }
+
+    .pill-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .fix-pill {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 8px;
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(16, 185, 129, 0.4);
+      color: #6ee7b7;
+      font-weight: 600;
+    }
+
+    /* Phone Frame Comparison */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 28px;
+      align-items: start;
+    }
+
+    .device-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    .device-label {
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      padding: 6px 14px;
+      border-radius: 999px;
+    }
+    .label-before {
+      background: rgba(225, 29, 72, 0.16);
+      border: 1px solid rgba(225, 29, 72, 0.5);
+      color: #fda4af;
+    }
+    .label-after {
+      background: rgba(16, 185, 129, 0.16);
+      border: 1px solid rgba(16, 185, 129, 0.5);
+      color: #6ee7b7;
+    }
+
+    .phone {
+      width: 375px;
+      max-width: 100%;
+      height: 740px;
+      border-radius: 36px;
+      border: 3px solid #262b44;
+      background: var(--bg);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+
+    .phone-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    /* Simulated Legacy Blocks (Before) */
+    .legacy-card {
+      background: rgba(12, 14, 28, 0.85);
+      border: 1px solid rgba(255, 42, 95, 0.35);
+      border-radius: 12px;
+      padding: 10px 12px;
+    }
+    .legacy-muted { font-size: 10px; color: rgba(148, 163, 184, 0.6); text-transform: uppercase; }
+    .legacy-btn-bad {
+      background: linear-gradient(135deg, #ff2a5f, #ec4899, #ff6b2b);
+      color: #ffffff;
+      border: none;
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-weight: 700;
+      font-size: 13px;
+      width: 100%;
+    }
+    .callout-problem {
+      background: rgba(225, 29, 72, 0.14);
+      border-left: 3px solid var(--danger-bright);
+      padding: 8px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      color: #fecdd3;
+    }
+
+    /* New Map-First HUD (After) */
+    .hud-top {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 10;
+    }
+    .hud-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .role-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 8px;
+      background: var(--role-gradient);
+      color: var(--role-text-on-accent);
+      font-weight: 700;
+      font-size: 12px;
+      letter-spacing: 0.04em;
+    }
+    .status-chip {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 8px;
+      border-radius: 8px;
+      background: rgba(16, 185, 129, 0.16);
+      border: 1px solid rgba(16, 185, 129, 0.45);
+      color: #6ee7b7;
+    }
+    .status-chip.offline {
+      background: rgba(245, 158, 11, 0.2);
+      border-color: var(--amber);
+      color: #fde68a;
+    }
+    .hud-metrics {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+    .metric-box {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 8px;
+      padding: 6px 8px;
+      text-align: center;
+    }
+    .metric-label { font-size: 12px; color: var(--muted); display: block; }
+    .metric-val { font-size: 15px; font-weight: 700; color: #fff; }
+
+    /* Simulated Map Area */
+    .map-stage {
+      flex: 1;
+      position: relative;
+      background:
+        radial-gradient(circle at 52% 48%, rgba(0, 229, 255, 0.14) 0%, rgba(0, 229, 255, 0.04) 38%, transparent 39%),
+        linear-gradient(rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+        #0c1622;
+      background-size: 100% 100%, 32px 32px, 32px 32px, 100% 100%;
+      overflow: hidden;
+    }
+    .map-stage.osm-mode {
+      background:
+        radial-gradient(circle at 52% 48%, rgba(37, 99, 235, 0.18) 0%, rgba(37, 99, 235, 0.06) 38%, transparent 39%),
+        linear-gradient(rgba(15, 23, 42, 0.12) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(15, 23, 42, 0.12) 1px, transparent 1px),
+        #cbd5e1;
+      background-size: 100% 100%, 32px 32px, 32px 32px, 100% 100%;
+    }
+    .zone-ring {
+      position: absolute;
+      width: 220px;
+      height: 220px;
+      border-radius: 50%;
+      border: 2px dashed var(--cyan);
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+    .player-dot {
+      position: absolute;
+      top: 48%;
+      left: 52%;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--role-accent);
+      border: 3px solid #fff;
+      box-shadow: 0 0 0 12px rgba(255, 42, 95, 0.22);
+      transform: translate(-50%, -50%);
+    }
+    body.role-hunter .player-dot {
+      box-shadow: 0 0 0 12px rgba(0, 229, 255, 0.25);
+    }
+
+    .map-controls-right {
+      position: absolute;
+      right: 12px;
+      bottom: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .map-controls-top {
+      position: absolute;
+      right: 12px;
+      top: 12px;
+      display: flex;
+      gap: 6px;
+    }
+    .map-fab {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 10px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: rgba(5, 5, 13, 0.92);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.45);
+    }
+    .map-fab:hover { border-color: var(--cyan); }
+
+    .non-blocking-banner {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      right: 120px;
+      background: rgba(17, 22, 38, 0.95);
+      border: 1px solid var(--amber);
+      color: #fde68a;
+      padding: 6px 10px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    /* Thumb-Zone Action Bar */
+    .thumb-bar {
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+      display: grid;
+      grid-template-columns: 1.5fr 1fr 1fr auto;
+      gap: 8px;
+      align-items: center;
+    }
+    .btn-primary-fixed {
+      min-height: 46px;
+      border: none;
+      border-radius: 12px;
+      background: var(--role-gradient);
+      color: var(--role-text-on-accent);
+      font-family: inherit;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+      padding: 0 12px;
+    }
+    .btn-secondary-fixed {
+      min-height: 46px;
+      border-radius: 12px;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      background: rgba(255, 255, 255, 0.06);
+      color: #fff;
+      font-family: inherit;
+      font-weight: 600;
+      font-size: 12px;
+      cursor: pointer;
+      padding: 0 8px;
+    }
+    .btn-sos-fixed {
+      min-width: 48px;
+      min-height: 46px;
+      border-radius: 12px;
+      border: none;
+      background: #e11d48;
+      color: #ffffff;
+      font-family: inherit;
+      font-weight: 800;
+      font-size: 13px;
+      cursor: pointer;
+      padding: 0 12px;
+    }
+
+    /* Dashboard & Forms Mockup */
+    .card-ui {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+    }
+    .card-ui h3 {
+      margin: 0 0 8px;
+      font-size: 15px;
+      color: #fff;
+    }
+    .input-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .input-group label {
+      font-size: 13px;
+      font-weight: 600;
+      color: #e2e8f0;
+    }
+    .accessible-input {
+      min-height: 44px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.45);
+      background: #070914;
+      color: #fff;
+      font-family: inherit;
+      font-size: 14px;
+      width: 100%;
+    }
+    .accessible-input::placeholder {
+      color: #94a3b8;
+      opacity: 1;
+    }
+    .accessible-input:focus {
+      outline: 2px solid var(--cyan);
+      outline-offset: 2px;
+    }
+
+    .bottom-nav-4 {
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      padding: 6px 8px;
+      gap: 4px;
+    }
+    .bnav-item {
+      min-height: 46px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      border-radius: 10px;
+      cursor: pointer;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+    }
+    .bnav-item[aria-current="page"] {
+      color: var(--cyan);
+      background: rgba(0, 229, 255, 0.12);
+    }
+    .badge-dot {
+      position: absolute;
+      top: 4px;
+      right: 16px;
+      background: #e11d48;
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      min-width: 18px;
+      height: 18px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 5px;
+    }
+
+    /* SOS Banner */
+    .sos-global {
+      background: #9f1239;
+      border-bottom: 2px solid #fb7185;
+      color: #fff;
+      padding: 8px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .sos-global button {
+      min-height: 36px;
+      padding: 4px 10px;
+      border-radius: 8px;
+      border: 1px solid #fff;
+      background: #fff;
+      color: #881337;
+      font-weight: 700;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    /* Contrast & A11y Matrix */
+    .a11y-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 18px;
+    }
+    .compare-row {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 14px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+    }
+    .ratio-tag {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 6px;
+      display: inline-block;
+    }
+    .ratio-fail { background: rgba(225, 29, 72, 0.2); color: #fda4af; }
+    .ratio-pass { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; }
+
+    /* Modal Preview */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 5, 13, 0.85);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 100;
+    }
+    .modal-backdrop.open { display: flex; }
+    .qr-modal {
+      background: #ffffff;
+      color: #05050d;
+      border-radius: 20px;
+      padding: 24px;
+      max-width: 340px;
+      width: 100%;
+      text-align: center;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7);
+    }
+    .qr-box {
+      width: 180px;
+      height: 180px;
+      margin: 14px auto;
+      background: repeating-conic-gradient(#05050d 0% 25%, #fff 0% 50%) 50% / 24px 24px;
+      border: 6px solid #05050d;
+      border-radius: 12px;
+    }
+    .qr-code-text {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      background: #f1f5f9;
+      padding: 8px 12px;
+      border-radius: 8px;
+      display: inline-block;
+      margin-bottom: 14px;
+    }
+  </style>
+</head>
+<body class="role-hunted">
+
+  <header class="review-bar">
+    <div class="review-brand">
+      <h1 class="font-display">PARKOUR HUMAN TRACK</h1>
+      <span class="review-badge">Maquettes UX &amp; Accessibilité</span>
+    </div>
+
+    <nav class="tab-strip" role="tablist" aria-label="Vues de la revue UX">
+      <button class="tab-btn" role="tab" aria-selected="true" data-tab="ingame">1. Jeu Mobile (Map-First)</button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="onboarding">2. Accueil &amp; Formulaires</button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="gm">3. GM Mobile &amp; SOS</button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="a11y">4. Contraste &amp; WCAG</button>
+    </nav>
+
+    <div class="controls-strip">
+      <button type="button" class="toggle-btn" id="toggleRole">Rôle : <strong id="roleLabel">Chassé</strong></button>
+      <button type="button" class="toggle-btn" id="toggleSun">☀️ Mode Plein Soleil</button>
+    </div>
+  </header>
+
+  <main class="container">
+
+    <!-- VUE 1 : IN-GAME MAP-FIRST -->
+    <section id="tab-ingame" class="view-panel active">
+      <div class="section-intro">
+        <div>
+          <h2>1. Expérience Mobile en jeu : « Map-First » &amp; Zone du Pouce</h2>
+          <p>En course en extérieur, la carte et les actions vitales (QR, PTT, Recentrer, SOS) doivent être accessibles sans scroller ni plisser les yeux.</p>
+        </div>
+        <div class="pill-list">
+          <span class="fix-pill">Carte 55%+ visible d'emblée</span>
+          <span class="fix-pill">Contraste bouton Chassé &gt; 6.5:1</span>
+          <span class="fix-pill">Boutons ≥ 44×44 px</span>
+          <span class="fix-pill">Reconnexion non-bloquante</span>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <!-- AVANT -->
+        <div class="device-wrap">
+          <span class="device-label label-before">Avant (Actuel — GameRoom.jsx)</span>
+          <div class="phone">
+            <div class="phone-scroll">
+              <div class="callout-problem">⚠️ <strong>Problème :</strong> 11 blocs empilés repoussent la carte hors de l'écran.</div>
+              <div class="legacy-card">
+                <div class="legacy-muted">Header + GPS inactif (grisé)</div>
+                <strong style="font-size:15px;">Partie #XK92 — Chasse</strong>
+              </div>
+              <div class="legacy-card" style="border-color: #ff2a5f;">
+                <div style="font-weight:700; color:#ff2a5f;">VOUS ÊTES CHASSÉ</div>
+                <div style="font-size:12px; color:#94a3b8;">Esquivez les chasseurs et rejoignez le point d'extraction (affiché même si désactivé)</div>
+              </div>
+              <div class="legacy-card">
+                <div class="legacy-muted">Rangée de badges (rôle répété 3×)</div>
+                <span style="font-size:11px; color:#cbd5e1;">Tu es chassé • Hors zone • Ping 45s</span>
+              </div>
+              <div class="legacy-card">
+                <div class="legacy-muted">Mon QR de capture (replié dans &lt;details&gt;)</div>
+                <button class="legacy-btn-bad" type="button">Afficher mon QR (contraste 3.5:1 ⚠️)</button>
+              </div>
+              <div class="legacy-card">
+                <div class="legacy-muted">Grille HUD 4 tuiles (police 9.9px)</div>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:6px;">
+                  <div style="background:#0a0d1a; padding:8px; border-radius:8px; font-size:12px;">Chrono 18:42</div>
+                  <div style="background:#0a0d1a; padding:8px; border-radius:8px; font-size:12px;">Ping 00:45</div>
+                </div>
+              </div>
+              <div class="legacy-card">
+                <div class="legacy-muted">Radio GM + Liste Joueurs + Inviter…</div>
+                <div style="font-size:12px; color:#94a3b8; margin-top:4px;">↓ Il faut scroller ~500px pour voir la carte ↓</div>
+              </div>
+              <div class="callout-problem">⚠️ Si Socket.IO coupe brièvement, un écran d'erreur remplace toute la partie.</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- APRÈS -->
+        <div class="device-wrap">
+          <span class="device-label label-after">Après (Proposé — Map-First)</span>
+          <div class="phone">
+            <!-- HUD Compact Haut -->
+            <div class="hud-top">
+              <div class="hud-row">
+                <span class="role-chip" id="hudRoleChip">🎯 CHASSÉ</span>
+                <span class="status-chip">Zone OK • GPS ±6m</span>
+              </div>
+              <div class="hud-metrics">
+                <div class="metric-box">
+                  <span class="metric-label">Temps</span>
+                  <span class="metric-val font-mono">18:42</span>
+                </div>
+                <div class="metric-box">
+                  <span class="metric-label">Prochain ping</span>
+                  <span class="metric-val font-mono">00:45</span>
+                </div>
+                <div class="metric-box">
+                  <span class="metric-label">Restants</span>
+                  <span class="metric-val font-mono">3 / 6</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Carte Permanente -->
+            <div class="map-stage" id="mapStage">
+              <div class="non-blocking-banner" role="status">
+                ⚠️ Signal faible — reconnexion en cours…
+              </div>
+              <div class="map-controls-top">
+                <button type="button" class="map-fab" id="toggleMapLayer" title="Basculer Satellite / Plan">🗺️ Plan</button>
+              </div>
+              <div class="zone-ring"></div>
+              <div class="player-dot" title="Ma position"></div>
+              <div class="map-controls-right">
+                <button type="button" class="map-fab" aria-label="Cadrer toute la zone">⛶</button>
+                <button type="button" class="map-fab" aria-label="Recentrer sur ma position">📍</button>
+              </div>
+            </div>
+
+            <!-- Barre d'actions Zone du Pouce (SOS isolé à droite) -->
+            <div class="thumb-bar" style="grid-template-columns: 1.5fr 1fr 1fr 1px auto;">
+              <button type="button" class="btn-primary-fixed" id="openQrModalBtn">Mon QR / Code</button>
+              <button type="button" class="btn-secondary-fixed">🎙️ Radio</button>
+              <button type="button" class="btn-secondary-fixed">👥 Joueurs</button>
+              <span aria-hidden="true" style="width:1px; height:28px; background:rgba(225,29,72,0.45);"></span>
+              <button type="button" class="btn-sos-fixed" id="playerSosBtn" aria-label="Envoyer une alerte SOS (confirmation requise)">SOS</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VUE 2 : ONBOARDING & DASHBOARD -->
+    <section id="tab-onboarding" class="view-panel">
+      <div class="section-intro">
+        <div>
+          <h2>2. Accueil Mobile, Parcours d'entrée &amp; Formulaires Accessibles</h2>
+          <p>Suppression de l'écran d'accueil vide pour les joueurs, reprise directe d'une partie en cours, labels liés (`htmlFor`) et placeholders lisibles.</p>
+        </div>
+        <div class="pill-list">
+          <span class="fix-pill">Accueil jamais vide</span>
+          <span class="fix-pill">Reprise partie en cours</span>
+          <span class="fix-pill">Labels &amp; Autocomplete</span>
+          <span class="fix-pill">Switch Invité ↔ Connexion</span>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="device-wrap">
+          <span class="device-label label-after">Dashboard Joueur (Accueil unifié)</span>
+          <div class="phone">
+            <div class="phone-scroll" style="gap:14px;">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <strong class="font-display" style="color:var(--cyan);">ACCUEIL</strong>
+                <span style="font-size:12px; color:var(--muted);">Théo • Participant</span>
+              </div>
+
+              <!-- Partie en cours -->
+              <div class="card-ui" style="border-color: var(--cyan); background: rgba(0, 229, 255, 0.08);">
+                <div style="font-size:12px; color:var(--cyan); font-weight:700; margin-bottom:4px;">● PARTIE EN COURS</div>
+                <h3>Chasse Parc de Sceaux</h3>
+                <p style="margin:0 0 10px; font-size:13px; color:var(--muted);">Rôle : Chasseur • 14:20 restantes</p>
+                <button type="button" class="btn-primary-fixed" style="width:100%; background: var(--cyan); color:#05050d;">Reprendre la partie</button>
+              </div>
+
+              <!-- Rejoindre directement depuis l'accueil -->
+              <div class="card-ui">
+                <h3>Rejoindre une partie</h3>
+                <div class="input-group">
+                  <label for="mock-code">Code de partie (4 à 6 caractères)</label>
+                  <input id="mock-code" class="accessible-input font-mono" type="text" placeholder="Ex : XK92" autocomplete="off" />
+                </div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
+                  <button type="button" class="btn-secondary-fixed" style="min-height:44px;">📷 Scanner QR</button>
+                  <button type="button" class="btn-primary-fixed" style="min-height:44px; background:var(--cyan); color:#05050d;">Rejoindre</button>
+                </div>
+              </div>
+
+              <!-- Explication Organisateur (fini le cul-de-sac) -->
+              <div class="card-ui" style="border-color: rgba(168, 85, 247, 0.4);">
+                <h3>Organiser une partie</h3>
+                <p style="margin:0 0 10px; font-size:13px; color:var(--muted);">Votre compte est actuellement en mode <strong>Participant</strong>. Demandez l'accès Game Master pour créer des zones et animer des parties.</p>
+                <button type="button" class="btn-secondary-fixed" style="width:100%; min-height:44px; border-color:var(--violet); color:#e9d5ff;">Demander le statut Organisateur</button>
+              </div>
+            </div>
+
+            <nav class="bottom-nav-4" aria-label="Navigation principale">
+              <button class="bnav-item" aria-current="page">🏠<span>Accueil</span></button>
+              <button class="bnav-item">🎯<span>Rejoindre</span></button>
+              <button class="bnav-item">📜<span>Historique</span></button>
+              <button class="bnav-item">👤<span>Compte</span></button>
+            </nav>
+          </div>
+        </div>
+
+        <div class="device-wrap">
+          <span class="device-label label-after">Formulaire Auth Corrigé</span>
+          <div class="phone">
+            <div class="phone-scroll" style="gap:14px;">
+              <h3 class="font-display" style="margin:4px 0; color:var(--cyan);">REJOINDRE EN INVITÉ</h3>
+              <div class="card-ui">
+                <div class="input-group">
+                  <label for="guest-name">Pseudo visible en partie</label>
+                  <input id="guest-name" class="accessible-input" type="text" placeholder="Ex : ShadowRunner" autocomplete="nickname" />
+                </div>
+                <div class="input-group">
+                  <label for="guest-code">Code d'invitation</label>
+                  <input id="guest-code" class="accessible-input font-mono" type="text" placeholder="Ex : AB12" />
+                </div>
+                <div role="status" style="font-size:12px; color:var(--muted); margin-bottom:12px; background:rgba(255,255,255,0.04); padding:8px 10px; border-radius:8px;">
+                  ℹ️ Le navigateur demandera l'accès au <strong>GPS</strong> et à la <strong>caméra</strong> (pour scanner les QR).
+                </div>
+                <button type="button" class="btn-primary-fixed" style="width:100%; background:var(--cyan); color:#05050d;">Entrer dans le lobby</button>
+                <div style="display:flex; justify-content:space-between; margin-top:12px; font-size:13px;">
+                  <a href="#login" style="color:var(--cyan); padding:8px 0;">Déjà inscrit ? Se connecter</a>
+                  <a href="#register" style="color:var(--muted); padding:8px 0;">Créer un compte</a>
+                </div>
+              </div>
+
+              <div class="card-ui" style="border-color: rgba(16, 185, 129, 0.4);">
+                <h3>Réinitialisation mot de passe</h3>
+                <p style="margin:0; font-size:13px; color:#6ee7b7;">✓ Case RGPD « créer un compte » retirée du flux <code>reset</code>.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VUE 3 : GM MOBILE -->
+    <section id="tab-gm" class="view-panel">
+      <div class="section-intro">
+        <div>
+          <h2>3. Game Master Mobile : Parité fonctionnelle &amp; Alertes SOS toujours visibles</h2>
+          <p>Un GM sur le terrain ne doit jamais manquer un SOS ni être bloqué sans réglages. Confirmation sécurisée sur les actions irréversibles.</p>
+        </div>
+        <div class="pill-list">
+          <span class="fix-pill">Bandeau SOS persistant</span>
+          <span class="fix-pill">Pastille rouge sur Comms</span>
+          <span class="fix-pill">Chrono + Ping dans header</span>
+          <span class="fix-pill">Onglet Réglages mobile</span>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="device-wrap">
+          <span class="device-label label-after">GM Mobile — Vue Supervision</span>
+          <div class="phone">
+            <!-- Bandeau SOS permanent -->
+            <div class="sos-global" role="alert">
+              <span>🚨 SOS : Lucas (Chassé) • Hors zone</span>
+              <button type="button">Voir</button>
+            </div>
+
+            <!-- Header GM avec Chrono + Inviter (zéro action destructive ici) -->
+            <div class="hud-top">
+              <div class="hud-row">
+                <strong style="font-size:14px;">GM • 16:08 <span style="color:var(--muted); font-weight:500;">(Ping 22s)</span></strong>
+                <button type="button" class="btn-secondary-fixed" style="min-height:38px; padding:0 12px;">Inviter</button>
+              </div>
+            </div>
+
+            <div class="map-stage">
+              <div class="zone-ring"></div>
+              <div class="player-dot" style="background:var(--amber);"></div>
+              <div class="map-controls-right">
+                <button type="button" class="map-fab">⚡ Ping</button>
+                <button type="button" class="map-fab">📉 Zone</button>
+              </div>
+            </div>
+
+            <!-- Zone critique isolée (loin du bouton Voir SOS) -->
+            <div style="padding:8px 12px; background:rgba(159, 18, 57, 0.14); border-top:1px solid rgba(225, 29, 72, 0.4); display:flex; align-items:center; justify-content:space-between; gap:10px;">
+              <span style="font-size:11px; text-transform:uppercase; letter-spacing:0.06em; color:#fda4af; font-weight:700;">Zone critique</span>
+              <button type="button" class="btn-sos-fixed" style="min-height:38px; font-size:12px;" id="confirmStopBtn">Arrêter la partie</button>
+            </div>
+
+            <nav class="bottom-nav-4" aria-label="Navigation Game Master">
+              <button class="bnav-item" aria-current="page">🗺️<span>Carte</span></button>
+              <button class="bnav-item">👥<span>Joueurs</span></button>
+              <button class="bnav-item">📻<span>Comms</span><span class="badge-dot">2</span></button>
+              <button class="bnav-item">⚙️<span>Réglages</span></button>
+            </nav>
+          </div>
+        </div>
+
+        <div class="device-wrap">
+          <span class="device-label label-after">Checklist Parité GM Mobile</span>
+          <div class="card-ui" style="width:100%; max-width:420px; display:flex; flex-direction:column; gap:12px;">
+            <h3>Améliorations intégrées</h3>
+            <div style="font-size:13px; color:var(--text);">✅ <strong>Bandeau SOS global</strong> affiché au-dessus de tous les onglets (Carte, Joueurs, Comms, Réglages).</div>
+            <div style="font-size:13px; color:var(--text);">✅ <strong>Joueurs injoignables</strong> (`unreachable`) remontés dans la liste d'alertes GM.</div>
+            <div style="font-size:13px; color:var(--text);">✅ <strong>Confirmation en 2 temps</strong> sur <em>Arrêter la partie</em> et <em>Éliminer</em> pour éviter les erreurs en marchant.</div>
+            <div style="font-size:13px; color:var(--text);">✅ <strong>4e onglet Réglages</strong> : accès à `SettingsPanel` (rayon, extraction, durée) directement sur smartphone.</div>
+            <div style="font-size:13px; color:var(--text);">✅ <strong>Bouton Inviter (QR)</strong> dans le header GM mobile.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VUE 4 : CONTRASTE & WCAG -->
+    <section id="tab-a11y" class="view-panel">
+      <div class="section-intro">
+        <div>
+          <h2>4. Design System &amp; Conformité WCAG AA (Contraste, Tailles, Cibles)</h2>
+          <p>Comparaison directe des tokens CSS actuels vs corrigés pour garantir la lisibilité en plein soleil et l'accessibilité clavier/lecteur d'écran.</p>
+        </div>
+      </div>
+
+      <div class="a11y-grid">
+        <div class="compare-row">
+          <strong>Bouton principal Chassé (`.theme-hunted .btn-primary`)</strong>
+          <div>
+            <span class="ratio-tag ratio-fail">Avant : 2.84:1 – 3.65:1 (Échec WCAG AA)</span>
+            <button type="button" class="legacy-btn-bad" style="margin-top:6px;">Texte blanc sur dégradé rose/orange</button>
+          </div>
+          <div>
+            <span class="ratio-tag ratio-pass">Après : &gt; 6.5:1 (WCAG AA/AAA)</span>
+            <button type="button" class="btn-primary-fixed" style="width:100%; margin-top:6px; background:linear-gradient(135deg, #ff2a5f, #ec4899, #ff6b2b); color:#05050d;">Texte sombre #05050d sur dégradé</button>
+          </div>
+        </div>
+
+        <div class="compare-row">
+          <strong>Bouton Danger / SOS (`.btn-danger`)</strong>
+          <div>
+            <span class="ratio-tag ratio-fail">Avant : 3.65:1 (#fff sur #ff2a5f)</span>
+            <button type="button" style="width:100%; margin-top:6px; min-height:40px; border:none; border-radius:10px; background:#ff2a5f; color:#fff; font-weight:700;">Arrêter / SOS</button>
+          </div>
+          <div>
+            <span class="ratio-tag ratio-pass">Après : 5.12:1 (#fff sur #e11d48)</span>
+            <button type="button" class="btn-sos-fixed" style="width:100%; margin-top:6px;">Arrêter / SOS (46px haut)</button>
+          </div>
+        </div>
+
+        <div class="compare-row">
+          <strong>Placeholders &amp; Typographie minimale</strong>
+          <div>
+            <span class="ratio-tag ratio-fail">Avant : 3.01:1 (opacity 0.55) &amp; 9.9px</span>
+            <input class="accessible-input" style="margin-top:6px; color:rgba(148,163,184,0.55);" value="Placeholder 3.01:1 — Label 9.9px" readonly />
+          </div>
+          <div>
+            <span class="ratio-tag ratio-pass">Après : 7.92:1 (#94a3b8) &amp; ≥ 12px</span>
+            <input class="accessible-input" style="margin-top:6px;" placeholder="Placeholder #94a3b8 lisible au soleil (14px)" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Modale QR Plein Écran Fort Contraste -->
+  <div class="modal-backdrop" id="qrModal" role="dialog" aria-modal="true" aria-labelledby="qrModalTitle">
+    <div class="qr-modal">
+      <h2 id="qrModalTitle" style="margin:0 0 6px; font-size:18px;">Mon QR de capture</h2>
+      <p style="margin:0; font-size:13px; color:#475569;">Fond blanc haute luminosité pour scan rapide au soleil.</p>
+      <div class="qr-box" aria-hidden="true"></div>
+      <div class="qr-code-text">CAPTURE-749</div>
+      <button type="button" class="btn-primary-fixed" id="closeQrModalBtn" style="width:100%; background:#05050d; color:#fff;">Fermer (Échap)</button>
+    </div>
+  </div>
+
+  <script>
+    // Navigation par onglets
+    const tabs = document.querySelectorAll('[role="tab"]');
+    const panels = document.querySelectorAll('.view-panel');
+    tabs.forEach(tab => {
+      tab.addEventListener('click', () => {
+        tabs.forEach(t => t.setAttribute('aria-selected', 'false'));
+        panels.forEach(p => p.classList.remove('active'));
+        tab.setAttribute('aria-selected', 'true');
+        document.getElementById('tab-' + tab.dataset.tab).classList.add('active');
+      });
+    });
+
+    // Switch Chassé / Chasseur
+    const toggleRole = document.getElementById('toggleRole');
+    const roleLabel = document.getElementById('roleLabel');
+    const hudRoleChip = document.getElementById('hudRoleChip');
+    toggleRole.addEventListener('click', () => {
+      const isHunter = document.body.classList.toggle('role-hunter');
+      roleLabel.textContent = isHunter ? 'Chasseur' : 'Chassé';
+      hudRoleChip.textContent = isHunter ? '🔎 CHASSEUR' : '🎯 CHASSÉ';
+    });
+
+    // Mode Plein Soleil
+    const toggleSun = document.getElementById('toggleSun');
+    toggleSun.addEventListener('click', () => {
+      const on = document.body.classList.toggle('sunlight');
+      toggleSun.classList.toggle('active', on);
+    });
+
+    // Bascule Satellite / Plan OSM
+    const toggleMapLayer = document.getElementById('toggleMapLayer');
+    const mapStage = document.getElementById('mapStage');
+    toggleMapLayer.addEventListener('click', () => {
+      const osm = mapStage.classList.toggle('osm-mode');
+      toggleMapLayer.textContent = osm ? '🛰️ Sat' : '🗺️ Plan';
+    });
+
+    // Modale QR accessible (Escape + Focus)
+    const qrModal = document.getElementById('qrModal');
+    const openQrBtn = document.getElementById('openQrModalBtn');
+    const closeQrBtn = document.getElementById('closeQrModalBtn');
+    openQrBtn.addEventListener('click', () => {
+      qrModal.classList.add('open');
+      closeQrBtn.focus();
+    });
+    function closeQr() {
+      qrModal.classList.remove('open');
+      openQrBtn.focus();
+    }
+    closeQrBtn.addEventListener('click', closeQr);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && qrModal.classList.contains('open')) closeQr();
+    });
+
+    // Double-tap confirmation sur Arrêter (GM) et SOS (Joueur)
+    function bindTwoStep(btn, confirmText, doneText) {
+      if (!btn) return;
+      const baseText = btn.textContent;
+      let armed = false;
+      let timer = null;
+      btn.addEventListener('click', () => {
+        if (!armed) {
+          armed = true;
+          btn.textContent = confirmText;
+          timer = setTimeout(() => { armed = false; btn.textContent = baseText; }, 3000);
+        } else {
+          clearTimeout(timer);
+          armed = false;
+          btn.textContent = doneText;
+        }
+      });
+    }
+    bindTwoStep(document.getElementById('confirmStopBtn'), 'Confirmer l’arrêt ?', 'Arrêtée ✓');
+    bindTwoStep(document.getElementById('playerSosBtn'), 'Confirmer SOS ?', 'SOS envoyé ✓');
+  </script>
+</body>
+</html>

@@ -16,6 +16,7 @@ import {
   UserX,
   Eye,
 } from 'lucide-react';
+import ConfirmButton from '../ConfirmButton.jsx';
 import GameMap from '../GameMap.jsx';
 
 export default function GmMobile({
@@ -84,6 +85,25 @@ export default function GmMobile({
       {error && (
         <div onClick={clearError} className="mx-3 mt-2 text-xs text-danger bg-danger/10 border border-danger/40 rounded-xl px-3 py-2">
           {error}
+        </div>
+      )}
+
+      {helpAlerts.length > 0 && (
+        <div
+          role="alert"
+          className="mx-3 mt-2 px-3 py-2 rounded-xl bg-danger/20 border border-danger/60 flex items-center justify-between gap-2"
+        >
+          <span className="text-xs font-semibold text-ink flex items-center gap-1.5 min-w-0 truncate">
+            <LifeBuoy className="w-4 h-4 text-danger shrink-0" />
+            SOS ({helpAlerts.length}) : {helpAlerts.map((a) => a.pseudo || a.firstName).join(', ')}
+          </span>
+          <button
+            type="button"
+            onClick={() => setTab('comms')}
+            className="btn-cyber btn-ghost min-h-[36px] px-2.5 text-xs shrink-0"
+          >
+            Voir
+          </button>
         </div>
       )}
 
@@ -180,9 +200,13 @@ export default function GmMobile({
                           <RotateCcw className="w-4 h-4" /> Réintégrer
                         </button>
                       ) : (
-                        <button type="button" onClick={() => actions.eliminatePlayer(p.userId)} className="btn-cyber btn-danger min-h-11 text-xs col-span-2">
+                        <ConfirmButton
+                          onConfirm={() => actions.eliminatePlayer(p.userId)}
+                          confirmLabel="Confirmer l’élimination ?"
+                          className="btn-cyber btn-danger min-h-11 text-xs col-span-2"
+                        >
                           <UserX className="w-4 h-4" /> Éliminer
-                        </button>
+                        </ConfirmButton>
                       )
                     )}
                   </div>
@@ -232,9 +256,16 @@ export default function GmMobile({
             {commsSlot}
 
             {game.status === 'running' && (
-              <button type="button" onClick={actions.finishGame} className="btn-cyber btn-danger w-full min-h-11 text-xs">
-                <Square className="w-4 h-4" /> Arrêter la partie
-              </button>
+              <div className="mt-6 pt-4 border-t border-danger/30 space-y-2">
+                <p className="text-[11px] uppercase tracking-wider text-muted font-semibold">Zone critique</p>
+                <ConfirmButton
+                  onConfirm={actions.finishGame}
+                  confirmLabel="Confirmer l’arrêt ?"
+                  className="btn-cyber btn-danger w-full min-h-11 text-xs"
+                >
+                  <Square className="w-4 h-4" /> Arrêter la partie
+                </ConfirmButton>
+              </div>
             )}
             {game.status === 'finished' && !game.revealed && (
               <button type="button" onClick={actions.revealGame} className="btn-cyber btn-primary w-full min-h-11 text-xs">
@@ -263,9 +294,14 @@ export default function GmMobile({
         <button
           type="button"
           onClick={() => setTab('comms')}
-          className={`py-3 flex flex-col items-center gap-1 text-[11px] cursor-pointer ${tab === 'comms' ? 'text-cyan' : 'text-muted'}`}
+          className={`relative py-3 flex flex-col items-center gap-1 text-[11px] cursor-pointer ${tab === 'comms' ? 'text-cyan' : 'text-muted'}`}
         >
           <Megaphone className="w-4 h-4" /> Comms
+          {helpAlerts.length > 0 && (
+            <span className="absolute top-1.5 right-6 min-w-[18px] h-[18px] px-1 rounded-full bg-danger text-white text-[10px] font-bold flex items-center justify-center">
+              {helpAlerts.length}
+            </span>
+          )}
         </button>
       </nav>
     </div>

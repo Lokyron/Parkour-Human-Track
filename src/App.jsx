@@ -8,6 +8,7 @@ import GameRoom from './components/GameRoom.jsx';
 import GmWorkspace from './components/gm/GmWorkspace.jsx';
 import LandingScreen from './components/LandingScreen.jsx';
 import LegalScreen from './components/LegalScreen.jsx';
+import { useWakeLock } from './hooks/useWakeLock.js';
 import { registerServiceWorker } from './pwa.js';
 
 const AUTH_PATH_TO_MODE = {
@@ -75,6 +76,9 @@ function AppContent() {
   });
   const [captureNotice, setCaptureNotice] = useState(null);
   const [applyUpdate, setApplyUpdate] = useState(null);
+
+  // Maintient l'écran allumé tant que le joueur ou le GM est dans une partie
+  useWakeLock(Boolean(activeGameId));
 
   const navigate = useCallback((nextPath, { replace = false } = {}) => {
     if (window.location.pathname !== nextPath) {
