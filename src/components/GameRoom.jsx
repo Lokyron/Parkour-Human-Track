@@ -1,43 +1,49 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { io } from 'socket.io-client';
 import { QRCodeSVG } from 'qrcode.react';
 import {
-  ArrowLeft,
-  LogOut,
-  Play,
-  Flag,
-  Radio,
-  Crosshair,
-  Footprints,
-  MapPin,
-  Copy,
-  Check,
-  Users,
-  Timer,
-  Navigation,
-  CircleDot,
-  AlertTriangle,
-  Trophy,
   Activity,
-  Maximize2,
-  X,
-  Heart,
-  Skull,
-  ScanLine,
-  LifeBuoy,
+  AlertTriangle,
+  ArrowLeft,
   BatteryLow,
-  Radar,
+  Check,
+  Copy,
+  Crosshair,
+  Eye,
+  Flag,
+  Heart,
+  LifeBuoy,
+  LogOut,
+  MapPin,
+  Maximize2,
   Mic,
   MicOff,
+  Navigation,
+  Pause,
+  PhoneCall,
+  PhoneOff,
+  Play,
+  QrCode,
+  Radar,
+  Radio,
+  ScanLine,
+  Skull,
+  Timer,
+  Trophy,
+  Users,
   Video,
   VideoOff,
+  WifiOff,
+  Wrench,
+  X,
 } from 'lucide-react';
 import { useRtcStar } from '../hooks/useRtcStar.js';
 import ConfirmButton from './ConfirmButton.jsx';
 import GameMap from './GameMap.jsx';
 import SettingsPanel, { FeedbackToggle } from './SettingsPanel.jsx';
 import EndStats, { normalizeTraces, traceColor } from './EndStats.jsx';
-import { ScanButton } from './QrScanner.jsx';
+import QrScanner from './QrScanner.jsx';
 import { buzz, unlockAudio } from '../feedback.js';
 import { useAlerts } from './AlertProvider.jsx';
 
@@ -79,6 +85,25 @@ const ZONE_TIER_COPY = {
 
 const HELP_REASON_LABEL = { battery: 'batterie faible', other: 'besoin d’aide' };
 
+// Balises tactiques rapides réservées aux chasseurs en course
+const BEACON_BUTTONS = [
+  { kind: 'seen', label: 'Vu ici', emoji: '👁️', color: '#ff2a5f' },
+  { kind: 'going', label: 'J’y vais', emoji: '🏃', color: '#00e5ff' },
+  { kind: 'backup', label: 'Renfort', emoji: '⚡', color: '#f59e0b' },
+];
+const BEACON_META = Object.fromEntries(BEACON_BUTTONS.map((b) => [b.kind, b]));
+
+// Échappe les chaînes injectées dans les infobulles HTML de Leaflet
+function escapeHtmlText(text) {
+  return String(text ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[c]);
+}
+
 // Durée écoulée lisible : « 12 s », « 3 min », « 1 h 05 »
 function formatAgo(ms) {
   const sec = Math.max(0, Math.round(ms / 1000));
@@ -106,6 +131,30 @@ function distanceBetween(a, b) {
   return Math.round(2 * R * Math.asin(Math.sqrt(h)));
 }
 
+// Distance positive en mètres à parcourir pour rentrer dans le cercle de zone
+function computeOutOfZoneMeters(meInGame, game) {
+  if (Number.isFinite(meInGame?.distanceToZoneEdgeMeters)) {
+    return Math.max(0, Math.round(meInGame.distanceToZoneEdgeMeters));
+  }
+  const activeZone =
+    game?.zoneNow && Number.isFinite(game.zoneNow.centerLat) && Number.isFinite(game.zoneNow.radiusMeters)
+      ? game.zoneNow
+      : game?.zone;
+  if (
+    meInGame?.livePos &&
+    Number.isFinite(activeZone?.centerLat) &&
+    Number.isFinite(activeZone?.centerLng) &&
+    Number.isFinite(activeZone?.radiusMeters)
+  ) {
+    const distFromCenter = distanceBetween(meInGame.livePos, {
+      lat: activeZone.centerLat,
+      lng: activeZone.centerLng,
+    });
+    return Math.max(0, Math.round(distFromCenter - activeZone.radiusMeters));
+  }
+  return null;
+}
+
 // Au-delà de ce silence, la liste des joueurs affiche « dernier signal il y a X »
 const SILENT_AFTER_MS = 15_000;
 
@@ -117,10 +166,307 @@ function formatCountdown(ms) {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+function DrawerSheet({ title, onClose, children }) {
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[2200] bg-deep/85 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className="panel w-full max-w-lg max-h-[84vh] flex flex-col rounded-t-2xl sm:rounded-2xl overflow-hidden animate-fade-in"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-violet/25 shrink-0">
+          <h2 className="font-display text-sm font-bold text-ink">{title}</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="btn-cyber btn-ghost p-2 min-h-[44px] min-w-[44px]"
+            aria-label="Fermer le panneau"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="p-4 overflow-y-auto space-y-4">{children}</div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+function QuickBeaconButtons({ onSend }) {
+  return (
+    <div className="grid grid-cols-3 gap-2">
+      {BEACON_BUTTONS.map((b) => (
+        <button
+          key={b.kind}
+          type="button"
+          onClick={() => onSend(b.kind)}
+          className="btn-cyber btn-ghost min-h-[44px] px-2 text-xs"
+        >
+          <span aria-hidden="true">{b.emoji}</span>
+          <span>{b.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function CaptureControls({ captureInput, setCaptureInput, onSubmit, onOpenScanner }) {
+  return (
+    <div className="space-y-2.5">
+      <button
+        type="button"
+        onClick={onOpenScanner}
+        className="btn-cyber btn-primary w-full min-h-[48px] text-sm"
+      >
+        <ScanLine className="w-4 h-4" />
+        Scanner le QR du chassé
+      </button>
+      <form onSubmit={onSubmit} className="flex gap-2">
+        <input
+          value={captureInput}
+          onChange={(e) => setCaptureInput(e.target.value.toUpperCase())}
+          placeholder="Saisir le code manuellement"
+          maxLength={6}
+          aria-label="Code de capture manuel"
+          className="neon-input flex-1 min-h-[44px] text-sm font-tech uppercase tracking-widest"
+        />
+        <button type="submit" className="btn-cyber btn-ghost min-h-[44px] px-4 text-sm shrink-0">
+          Valider
+        </button>
+      </form>
+    </div>
+  );
+}
+
+function GmAssistanceControls({ gmUserId, rtc, compact = false }) {
+  if (!gmUserId) {
+    return (
+      <p className="text-xs text-muted">
+        Aucun Game Master dédié sur cette partie (l’organisateur joue sur le terrain).
+      </p>
+    );
+  }
+
+  return (
+    <div className="space-y-2.5">
+      {!rtc.joined ? (
+        <button
+          type="button"
+          onClick={rtc.joinRtc}
+          className="btn-cyber btn-primary w-full min-h-[48px] text-sm"
+        >
+          <PhoneCall className="w-4 h-4" />
+          Contacter le GM (audio)
+        </button>
+      ) : (
+        <div className="space-y-2">
+          <div className={`grid ${compact ? 'grid-cols-2' : 'grid-cols-1 sm:grid-cols-3'} gap-2`}>
+            <button
+              type="button"
+              onPointerDown={() => rtc.toggleMic(true)}
+              onPointerUp={() => rtc.toggleMic(false)}
+              onPointerCancel={() => rtc.toggleMic(false)}
+              className={`btn-cyber px-3 min-h-[46px] text-xs ${compact ? 'col-span-2' : ''} ${rtc.micOpen ? 'btn-primary' : 'btn-ghost'}`}
+            >
+              {rtc.micOpen ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
+              Maintenir pour parler
+            </button>
+            <button
+              type="button"
+              onClick={() => rtc.toggleMic()}
+              className="btn-cyber btn-ghost px-3 min-h-[44px] text-xs"
+              title="Basculer mains libres"
+            >
+              {rtc.micOpen ? 'Couper micro' : 'Mains libres'}
+            </button>
+            <button
+              type="button"
+              onClick={() => rtc.toggleVideo()}
+              className={`btn-cyber px-3 min-h-[44px] text-xs ${rtc.videoOpen ? 'btn-danger' : 'btn-ghost'}`}
+            >
+              {rtc.videoOpen ? <Video className="w-4 h-4" /> : <VideoOff className="w-4 h-4" />}
+              {rtc.videoOpen ? 'Couper vidéo' : 'Caméra'}
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={rtc.hangup}
+            className="btn-cyber btn-danger w-full min-h-[46px] text-sm"
+          >
+            <PhoneOff className="w-4 h-4" />
+            Raccrocher
+          </button>
+        </div>
+      )}
+
+      {rtc.rtcError && <p className="text-xs text-danger">{rtc.rtcError}</p>}
+
+      {rtc.videoRequestPending && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-violet/15 border border-violet/40 rounded-xl px-3 py-2.5">
+          <span>Le Game Master demande à voir ta caméra.</span>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => rtc.toggleVideo(true)}
+              className="btn-cyber btn-primary px-3 min-h-[44px] text-xs"
+            >
+              Accepter
+            </button>
+            <button
+              type="button"
+              onClick={rtc.dismissVideoRequest}
+              className="btn-cyber btn-ghost px-3 min-h-[44px] text-xs"
+            >
+              Refuser
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PlayerRow({
+  p,
+  game,
+  userId,
+  isOrganizer,
+  now,
+  outcomeOf,
+  onReinstate,
+  onEliminate,
+  onDelegate,
+  onRemove,
+}) {
+  const isHunter = p.gameRole === 'hunter';
+  // lastSeenAt n'existe que pour l'organisateur (absent s'il joue) : on se tait sinon
+  const silentMs =
+    game.status === 'running' &&
+    isOrganizer &&
+    p.lastSeenAt > 0 &&
+    !p.eliminated &&
+    !p.extracted &&
+    !p.captured &&
+    now - p.lastSeenAt >= SILENT_AFTER_MS
+      ? now - p.lastSeenAt
+      : null;
+
+  return (
+    <div className="card-sub flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
+      <div className="flex items-center gap-2.5 min-w-0">
+        <span className={`w-2 h-2 rounded-full shrink-0 ${p.connected ? 'bg-cyan' : 'bg-muted/50'}`} />
+        <div className="min-w-0">
+          <p className="text-xs font-medium text-ink truncate">
+            {p.firstName} {p.lastName}
+            {p.userId === userId && <span className="text-muted"> (Vous)</span>}
+          </p>
+          <p className="text-[11px] text-muted font-tech flex items-center gap-1">
+            {p.captured ? (
+              <span className="text-danger font-medium">Capturé</span>
+            ) : p.pingPos ? (
+              <>
+                <MapPin className="w-3 h-3" />
+                Ping {new Date(p.pingPos.pingedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
+              </>
+            ) : p.livePos ? (
+              `GPS actif • ${p.distanceMeters || 0} m`
+            ) : (
+              'En attente GPS'
+            )}
+          </p>
+          {silentMs != null && (
+            <p className="text-[11px] text-amber-300 font-tech">
+              Dernier signal il y a {formatAgo(silentMs)}
+            </p>
+          )}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5">
+        {game.status === 'lobby' ? (
+          <span className="inline-flex items-center gap-1 badge badge-muted">Tirage au lancement</span>
+        ) : (
+          <span className={`badge ${isHunter ? 'badge-cyan' : 'badge-danger'}`}>
+            {isHunter ? 'Chasseur' : 'Chassé'}
+          </span>
+        )}
+
+        {game.status === 'running' && p.zoneFrozen && (
+          <span className="badge badge-muted" title="Le décompte de sortie de zone est suspendu">
+            Décompte gelé
+          </span>
+        )}
+        {p.techPause && (
+          <span className="badge badge-violet inline-flex items-center gap-1">
+            <Wrench className="w-3 h-3" />
+            Pause tech
+          </span>
+        )}
+        {p.help && (
+          <span className="badge badge-danger inline-flex items-center gap-1">
+            <LifeBuoy className="w-3 h-3" />
+            Détresse
+          </span>
+        )}
+        {game.status === 'running' && (p.eliminated || p.extracted) && (
+          <span className="badge badge-muted">{outcomeOf(p)}</span>
+        )}
+        {game.status === 'running' && isOrganizer && !p.extracted && (
+          p.eliminated ? (
+            <button
+              type="button"
+              onClick={() => onReinstate(p.userId)}
+              className="btn-cyber btn-ghost min-h-[44px] px-3 text-xs"
+            >
+              Remettre en jeu
+            </button>
+          ) : (
+            <ConfirmButton
+              onConfirm={() => onEliminate(p.userId)}
+              confirmLabel="Confirmer ?"
+              className="btn-cyber btn-ghost min-h-[44px] px-3 text-xs text-danger border-danger/40"
+            >
+              Éliminer
+            </ConfirmButton>
+          )
+        )}
+        {isOrganizer && game.status === 'lobby' && p.userId !== userId && !p.guest && (
+          <button
+            type="button"
+            onClick={() => onDelegate(p)}
+            className="btn-cyber btn-ghost min-h-[44px] px-3 text-xs text-violet"
+            title="Transférer définitivement les droits de Game Master"
+          >
+            Déléguer GM
+          </button>
+        )}
+        {isOrganizer && game.status === 'lobby' && p.userId !== userId && (
+          <button
+            type="button"
+            onClick={() => onRemove(p.userId)}
+            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-muted hover:text-danger cursor-pointer"
+            title="Retirer de la partie"
+            aria-label={`Retirer ${p.firstName}`}
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
   const [socket, setSocket] = useState(null);
   const [game, setGame] = useState(null);
   const [error, setError] = useState('');
+  const [connectionLost, setConnectionLost] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [gpsStatus, setGpsStatus] = useState('idle');
   const [simMode, setSimMode] = useState(false);
@@ -149,6 +495,11 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
   const [tracesRetry, setTracesRetry] = useState(0);
   const [hiddenTraces, setHiddenTraces] = useState(() => new Set());
   const [shownBand, setShownBand] = useState(null); // palier de proximité affiché (avec hystérésis)
+  const [liveBeacons, setLiveBeacons] = useState([]); // balises tactiques temps réel des chasseurs
+  const [activeDrawer, setActiveDrawer] = useState(null); // 'gm' | 'players' | 'capture' | null
+  const [showMyQr, setShowMyQr] = useState(false);
+  const [showScanner, setShowScanner] = useState(false);
+
   const shownBandRef = useRef(null);
   const bandTimerRef = useRef(null);
   const lastZoneTierRef = useRef(0);
@@ -172,6 +523,19 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
     return () => clearInterval(id);
   }, []);
 
+  // Fermeture des modales/tiroirs à la touche Échap
+  useEffect(() => {
+    if (!showMyQr && !activeDrawer) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        if (showMyQr) setShowMyQr(false);
+        else if (activeDrawer) setActiveDrawer(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showMyQr, activeDrawer]);
+
   // Le navigateur n'autorise le son qu'après un geste : on débloque au premier contact.
   useEffect(() => {
     const events = ['pointerdown', 'touchstart', 'keydown'];
@@ -192,8 +556,14 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
 
     s.on('connect', () => {
       // Un événement de zone reçu avant la coupure est périmé : à la reconnexion, l'état de partie fait foi
+      setConnectionLost(false);
+      setError('');
       setZoneEvt(null);
       s.emit('game:join', { gameId });
+    });
+
+    s.on('disconnect', () => {
+      if (gameLoadedRef.current) setConnectionLost(true);
     });
 
     s.on('game:state', (state) => {
@@ -207,15 +577,42 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
         lastZoneTierRef.current = Math.max(lastZoneTierRef.current, me?.zoneTier || 0);
       }
       gameLoadedRef.current = true;
+      setConnectionLost(false);
       setGame(state);
       if (state.zone?.radiusMeters) {
         setZoneRadius(state.zone.radiusMeters);
+      }
+      if (state.status !== 'running') {
+        setLiveBeacons([]);
+        setShowMyQr(false);
+        setShowScanner(false);
+        setActiveDrawer(null);
+      } else if (Array.isArray(state.beacons)) {
+        setLiveBeacons((prev) => {
+          const t = Date.now();
+          const byId = new Map();
+          for (const b of state.beacons) {
+            if (b && b.expiresAt > t) byId.set(b.id, b);
+          }
+          // Conserve les balises reçues à l'instant qui précèdent un game:state en vol
+          for (const b of prev) {
+            if (b && b.expiresAt > t && !byId.has(b.id) && t - (b.createdAt || t) < 3000) {
+              byId.set(b.id, b);
+            }
+          }
+          return Array.from(byId.values()).slice(-50);
+        });
       }
       setError('');
     });
 
     s.on('connect_error', () => {
-      setError('Session expirée ou connexion impossible. Rechargez la page.');
+      // Si la partie est déjà chargée, on garde la carte affichée et on informe via bandeau non bloquant
+      if (gameLoadedRef.current) {
+        setConnectionLost(true);
+      } else {
+        setError('Session expirée ou connexion impossible. Rechargez la page.');
+      }
     });
 
     // Le serveur a bien retiré le joueur : on referme la vue, sans réémettre game:join.
@@ -264,6 +661,25 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
     });
     s.on('trace:point', ({ lat, lng }) => {
       if (Number.isFinite(lat) && Number.isFinite(lng)) setSelfTrace((prev) => [...prev, [lat, lng]]);
+    });
+    s.on('player:beacon', (beacon) => {
+      if (!beacon?.id) return;
+      setLiveBeacons((prev) => {
+        const t = Date.now();
+        const filtered = prev.filter((b) => b.id !== beacon.id && b.expiresAt > t);
+        return [...filtered, beacon].slice(-50);
+      });
+      if (beacon.userId !== user.id) {
+        const meta = BEACON_META[beacon.kind];
+        const sender = beacon.senderName || beacon.name || 'Chasseur';
+        setNotice({
+          tone: 'info',
+          text: `Balise ${meta ? `« ${meta.label} »` : ''} posée par ${sender}.`,
+        });
+      }
+    });
+    s.on('player:techPauseCleared', () => {
+      setNotice({ tone: 'info', text: 'Le Game Master a acquitté ta pause technique / GPS.' });
     });
     s.on('help:raised', ({ firstName, reason }) => {
       buzz('help');
@@ -548,6 +964,15 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
       });
   }, [isRevealed, tracesStatus, traces, hiddenTraces, playersSig]);
 
+  const activeBeacons = useMemo(
+    () => liveBeacons.filter((b) => b && Number.isFinite(b.lat) && Number.isFinite(b.lng) && b.expiresAt > now),
+    [liveBeacons, now]
+  );
+  // Évite de reconstruire `mapPoints` à chaque seconde si les balises actives n'ont pas changé
+  const activeBeaconSig = activeBeacons.map((b) => b.id).join('|');
+  const myRole = meInGame?.gameRole || null;
+  const iAmIn = Boolean(meInGame && !meInGame.eliminated && !meInGame.extracted);
+
   const mapPoints = useMemo(() => {
     if (!game) return [];
     const tol = game.settings?.pointToleranceMeters;
@@ -556,8 +981,25 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
     if (game.extraction) pts.push({ ...game.extraction, emoji: '🚁', color: '#f59e0b', label: 'Point d’extraction', toleranceMeters: tol });
     const reunion = game.reunionPoint || game.manualReunionPoint;
     if (reunion) pts.push({ ...reunion, emoji: '🤝', color: '#a855f7', label: 'Point de retrouvailles', toleranceMeters: game.reunionPoint ? tol : 0 });
+
+    if (game.status === 'running' && myRole === 'hunter' && iAmIn) {
+      for (const b of activeBeacons) {
+        const meta = BEACON_META[b.kind] || { label: b.kind || 'Balise', emoji: '📍', color: '#00e5ff' };
+        const sender = escapeHtmlText(b.senderName || b.name || 'Chasseur');
+        const tsLabel = formatClock(b.createdAt || b.expiresAt - 90_000);
+        pts.push({
+          key: `beacon-${b.id}`,
+          lat: b.lat,
+          lng: b.lng,
+          emoji: meta.emoji,
+          color: meta.color,
+          label: `${meta.label} — ${sender} (${tsLabel})`,
+          toleranceMeters: 0,
+        });
+      }
+    }
     return pts;
-  }, [game]);
+  }, [game, myRole, iAmIn, activeBeaconSig]);
 
   function sendHelp(reason) {
     socket?.emit('player:help', { gameId, reason });
@@ -565,6 +1007,50 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
     setHelpDialog(false);
     setBatteryAlert(null);
     buzz('help');
+  }
+
+  // Signalement technique non bloquant (ne retire pas le joueur de la partie, contrairement au SOS)
+  function sendTechPause() {
+    if (!socket || !meInGame || !iAmIn) return;
+    const reason = gpsStatus === 'denied' ? 'Problème GPS' : 'Pause technique / GPS';
+    socket.emit('player:techPause', { gameId, reason });
+    setNotice({
+      tone: 'info',
+      text: 'Signalement « Pause technique / GPS » envoyé au Game Master (tu restes en jeu).',
+    });
+  }
+
+  function sendBeacon(kind) {
+    if (!socket || !meInGame || myRole !== 'hunter' || !iAmIn || meInGame.paused) return;
+    const emitAt = (lat, lng) => {
+      socket.emit('player:beacon', { gameId, kind, lat, lng }, (res) => {
+        if (res?.ok && res.beacon) {
+          setLiveBeacons((prev) => {
+            const t = Date.now();
+            const filtered = prev.filter((b) => b.id !== res.beacon.id && b.expiresAt > t);
+            return [...filtered, res.beacon].slice(-50);
+          });
+          const meta = BEACON_META[kind] || BEACON_BUTTONS[0];
+          setNotice({ tone: 'info', text: `Balise « ${meta.label} » envoyée aux chasseurs.` });
+        } else {
+          setNotice({ tone: 'error', text: 'Impossible d’envoyer la balise.' });
+        }
+      });
+    };
+
+    if (meInGame.livePos && Number.isFinite(meInGame.livePos.lat) && Number.isFinite(meInGame.livePos.lng)) {
+      emitAt(meInGame.livePos.lat, meInGame.livePos.lng);
+      return;
+    }
+    if ('geolocation' in navigator) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => emitAt(pos.coords.latitude, pos.coords.longitude),
+        () => setNotice({ tone: 'error', text: 'Position GPS indisponible pour placer une balise.' }),
+        { enableHighAccuracy: true, maximumAge: 5000, timeout: 6000 }
+      );
+    } else {
+      setNotice({ tone: 'error', text: 'Position GPS indisponible pour placer une balise.' });
+    }
   }
 
   // Seul l'organisateur lève une alerte : le serveur ignore targetUserId venant d'un autre
@@ -602,8 +1088,18 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
       if (!res.ok) throw new Error(data.error || 'Code refusé');
       setNotice({ tone: 'info', text: `Capture validée : ${data.capturedName} est éliminé !` });
       setCaptureInput('');
+      setActiveDrawer(null);
     } catch (err) {
       setNotice({ tone: 'error', text: err.message });
+    }
+  }
+
+  function handleScanResult(r) {
+    setShowScanner(false);
+    if (r.type === 'join') {
+      setNotice({ tone: 'error', text: 'Ce QR est une invitation, pas le QR de capture d’un chassé.' });
+    } else {
+      submitCapture(null, r.code);
     }
   }
 
@@ -631,7 +1127,8 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
     }
   }
 
-  if (error) {
+  // Si la partie est déjà chargée, on ne remplace jamais l'écran par une erreur bloquante
+  if (error && !game) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center p-6 text-center space-y-4">
         <p className="text-danger text-sm">{error}</p>
@@ -653,23 +1150,23 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
     );
   }
 
+  const effectiveNow = game.paused && Number.isFinite(game.pausedAt) ? Math.min(now, game.pausedAt) : now;
   const hunters = game.players.filter((p) => p.gameRole === 'hunter');
   const hunted = game.players.filter((p) => p.gameRole === 'hunted');
   const connectedCount = game.players.filter((p) => p.connected).length;
-  const remainingPingMs = game.nextPingAt ? Math.max(0, game.nextPingAt - now) : 0;
-  const remainingGameMs = game.endsAt ? Math.max(0, game.endsAt - now) : 0;
+  const remainingPingMs = game.nextPingAt ? Math.max(0, game.nextPingAt - effectiveNow) : 0;
+  const remainingGameMs = game.endsAt ? Math.max(0, game.endsAt - effectiveNow) : 0;
 
   const nearestHunted = hunted
     .filter((p) => !p.captured && p.distanceFromViewerMeters != null)
     .sort((a, b) => a.distanceFromViewerMeters - b.distanceFromViewerMeters)[0];
 
-  const myRole = meInGame?.gameRole || null;
-  const iAmIn = meInGame && !meInGame.eliminated && !meInGame.extracted;
+  const isRunning = game.status === 'running';
   const isRally = game.phase === 'rally';
-  const rallyRemainingMs = game.huntStartsAt ? Math.max(0, game.huntStartsAt - now) : 0;
+  const rallyRemainingMs = game.huntStartsAt ? Math.max(0, game.huntStartsAt - effectiveNow) : 0;
   const zoneNow = game.zoneNow;
-  const zoneChangeMs = zoneNow?.nextChangeAt ? Math.max(0, zoneNow.nextChangeAt - now) : 0;
-  const extractionInMs = game.extractionAppearsAt ? Math.max(0, game.extractionAppearsAt - now) : 0;
+  const zoneChangeMs = zoneNow?.nextChangeAt ? Math.max(0, zoneNow.nextChangeAt - effectiveNow) : 0;
+  const extractionInMs = game.extractionAppearsAt ? Math.max(0, game.extractionAppearsAt - effectiveNow) : 0;
   const winnerLabel =
     game.winner === 'hunters' ? 'Victoire des chasseurs !' : game.winner === 'hunted' ? 'Victoire des chassés !' : 'Aucun gagnant';
 
@@ -678,11 +1175,12 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
   const zoneActive = zoneEvt ? zoneEvt.active : Boolean(meInGame?.zoneDeadlineAt);
   const zoneDeadlineAt = zoneEvt ? zoneEvt.deadlineAt : meInGame?.zoneDeadlineAt;
   const zoneFrozen = Boolean(zoneEvt?.frozen) && zoneActive;
-  const zoneRemainingMs = zoneDeadlineAt ? Math.max(0, zoneDeadlineAt - now) : 0;
+  const zoneRemainingMs = zoneDeadlineAt ? Math.max(0, zoneDeadlineAt - effectiveNow) : 0;
   const zoneDurationMs = zoneEvt?.durationMs || (ZONE_TIER_SECONDS[myTier] || 45) * 1000;
-  const showZoneBanner = game.status === 'running' && iAmIn && myTier > 0;
+  const showZoneBanner = isRunning && iAmIn && myTier > 0;
   const tierStyle = ZONE_TIER_STYLE[myTier] || ZONE_TIER_STYLE[1];
   const tierCopy = ZONE_TIER_COPY[myTier] || ZONE_TIER_COPY[1];
+  const outOfZoneMeters = computeOutOfZoneMeters(meInGame, game);
 
   // Regroupement et révélation (§7 du contrat)
   const inReunion = game.status === 'finished' && !game.revealed;
@@ -690,8 +1188,9 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
   const canReveal =
     isOrganizer && inReunion && (!meInGame || !game.reunionPoint || Boolean(meInGame.atReunion));
   const coloredPlayers = game.players.map((p, i) => ({ ...p, color: traceColor(i) }));
-  const canAskHelp = Boolean(meInGame) && (game.status === 'running' || inReunion);
+  const canAskHelp = Boolean(meInGame) && (isRunning || inReunion);
   const selfColor = myRole === 'hunted' ? '#ff2a5f' : '#00e5ff';
+  const spectatorActive = Boolean(game.settings?.spectatorEnabled && meInGame && !iAmIn);
 
   const outcomeOf = (p) => {
     if (p.gameRole === 'hunted') {
@@ -705,89 +1204,81 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
   };
 
   const roleThemeClass =
-    game.status === 'running' && myRole === 'hunter'
+    isRunning && myRole === 'hunter'
       ? 'theme-hunter'
-      : game.status === 'running' && myRole === 'hunted'
+      : isRunning && myRole === 'hunted'
         ? 'theme-hunted'
         : '';
 
-  return (
-    <div className={`min-h-screen max-w-4xl mx-auto px-3 py-4 flex flex-col gap-4 ${roleThemeClass}`}>
-      <header className="panel flex items-center justify-between gap-2 px-3.5 py-2.5">
-        <div className="flex min-w-0 flex-1 items-center gap-2.5">
-          <button
-            onClick={onLeave}
-            className="btn-cyber btn-ghost shrink-0 p-2 min-h-[44px] min-w-[44px] flex items-center justify-center"
-            title="Retour au tableau de bord"
-            aria-label="Retour au tableau de bord"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
-          <div className="min-w-0">
-            <div className="flex min-w-0 items-center gap-2">
-              <h1 className="truncate text-sm font-semibold text-ink">
-                {game.name}
-              </h1>
-              <span className="badge badge-cyan font-tech shrink-0">
-                {game.id}
-              </span>
-            </div>
-            <p className="text-[11px] text-muted">
-              {hunters.length} chasseur(s) • {hunted.length} chassé(s)
-              {game.zone ? ` • Zone ${game.zone.radiusMeters} m` : ''}
-            </p>
-          </div>
-        </div>
+  // Libellé unique du rôle affiché dans l'en-tête compact en cours de partie
+  const roleHeaderBadge = (() => {
+    if (meInGame && !iAmIn) {
+      if (meInGame.extracted) return { label: 'EXTRAIT', cls: 'badge-cyan' };
+      return { label: spectatorActive ? 'SPECTATEUR' : 'ÉLIMINÉ', cls: spectatorActive ? 'badge-violet' : 'badge-muted' };
+    }
+    if (myRole === 'hunted') return { label: 'CHASSÉ', cls: 'badge-danger' };
+    if (myRole === 'hunter') return { label: 'CHASSEUR', cls: 'badge-cyan' };
+    if (isOrganizer) return { label: 'ORGANISATEUR', cls: 'badge-violet' };
+    return { label: 'EN JEU', cls: 'badge-muted' };
+  })();
 
-        <div className="flex shrink-0 items-center gap-2">
-          {meInGame && (
-            <button
-              type="button"
-              disabled={!isOrganizer}
-              onClick={() => {
-                if (!isOrganizer) return;
-                setPickMode(null);
-                setSimMode((v) => !v);
-              }}
-              className={`badge min-h-[32px] cursor-pointer ${
-                simMode
-                  ? 'badge-violet'
-                  : gpsStatus === 'active'
-                    ? 'badge-cyan'
-                    : 'badge-danger'
-              }`}
-              title={isOrganizer ? 'Activer le mode simulation GPS' : 'État du GPS'}
-            >
-              <Navigation className="w-3 h-3" />
-              {simMode
-                ? 'Simu GPS'
-                : gpsStatus === 'active'
-                  ? 'GPS OK'
-                  : 'GPS inactif'}
-            </button>
-          )}
-        </div>
-      </header>
+  const aliveHuntedCount = hunted.filter((p) => !p.captured && !p.eliminated && !p.extracted).length;
+  const zoneStatusLabel = game.paused
+    ? 'PAUSE'
+    : zoneActive && outOfZoneMeters != null
+      ? `HORS (${formatDistance(outOfZoneMeters)})`
+      : zoneNow
+        ? `Ø ${Math.round(zoneNow.radiusMeters * 2)} m`
+        : game.zone
+          ? `${game.zone.radiusMeters} m`
+          : 'Libre';
 
-      {game.status === 'running' && myRole && (
+  const gpsChip = meInGame && (
+    <button
+      type="button"
+      disabled={!isOrganizer}
+      onClick={() => {
+        if (!isOrganizer) return;
+        setPickMode(null);
+        setSimMode((v) => !v);
+      }}
+      className={`badge min-h-[36px] ${isOrganizer ? 'cursor-pointer' : ''} ${
+        simMode ? 'badge-violet' : gpsStatus === 'active' ? 'badge-cyan' : 'badge-danger'
+      }`}
+      title={isOrganizer ? 'Activer le mode simulation GPS' : 'État du GPS'}
+    >
+      <Navigation className="w-3 h-3" />
+      {simMode ? 'Simu GPS' : gpsStatus === 'active' ? 'GPS OK' : 'GPS inactif'}
+    </button>
+  );
+
+  const renderPlayerRow = (p) => (
+    <PlayerRow
+      key={p.userId}
+      p={p}
+      game={game}
+      userId={user.id}
+      isOrganizer={isOrganizer}
+      now={now}
+      outcomeOf={outcomeOf}
+      onReinstate={(targetUserId) => socket?.emit('gm:reinstatePlayer', { gameId, targetUserId })}
+      onEliminate={(targetUserId) =>
+        socket?.emit('player:setEliminated', { gameId, targetUserId, eliminated: true })
+      }
+      onDelegate={(target) => setDelegateTarget(target)}
+      onRemove={(targetUserId) => socket?.emit('game:removePlayer', { gameId, targetUserId })}
+    />
+  );
+
+  const renderZoneAndProximityAlerts = () => (
+    <>
+      {game.paused && (
         <div
-          className={`rounded-2xl px-4 py-3 flex items-center justify-between gap-3 ${
-            myRole === 'hunted' ? 'role-banner-hunted' : 'role-banner-hunter'
-          }`}
+          role="status"
+          className="rounded-xl bg-amber-500/20 border border-amber-500 px-3.5 py-2.5 text-xs font-semibold text-amber-100 flex items-center gap-2"
         >
-          <div>
-            <p className="font-display text-sm font-extrabold tracking-wider text-ink">
-              {myRole === 'hunted' ? 'VOUS ÊTES CHASSÉ' : 'VOUS ÊTES CHASSEUR'}
-            </p>
-            <p className="text-xs text-ink/80">
-              {myRole === 'hunted'
-                ? 'Esquivez les chasseurs et rejoignez le point d’extraction.'
-                : 'Traquez les cibles et scannez leur QR code.'}
-            </p>
-          </div>
-          <span className={`badge ${myRole === 'hunted' ? 'badge-danger' : 'badge-cyan'}`}>
-            {myRole === 'hunted' ? 'CHASSÉ' : 'CHASSEUR'}
-          </span>
+          <Pause className="w-4 h-4 text-amber-300 shrink-0" />
+          <span>Partie en pause globale par le Game Master — chronos et pings suspendus.</span>
         </div>
       )}
 
@@ -798,18 +1289,65 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
             <div className="pointer-events-none fixed inset-0 z-40 border-8 border-danger/70 animate-pulse" aria-hidden="true" />
           )}
           <div
-            className={`sticky top-2 z-30 panel border px-4 py-3 flex items-center gap-3 animate-fade-in ${PROXIMITY_STYLE[shownBand].box}`}
+            className={`sticky top-2 z-30 panel border px-4 py-2.5 flex items-center gap-3 animate-fade-in ${PROXIMITY_STYLE[shownBand].box}`}
             role="alert"
           >
             <Radar className={`w-5 h-5 shrink-0 ${PROXIMITY_STYLE[shownBand].icon}`} />
-            <p className={`font-display font-bold ${shownBand === 2 ? 'text-lg' : 'text-sm'}`}>
+            <p className={`font-display font-bold ${shownBand === 2 ? 'text-base sm:text-lg' : 'text-sm'}`}>
               {PROXIMITY_STYLE[shownBand].text}
             </p>
           </div>
         </>
       )}
 
-      {/* Alertes en cours : en tête pour l'organisateur */}
+      {/* Palier de sortie de zone avec distance à parcourir pour rentrer */}
+      {showZoneBanner && (
+        <div className={`rounded-2xl border-2 px-4 py-3 space-y-2 ${zoneActive ? tierStyle.box : 'bg-cyan/10 border-cyan/40 text-ink'}`}>
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="font-display text-sm font-bold tracking-widest flex flex-wrap items-center gap-2">
+                <AlertTriangle className="w-5 h-5 shrink-0" />
+                {zoneActive ? tierCopy.title : 'DE RETOUR DANS LA ZONE'}
+                <span className="badge badge-muted font-tech">Palier {myTier}/3</span>
+              </p>
+              <p className="text-xs mt-1">
+                {zoneActive
+                  ? zoneFrozen
+                    ? 'Position perdue, décompte suspendu. Remets ton GPS en route et reviens dans la zone.'
+                    : tierCopy.text
+                  : `Le palier ${myTier} reste acquis. Une nouvelle sortie relance un décompte de ${Math.round(
+                      ZONE_TIER_SECONDS[myTier] || 45
+                    )} s.`}
+              </p>
+              {zoneActive && outOfZoneMeters != null && (
+                <p className="text-xs font-tech font-bold mt-1">
+                  {outOfZoneMeters > 0
+                    ? `À ${formatDistance(outOfZoneMeters)} du bord pour rentrer dans la zone.`
+                    : 'Tout proche du bord — avance encore vers le centre.'}
+                </p>
+              )}
+            </div>
+            {zoneActive && !zoneFrozen && (
+              <span className={`font-tech text-3xl sm:text-4xl font-black shrink-0 ${tierStyle.chrono}`}>
+                {formatCountdown(zoneRemainingMs)}
+              </span>
+            )}
+          </div>
+          {zoneActive && !zoneFrozen && (
+            <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+              <div
+                className={`h-full ${tierStyle.bar} transition-[width] duration-1000 ease-linear`}
+                style={{ width: `${Math.min(100, (zoneRemainingMs / zoneDurationMs) * 100)}%` }}
+              />
+            </div>
+          )}
+        </div>
+      )}
+    </>
+  );
+
+  const renderSharedAlerts = () => (
+    <>
       {isOrganizer && helpAlerts.length > 0 && (
         <section className="panel border-danger p-3 space-y-2" role="alert" aria-label="Alertes en cours">
           <h2 className="font-display text-sm font-bold text-danger flex items-center gap-2">
@@ -825,8 +1363,7 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
                 <p className="text-sm font-medium text-ink">
                   {a.firstName}
                   <span className="text-muted">
-                    {' '}
-                    •{' '}
+                    {' '}•{' '}
                     {a.kind === 'help'
                       ? `demande de l’aide (${HELP_REASON_LABEL[a.reason] || HELP_REASON_LABEL.other})`
                       : 'injoignable'}
@@ -863,10 +1400,9 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
         </section>
       )}
 
-      {/* Alerte hors zone */}
       {notice && (
         <div
-          className={`rounded-2xl px-4 py-3 text-sm font-medium border animate-fade-in ${
+          className={`rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-medium border animate-fade-in flex items-center justify-between gap-2 ${
             notice.tone === 'error'
               ? 'bg-danger/20 border-danger text-ink'
               : notice.tone === 'warn'
@@ -874,11 +1410,18 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
                 : 'bg-cyan/10 border-cyan/50 text-ink'
           }`}
         >
-          {notice.text}
+          <span>{notice.text}</span>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            className="shrink-0 p-1 rounded-lg text-muted hover:text-ink cursor-pointer"
+            aria-label="Fermer la notification"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 
-      {/* Détresse envoyée : seul l'organisateur peut la lever */}
       {helpSent && canAskHelp && (
         <div className="bg-danger/20 border border-danger rounded-2xl px-4 py-3 space-y-1 text-ink">
           <p className="text-sm font-display font-bold flex items-center gap-2">
@@ -892,7 +1435,6 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
         </div>
       )}
 
-      {/* Batterie faible (Chrome/Android uniquement) */}
       {batteryAlert != null && !helpSent && canAskHelp && (
         <div className="bg-amber-500/20 border border-amber-500 rounded-2xl px-4 py-3 text-amber-100 space-y-2">
           <p className="text-xs font-medium flex items-center gap-2">
@@ -909,734 +1451,729 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
           </div>
         </div>
       )}
+    </>
+  );
 
-      {/* Palier de sortie de zone */}
-      {showZoneBanner && (
-        <div className={`rounded-2xl border-2 px-4 py-3.5 space-y-2 ${zoneActive ? tierStyle.box : 'bg-cyan/10 border-cyan/40 text-ink'}`}>
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="font-display text-sm font-bold tracking-widest flex items-center gap-2">
-                <AlertTriangle className="w-5 h-5 shrink-0" />
-                {zoneActive ? tierCopy.title : 'DE RETOUR DANS LA ZONE'}
-                <span className="badge badge-muted font-tech">Palier {myTier}/3</span>
+  return (
+    <div
+      className={`min-h-screen max-w-4xl mx-auto px-3 pt-3 flex flex-col ${
+        isRunning
+          ? 'gap-2.5 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))]'
+          : 'gap-4 pb-6'
+      } ${roleThemeClass}`}
+    >
+      {/* Bandeau persistant de reconnexion non bloquante */}
+      {connectionLost && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-xl bg-amber-500/20 border border-amber-500 px-3.5 py-2 text-xs font-semibold text-amber-100 flex items-center gap-2"
+        >
+          <WifiOff className="w-4 h-4 text-amber-300 shrink-0" />
+          <span>Connexion perdue — reconnexion…</span>
+        </div>
+      )}
+
+      {/* Flux audio GM maintenu même lorsque le tiroir d'assistance est refermé */}
+      {game.gmUserId && rtc.remoteStreams[game.gmUserId] && (
+        <audio
+          autoPlay
+          ref={(el) => {
+            if (el && rtc.remoteStreams[game.gmUserId] && el.srcObject !== rtc.remoteStreams[game.gmUserId]) {
+              el.srcObject = rtc.remoteStreams[game.gmUserId];
+            }
+          }}
+        />
+      )}
+
+      {/* ===================================================================
+          EN-TÊTE : compact en course (Map-First), complet en lobby / fin
+         =================================================================== */}
+      {isRunning ? (
+        <div className="space-y-2">
+          <header className="panel flex items-center justify-between gap-2 px-2.5 py-1.5">
+            <div className="flex min-w-0 items-center gap-2">
+              <button
+                onClick={onLeave}
+                className="btn-cyber btn-ghost shrink-0 p-2 min-h-[44px] min-w-[44px] flex items-center justify-center"
+                title="Retour au tableau de bord"
+                aria-label="Retour au tableau de bord"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+              <span className={`badge shrink-0 ${roleHeaderBadge.cls}`}>
+                {roleHeaderBadge.label}
+              </span>
+              {meInGame && iAmIn && (
+                <span className="inline-flex items-center gap-1 shrink-0" aria-label={`${meInGame.lives} vie(s) restante(s)`}>
+                  {[0, 1].map((i) => (
+                    <Heart
+                      key={i}
+                      className={`w-4 h-4 ${i < meInGame.lives ? 'heart text-danger fill-danger' : 'heart-lost text-muted'}`}
+                    />
+                  ))}
+                </span>
+              )}
+              <span className="hidden sm:inline truncate text-xs text-muted font-medium">
+                {game.name} • {aliveHuntedCount} chassé{aliveHuntedCount > 1 ? 's' : ''}
+              </span>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              {rtc.joined && (
+                <button
+                  type="button"
+                  onClick={() => setActiveDrawer('gm')}
+                  className="badge badge-cyan min-h-[36px] cursor-pointer"
+                  title="Liaison Game Master active"
+                >
+                  <PhoneCall className="w-3 h-3" />
+                  GM
+                </button>
+              )}
+              {gpsChip}
+            </div>
+          </header>
+
+          {/* Bandeau HUD ultra-compact : Chrono + Prochain ping + Statut Zone / Pause globale */}
+          <div className={`grid grid-cols-3 gap-1.5 ${hudShake ? 'shake' : ''}`}>
+            <div className={`hud-box !py-1.5 !px-2 ${game.isFinalSprint ? 'border-danger/60' : ''}`}>
+              <p className="hud-label flex items-center gap-1 truncate">
+                <Timer className="w-3 h-3 shrink-0" />
+                {isRally ? 'Ralliement' : 'Chrono'}
               </p>
-              <p className="text-xs mt-1">
-                {zoneActive
-                  ? zoneFrozen
-                    ? 'Position perdue, décompte suspendu. Remets ton GPS en route et reviens dans la zone.'
-                    : tierCopy.text
-                  : `Le palier ${myTier} reste acquis. Une nouvelle sortie relance un décompte de ${Math.round(
-                      (ZONE_TIER_SECONDS[myTier] || 45)
-                    )} s.`}
+              <p className={`hud-val text-base sm:text-lg leading-tight font-tech ${game.isFinalSprint ? 'text-danger glitch-text' : 'text-ink'}`}>
+                {formatCountdown(isRally ? rallyRemainingMs : remainingGameMs)}
               </p>
             </div>
-            {zoneActive && !zoneFrozen && (
-              <span className={`font-tech text-4xl font-black shrink-0 ${tierStyle.chrono}`}>
-                {formatCountdown(zoneRemainingMs)}
-              </span>
-            )}
+
+            <div className={`hud-box !py-1.5 !px-2 ${game.isFinalSprint ? 'border-danger/60' : ''}`}>
+              <p className="hud-label flex items-center gap-1 truncate">
+                <Radio className="w-3 h-3 shrink-0" />
+                Ping
+                {game.isFinalSprint && (
+                  <span className="badge badge-danger !py-0 !px-1.5 !text-[11px]">1m</span>
+                )}
+              </p>
+              <p className={`hud-val text-base sm:text-lg leading-tight font-tech ${game.isFinalSprint ? 'text-danger' : 'text-cyan'}`}>
+                {formatCountdown(remainingPingMs)}
+              </p>
+            </div>
+
+            <div className={`hud-box !py-1.5 !px-2 ${game.paused ? 'border-amber-500/70' : zoneActive ? 'border-danger/70' : ''}`}>
+              <p className="hud-label flex items-center gap-1 truncate">
+                {game.paused ? <Pause className="w-3 h-3 shrink-0 text-amber-300" /> : <Crosshair className="w-3 h-3 shrink-0" />}
+                {game.paused ? 'État' : 'Zone'}
+              </p>
+              <p
+                className={`hud-val text-sm sm:text-base leading-tight font-tech truncate ${
+                  game.paused ? '!text-amber-300' : zoneActive ? '!text-danger' : ''
+                }`}
+              >
+                {zoneStatusLabel}
+              </p>
+            </div>
           </div>
-          {zoneActive && !zoneFrozen && (
-            <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
-              <div
-                className={`h-full ${tierStyle.bar} transition-[width] duration-1000 ease-linear`}
-                style={{ width: `${Math.min(100, (zoneRemainingMs / zoneDurationMs) * 100)}%` }}
+        </div>
+      ) : (
+        <header className="panel flex items-center justify-between gap-2 px-3.5 py-2.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <button
+              onClick={onLeave}
+              className="btn-cyber btn-ghost shrink-0 p-2 min-h-[44px] min-w-[44px] flex items-center justify-center"
+              title="Retour au tableau de bord"
+              aria-label="Retour au tableau de bord"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+            <div className="min-w-0">
+              <div className="flex min-w-0 items-center gap-2">
+                <h1 className="truncate text-sm font-semibold text-ink">{game.name}</h1>
+                <span className="badge badge-cyan font-tech shrink-0">{game.id}</span>
+              </div>
+              <p className="text-xs text-muted">
+                {hunters.length} chasseur(s) • {hunted.length} chassé(s)
+                {game.zone ? ` • Zone ${game.zone.radiusMeters} m` : ''}
+              </p>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">{gpsChip}</div>
+        </header>
+      )}
+
+      {renderSharedAlerts()}
+      {renderZoneAndProximityAlerts()}
+
+      {/* Rappel phase de ralliement (compact) */}
+      {isRunning && isRally && (
+        <div className="panel-cyan px-3.5 py-2 flex items-center justify-between gap-3">
+          <p className="text-xs sm:text-sm text-ink">
+            {myRole === 'hunter'
+              ? `Ralliement : rejoins le point 🚩${meInGame?.atRally ? ' (tu y es ✓)' : ''}${game.rallyPoint?.distanceMeters != null ? ` • ${game.rallyPoint.distanceMeters} m` : ''}.`
+              : myRole === 'hunted'
+                ? 'Les chasseurs se rassemblent : éloigne-toi !'
+                : 'Ralliement des chasseurs en cours.'}
+          </p>
+          <span className="font-tech text-base font-bold text-cyan shrink-0">{formatCountdown(rallyRemainingMs)}</span>
+        </div>
+      )}
+
+      {/* ===================================================================
+          VUE EN COURSE (Map-First : carte dès le premier écran, outils en bas)
+         =================================================================== */}
+      {isRunning && (
+        <>
+          <div className="space-y-2">
+            <div className="h-[50vh] min-h-[340px] sm:h-[56vh]">
+              <GameMap
+                players={game.players}
+                currentUserId={user.id}
+                zone={game.zone}
+                zoneNow={game.zoneNow}
+                points={mapPoints}
+                lastPingAt={game.lastPingAt}
+                selfTrace={meInGame && !game.revealed ? selfTrace : null}
+                selfColor={selfColor}
+                traces={mapTraces}
+                alerts={isOrganizer ? helpAlerts : null}
+                onMapClick={pickMode || simMode ? handleMapClick : null}
+              />
+            </div>
+
+            {simMode && (
+              <p className="text-xs text-violet text-center">
+                Mode simulation actif : cliquez sur la carte pour déplacer votre position GPS.
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center justify-center gap-3 text-xs text-muted">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-cyan ring-2 ring-white/70 inline-block" />
+                Votre position
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-cyan inline-block" />
+                Chasseurs (direct)
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-danger inline-block" />
+                Chassés (ping {Math.round(game.currentPingIntervalSeconds / 60)} min)
+              </span>
+              {myRole === 'hunter' && iAmIn && (
+                <span className="inline-flex items-center gap-1 text-cyan">
+                  • {activeBeacons.length} balise{activeBeacons.length > 1 ? 's' : ''}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* 3 boutons rapides de balise tactique (chasseurs en jeu uniquement) */}
+          {myRole === 'hunter' && iAmIn && !meInGame?.paused && (
+            <div className="panel p-2.5 space-y-1.5">
+              <p className="hud-label px-1">Balise tactique rapide (visible 90 s par les chasseurs)</p>
+              <QuickBeaconButtons onSend={sendBeacon} />
+            </div>
+          )}
+
+          {/* Actions de capture principales (sous la carte en complément de la barre du pouce) */}
+          {myRole === 'hunted' && iAmIn && game.myCaptureCode && (
+            <button
+              type="button"
+              onClick={() => setShowMyQr(true)}
+              className="btn-cyber btn-primary w-full min-h-[48px] text-sm"
+            >
+              <QrCode className="w-4 h-4" />
+              Mon QR de capture
+            </button>
+          )}
+
+          {myRole === 'hunter' && iAmIn && !isRally && (
+            <div className="panel-cyan p-3.5 space-y-2">
+              <p className="text-xs text-ink flex items-center gap-1.5">
+                <ScanLine className="w-4 h-4 text-cyan" />
+                Capture : scanne le QR du chassé ou saisis son code.
+              </p>
+              <CaptureControls
+                captureInput={captureInput}
+                setCaptureInput={setCaptureInput}
+                onSubmit={submitCapture}
+                onOpenScanner={() => setShowScanner(true)}
               />
             </div>
           )}
-        </div>
-      )}
 
-      {/* Bandeau de phase */}
-      {game.status === 'running' && isRally && (
-        <div className="panel-cyan px-4 py-3 flex items-center justify-between gap-3">
-          <p className="text-sm text-ink">
-            {myRole === 'hunter'
-              ? `Ralliement : rejoins le point 🚩 avant le départ${meInGame?.atRally ? ' (tu y es ✓)' : ''}${game.rallyPoint?.distanceMeters != null ? ` • à ${game.rallyPoint.distanceMeters} m` : ''}.`
-              : myRole === 'hunted'
-                ? 'Les chasseurs se rassemblent : profites-en pour t’éloigner !'
-                : 'Ralliement des chasseurs en cours.'}
-          </p>
-          <span className="font-tech text-xl font-bold text-cyan">{formatCountdown(rallyRemainingMs)}</span>
-        </div>
-      )}
+          {/* Informations complémentaires chassé / spectateur / zone */}
+          <div className="flex flex-wrap items-center gap-2">
+            {myRole === 'hunted' && iAmIn && game.extractionAppearsAt && (
+              <span className="badge border border-amber-500/40 bg-amber-500/15 text-amber-200">
+                {game.extraction
+                  ? `🚁 Extraction à ${game.extraction.distanceMeters ?? '?'} m`
+                  : `🚁 Extraction dans ${formatCountdown(extractionInMs)}`}
+              </span>
+            )}
+            {zoneNow?.nextChangeAt && (
+              <span className="badge badge-violet font-tech">
+                {zoneNow.phase === 'shrink'
+                  ? `Zone rétrécit encore ${formatCountdown(zoneChangeMs)}`
+                  : `Prochaine réduction dans ${formatCountdown(zoneChangeMs)}`}
+              </span>
+            )}
+            {meInGame && iAmIn && (
+              <span className="badge badge-muted font-tech">
+                {myRole === 'hunted'
+                  ? `Distance : ${meInGame.distanceMeters || 0} m`
+                  : nearestHunted
+                    ? `Chassé + proche : ${nearestHunted.distanceFromViewerMeters} m`
+                    : 'Aucun chassé pingé'}
+              </span>
+            )}
+          </div>
 
-      {game.status === 'running' && meInGame && (
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className={`badge ${myRole === 'hunter' ? 'badge-cyan' : 'badge-danger'}`}>
-            {myRole === 'hunter' ? 'Tu es chasseur' : 'Tu es chassé'}
-          </span>
-          <span className="badge badge-muted inline-flex items-center gap-1">
-            {[0, 1].map((i) => (
-              <Heart key={i} className={`w-4 h-4 ${i < meInGame.lives ? 'heart text-danger fill-danger' : 'heart-lost text-muted'}`} />
-            ))}
-            <span className="ml-1 text-ink/80">Sorties de zone : {meInGame.outOfZoneCount}</span>
-          </span>
-          {zoneNow && (
-            <span className="badge badge-violet font-tech">
-              Zone Ø {Math.round(zoneNow.radiusMeters * 2)} m
-              {zoneNow.nextChangeAt
-                ? zoneNow.phase === 'shrink'
-                  ? ` • rétrécit encore ${formatCountdown(zoneChangeMs)}`
-                  : ` • rétrécit dans ${formatCountdown(zoneChangeMs)}`
-                : ''}
-            </span>
-          )}
-          {myRole === 'hunted' && iAmIn && game.extractionAppearsAt && (
-            <span className="badge border border-amber-500/40 bg-amber-500/15 text-amber-200">
-              {game.extraction
-                ? `🚁 Extraction à ${game.extraction.distanceMeters ?? '?'} m`
-                : `🚁 Extraction dans ${formatCountdown(extractionInMs)}`}
-            </span>
-          )}
-        </div>
-      )}
-
-      {/* Capture : QR du chassé / validation par le chasseur */}
-      {game.status === 'running' && myRole === 'hunted' && iAmIn && game.myCaptureCode && (
-        <details className="panel p-4 group border-danger/40">
-          <summary className="text-sm font-semibold text-danger cursor-pointer list-none flex items-center justify-between min-h-[44px]">
-            <span>Mon QR de capture</span>
-            <span className="text-[11px] text-muted font-normal">à montrer si un chasseur t’attrape</span>
-          </summary>
-          <div className="flex flex-col items-center gap-2 pt-4">
-            <div className="panel-cyan p-3">
-              <div className="bg-white p-3 rounded-xl">
-                <QRCodeSVG value={`${window.location.origin}/?capture=${game.myCaptureCode}&game=${game.id}`} size={220} />
-              </div>
-              <p className="font-tech text-3xl font-bold tracking-[0.3em] text-cyan mt-3">{game.myCaptureCode}</p>
+          {meInGame && !iAmIn && (
+            <div className="panel p-3 space-y-1 text-xs">
+              <p className="font-semibold text-ink flex items-center gap-1.5">
+                {spectatorActive && <Eye className="w-4 h-4 text-violet" />}
+                {meInGame.extracted ? 'Tu es extrait !' : 'Tu es éliminé de la chasse.'}
+              </p>
+              <p className="text-muted">
+                {spectatorActive
+                  ? 'Mode spectateur actif : tu vois l’ensemble des joueurs en direct sur la carte.'
+                  : 'Rejoins le point de retrouvailles indiqué sur la carte.'}
+                {game.reunionPoint?.distanceMeters != null ? ` (${game.reunionPoint.distanceMeters} m)` : ''}
+              </p>
             </div>
-          </div>
-        </details>
-      )}
+          )}
 
-      {game.status === 'running' && myRole === 'hunter' && iAmIn && !isRally && (
-        <form onSubmit={submitCapture} className="panel-cyan p-3.5 space-y-2">
-          <p className="text-xs text-ink flex items-center gap-1.5">
-            <ScanLine className="w-4 h-4 text-cyan" />
-            Capture : scanne le QR du chassé, ou tape son code.
-          </p>
-          <div className="flex gap-2">
-            <input
-              value={captureInput}
-              onChange={(e) => setCaptureInput(e.target.value.toUpperCase())}
-              placeholder="CODE"
-              maxLength={6}
-              className="neon-input flex-1 min-h-[44px] text-sm font-tech uppercase tracking-widest"
-            />
-            <button type="submit" className="btn-cyber btn-primary min-h-[44px] px-4 text-sm">
-              Valider
-            </button>
-          </div>
-          <ScanButton
-            className="w-full"
-            label="Scanner le QR du chassé"
-            onResult={(r) => {
-              if (r.type === 'join') setNotice({ tone: 'error', text: 'Ce QR est une invitation, pas le QR de capture d’un chassé.' });
-              else submitCapture(null, r.code);
-            }}
-          />
-        </form>
-      )}
-
-      {/* HUD Chrono + Prochain Ping + Distance cible */}
-      {game.status === 'running' && (
-        <div className={`grid grid-cols-2 sm:grid-cols-4 gap-2.5 ${hudShake ? 'shake' : ''}`}>
-          <div className={`hud-box ${game.isFinalSprint ? 'border-danger/60' : ''}`}>
-            <p className="hud-label flex items-center gap-1.5">
-              <Timer className="w-3 h-3" />
-              Temps restant
-            </p>
-            <p className={`hud-val text-xl font-tech ${game.isFinalSprint ? 'text-danger glitch-text' : 'text-ink'}`}>
-              {formatCountdown(remainingGameMs)}
-            </p>
-          </div>
-
-          <div className={`hud-box ${game.isFinalSprint ? 'border-danger/60' : ''}`}>
-            <p className="hud-label flex items-center gap-1.5">
-              <Radio className="w-3 h-3" />
-              Prochain ping
-              {game.isFinalSprint && (
-                <span className="badge badge-danger !py-0 !text-[9px]">1 min</span>
+          {/* Pause technique / GPS (légère, distincte du SOS critique) + réglages locaux */}
+          {meInGame && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-start">
+              {iAmIn && (
+                <div className="panel p-3 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-ink">Souci GPS ou technique ?</p>
+                    <p className="text-xs text-muted">
+                      {meInGame.techPause
+                        ? `Signalé à ${formatClock(meInGame.techPause.at)} (tu restes en jeu).`
+                        : 'Prévient le GM sans quitter la partie.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={sendTechPause}
+                    className="btn-cyber btn-ghost min-h-[44px] px-3 text-xs shrink-0 border-amber-500/40 text-amber-200"
+                  >
+                    <Wrench className="w-3.5 h-3.5" />
+                    Pause technique / GPS
+                  </button>
+                </div>
               )}
-            </p>
-            <p className={`hud-val text-xl font-tech ${game.isFinalSprint ? 'text-danger' : 'text-cyan'}`}>
-              {formatCountdown(remainingPingMs)}
-            </p>
-          </div>
+              <FeedbackToggle />
+            </div>
+          )}
 
-          <div className={`hud-box ${game.isFinalSprint ? 'border-danger/60' : ''}`}>
-            <p className="hud-label">
-              {meInGame?.gameRole === 'hunted'
-                ? 'Distance parcourue'
-                : 'Chassé le + proche'}
-            </p>
-            <p className="hud-val text-xl font-tech text-cyan">
-              {meInGame?.gameRole === 'hunted'
-                ? `${meInGame.distanceMeters || 0} m`
-                : nearestHunted
-                  ? `${nearestHunted.distanceFromViewerMeters} m`
-                  : '--'}
-            </p>
-          </div>
-
-          <div className={`hud-box ${game.isFinalSprint ? 'border-danger/60' : ''}`}>
-            <p className="hud-label flex items-center gap-1.5">
-              <Crosshair className="w-3 h-3" />
-              Phase • chassés restants
-            </p>
-            <p className="hud-val text-xl font-tech text-ink">
-              {isRally ? 'Ralliement' : 'Chasse'} • {hunted.filter((p) => !p.captured && !p.eliminated && !p.extracted).length}
-            </p>
-          </div>
-        </div>
+          {isOrganizer && (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                onClick={() => socket?.emit('game:manualPing', { gameId })}
+                className="btn-cyber btn-admin inline-flex items-center gap-1.5 min-h-[44px] px-3 text-xs"
+              >
+                <Radio className="w-3.5 h-3.5" />
+                Ping maintenant
+              </button>
+              <ConfirmButton
+                onConfirm={() => socket?.emit('game:finish', { gameId })}
+                confirmLabel="Confirmer la fin ?"
+                className="btn-cyber btn-ghost inline-flex items-center gap-1.5 min-h-[44px] px-3 text-xs border-danger/40 text-danger"
+              >
+                <Flag className="w-3.5 h-3.5" />
+                Terminer la partie
+              </ConfirmButton>
+            </div>
+          )}
+        </>
       )}
 
-      {/* Contrôles Organisateur en cours de partie */}
-      {isOrganizer && game.status === 'running' && (
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <button
-            onClick={() => socket?.emit('game:manualPing', { gameId })}
-            className="btn-cyber btn-admin inline-flex items-center gap-1.5 min-h-[44px] px-3 text-xs"
-          >
-            <Radio className="w-3.5 h-3.5" />
-            Ping maintenant
-          </button>
-          <ConfirmButton
-            onConfirm={() => socket?.emit('game:finish', { gameId })}
-            confirmLabel="Confirmer la fin ?"
-            className="btn-cyber btn-ghost inline-flex items-center gap-1.5 min-h-[44px] px-3 text-xs border-danger/40 text-danger"
-          >
-            <Flag className="w-3.5 h-3.5" />
-            Terminer la partie
-          </ConfirmButton>
-        </div>
-      )}
+      {/* ===================================================================
+          VUES HORS COURSE : Lobby & Fin de partie
+         =================================================================== */}
+      {!isRunning && (
+        <>
+          {game.status === 'finished' && (
+            <div className="panel-cyan p-5 space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-cyan/10 border border-cyan/30 text-cyan flex items-center justify-center">
+                  <Trophy className="w-6 h-6" />
+                </div>
+                <div>
+                  <h2 className="font-display text-base font-bold text-ink">{winnerLabel}</h2>
+                  <p className="text-xs text-muted">{game.winReason}</p>
+                </div>
+              </div>
 
-      {/* Bilan de fin de partie */}
-      {game.status === 'finished' && (
-        <div className="panel-cyan p-5 space-y-4">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-cyan/10 border border-cyan/30 text-cyan flex items-center justify-center">
-              <Trophy className="w-6 h-6" />
-            </div>
-            <div>
-              <h2 className="font-display text-base font-bold text-ink">
-                {winnerLabel}
-              </h2>
-              <p className="text-xs text-muted">{game.winReason}</p>
-            </div>
-          </div>
-
-          {inReunion ? (
-            <div className="space-y-3">
-              {game.reunionPoint ? (
-                <div className="card-sub px-3.5 py-3 space-y-2">
-                  <p className="text-sm text-violet font-medium">
-                    🤝 Rendez-vous au point de retrouvailles{game.reunionPoint.distanceMeters != null ? ` : à ${game.reunionPoint.distanceMeters} m` : ''}.
-                  </p>
-                  {missingAtReunion.length > 0 ? (
-                    <div className="space-y-1.5">
-                      <p className="hud-label">Pas encore arrivés ({missingAtReunion.length})</p>
-                      <div className="flex flex-wrap gap-1.5">
-                        {missingAtReunion.map((p) => (
-                          <span key={p.userId} className="badge badge-muted">
-                            {p.firstName} {p.lastName}
-                          </span>
-                        ))}
-                      </div>
+              {inReunion ? (
+                <div className="space-y-3">
+                  {game.reunionPoint ? (
+                    <div className="card-sub px-3.5 py-3 space-y-2">
+                      <p className="text-sm text-violet font-medium">
+                        🤝 Rendez-vous au point de retrouvailles
+                        {game.reunionPoint.distanceMeters != null ? ` : à ${game.reunionPoint.distanceMeters} m` : ''}.
+                      </p>
+                      {missingAtReunion.length > 0 ? (
+                        <div className="space-y-1.5">
+                          <p className="hud-label">Pas encore arrivés ({missingAtReunion.length})</p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {missingAtReunion.map((p) => (
+                              <span key={p.userId} className="badge badge-muted">
+                                {p.firstName} {p.lastName}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="text-xs text-cyan">Tout le monde est arrivé.</p>
+                      )}
+                      <p className="text-xs text-muted">
+                        Les parcours et les statistiques seront dévoilés quand tout le monde sera là.
+                      </p>
                     </div>
                   ) : (
-                    <p className="text-xs text-cyan">Tout le monde est arrivé.</p>
+                    <p className="text-xs text-muted">
+                      Retrouvez-vous, puis l’organisateur dévoilera les parcours et les statistiques.
+                    </p>
                   )}
-                  <p className="text-[11px] text-muted">
-                    Les parcours et les statistiques seront dévoilés quand tout le monde sera là.
-                  </p>
+
+                  <div className="space-y-1.5">
+                    {game.players.map((p) => (
+                      <div key={p.userId} className="flex items-center justify-between gap-2 text-xs text-ink">
+                        <span className="font-medium">
+                          {p.firstName} {p.lastName}
+                        </span>
+                        <span className="text-muted">
+                          {p.gameRole === 'hunter' ? 'Chasseur' : 'Chassé'} • {outcomeOf(p)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+
+                  {canReveal && (
+                    <button
+                      type="button"
+                      onClick={() => socket?.emit('game:reveal', { gameId })}
+                      className="btn-cyber btn-admin w-full inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 text-xs"
+                    >
+                      <Activity className="w-3.5 h-3.5" />
+                      Révéler les statistiques
+                    </button>
+                  )}
+                  {isOrganizer && meInGame && game.reunionPoint && !meInGame.atReunion && (
+                    <p className="text-xs text-muted">Rejoins toi aussi le point de retrouvailles pour pouvoir révéler.</p>
+                  )}
                 </div>
               ) : (
-                <p className="text-xs text-muted">
-                  Retrouvez-vous, puis l’organisateur dévoilera les parcours et les statistiques.
-                </p>
-              )}
-
-              <div className="space-y-1.5">
-                {game.players.map((p) => (
-                  <div key={p.userId} className="flex items-center justify-between gap-2 text-xs text-ink">
-                    <span className="font-medium">{p.firstName} {p.lastName}</span>
-                    <span className="text-muted">{p.gameRole === 'hunter' ? 'Chasseur' : 'Chassé'} • {outcomeOf(p)}</span>
-                  </div>
-                ))}
-              </div>
-
-              {canReveal && (
-                <button
-                  type="button"
-                  onClick={() => socket?.emit('game:reveal', { gameId })}
-                  className="btn-cyber btn-admin w-full inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 text-xs"
-                >
-                  <Activity className="w-3.5 h-3.5" />
-                  Révéler les statistiques
-                </button>
-              )}
-              {isOrganizer && meInGame && game.reunionPoint && !meInGame.atReunion && (
-                <p className="text-[11px] text-muted">Rejoins toi aussi le point de retrouvailles pour pouvoir révéler.</p>
+                <EndStats
+                  players={coloredPlayers}
+                  outcomeOf={outcomeOf}
+                  tracesStatus={tracesStatus}
+                  hidden={hiddenTraces}
+                  onToggle={(id) =>
+                    setHiddenTraces((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(id)) next.delete(id);
+                      else next.add(id);
+                      return next;
+                    })
+                  }
+                  onSolo={(id) => setHiddenTraces(new Set(game.players.filter((p) => p.userId !== id).map((p) => p.userId)))}
+                  onShowAll={() => setHiddenTraces(new Set())}
+                  onRetry={() => setTracesRetry((n) => n + 1)}
+                />
               )}
             </div>
-          ) : (
-            <EndStats
-              players={coloredPlayers}
-              outcomeOf={outcomeOf}
-              tracesStatus={tracesStatus}
-              hidden={hiddenTraces}
-              onToggle={(id) =>
-                setHiddenTraces((prev) => {
-                  const next = new Set(prev);
-                  if (next.has(id)) next.delete(id);
-                  else next.add(id);
-                  return next;
-                })
-              }
-              onSolo={(id) => setHiddenTraces(new Set(game.players.filter((p) => p.userId !== id).map((p) => p.userId)))}
-              onShowAll={() => setHiddenTraces(new Set())}
-              onRetry={() => setTracesRetry((n) => n + 1)}
-            />
           )}
-        </div>
-      )}
 
-      {game.gmUserId && (
-        <div className="panel p-3 space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-medium text-ink flex items-center gap-1.5">
-              <Radio className="w-3.5 h-3.5 text-cyan" /> Radio Game Master
-            </span>
-            <div className="flex items-center gap-2">
-              {!rtc.joined ? (
-                <button type="button" onClick={rtc.joinRtc} className="btn-cyber btn-ghost px-3 min-h-9 text-xs">
-                  Rejoindre audio
-                </button>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onPointerDown={() => rtc.toggleMic(true)}
-                    onPointerUp={() => rtc.toggleMic(false)}
-                    onPointerCancel={() => rtc.toggleMic(false)}
-                    className={`btn-cyber px-3 min-h-9 text-xs ${rtc.micOpen ? 'btn-primary' : 'btn-ghost'}`}
-                  >
-                    {rtc.micOpen ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
-                    Maintenir pour parler
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => rtc.toggleMic()}
-                    className="btn-cyber btn-ghost px-2.5 min-h-9 text-xs"
-                    title="Basculer mains libres"
-                  >
-                    {rtc.micOpen ? 'Couper' : 'Mains libres'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => rtc.toggleVideo()}
-                    className={`btn-cyber px-2.5 min-h-9 text-xs ${rtc.videoOpen ? 'btn-danger' : 'btn-ghost'}`}
-                  >
-                    {rtc.videoOpen ? <Video className="w-3.5 h-3.5" /> : <VideoOff className="w-3.5 h-3.5" />}
-                  </button>
-                </>
-              )}
+          {game.gmUserId && (
+            <div className="panel p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-ink flex items-center gap-1.5">
+                  <Radio className="w-3.5 h-3.5 text-cyan" /> Radio Game Master
+                </span>
+              </div>
+              <GmAssistanceControls gmUserId={game.gmUserId} rtc={rtc} />
             </div>
+          )}
+
+          {/* Carte interactive */}
+          <div className="space-y-2">
+            <div className="h-[360px] sm:h-[420px]">
+              <GameMap
+                players={game.players}
+                currentUserId={user.id}
+                zone={game.zone}
+                zoneNow={null}
+                points={mapPoints}
+                lastPingAt={game.lastPingAt}
+                selfTrace={meInGame && !game.revealed ? selfTrace : null}
+                selfColor={selfColor}
+                traces={mapTraces}
+                alerts={isOrganizer ? helpAlerts : null}
+                onMapClick={pickMode || simMode ? handleMapClick : null}
+              />
+            </div>
+            {simMode && (
+              <p className="text-xs text-violet text-center">
+                Mode simulation actif : cliquez sur la carte pour déplacer votre position GPS.
+              </p>
+            )}
           </div>
-          {rtc.rtcError && <p className="text-[11px] text-danger">{rtc.rtcError}</p>}
-          {rtc.videoRequestPending && (
-            <div className="flex items-center justify-between gap-2 text-xs bg-violet/15 border border-violet/40 rounded-xl px-3 py-2">
-              <span>Le Game Master demande à voir ta caméra.</span>
-              <div className="flex gap-1.5">
-                <button type="button" onClick={() => rtc.toggleVideo(true)} className="btn-cyber btn-primary px-2.5 min-h-8 text-[11px]">
-                  Accepter
-                </button>
-                <button type="button" onClick={rtc.dismissVideoRequest} className="btn-cyber btn-ghost px-2.5 min-h-8 text-[11px]">
-                  Refuser
-                </button>
-              </div>
+
+          {game.status !== 'lobby' && meInGame && (
+            <div className="max-w-sm">
+              <FeedbackToggle />
             </div>
           )}
-          {game.gmUserId && rtc.remoteStreams[game.gmUserId] && (
-            <audio
-              autoPlay
-              ref={(el) => {
-                if (el && rtc.remoteStreams[game.gmUserId] && el.srcObject !== rtc.remoteStreams[game.gmUserId]) {
-                  el.srcObject = rtc.remoteStreams[game.gmUserId];
-                }
+
+          {game.status === 'lobby' && (
+            <SettingsPanel
+              game={game}
+              editable={isOrganizer}
+              onUpdate={updateSettings}
+              onSetZone={handleSetZone}
+              pickMode={pickMode}
+              setPickMode={(m) => {
+                setSimMode(false);
+                setPickMode(m);
               }}
             />
           )}
-        </div>
-      )}
 
-      {/* Carte interactive */}
-      <div className="space-y-2">
+          {/* Lobby / Gestion des joueurs & Invitation (masquée hors lobby) */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <section className={`${game.status === 'lobby' ? 'md:col-span-2' : 'md:col-span-3'} panel p-4 space-y-3`}>
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-ink flex items-center gap-2">
+                  <Users className="w-4 h-4 text-cyan" />
+                  Joueurs ({game.players.length})
+                </h2>
+                {isOrganizer && game.status === 'lobby' && (
+                  <button
+                    onClick={() => socket?.emit('game:start', { gameId })}
+                    disabled={connectedCount < MIN_PLAYERS || connectedCount <= (game.huntedCount || 1)}
+                    title={
+                      connectedCount < MIN_PLAYERS
+                        ? `Il faut au moins ${MIN_PLAYERS} joueurs connectés (actuellement ${connectedCount})`
+                        : `${game.huntedCount || 1} chassé(s) réglé(s) pour ${connectedCount} joueur(s) : réduis le nombre de chassés à ${Math.max(1, connectedCount - 1)} au plus`
+                    }
+                    className="btn-cyber btn-primary inline-flex items-center gap-1.5 min-h-[44px] px-3.5 text-xs disabled:opacity-40"
+                  >
+                    <Play className="w-3.5 h-3.5" />
+                    Lancer la chasse
+                  </button>
+                )}
+              </div>
 
-        <div className="h-[360px] sm:h-[420px]">
-          <GameMap
-            players={game.players}
-            currentUserId={user.id}
-            zone={game.zone}
-            zoneNow={game.status === 'running' ? game.zoneNow : null}
-            points={mapPoints}
-            lastPingAt={game.lastPingAt}
-            selfTrace={meInGame && !game.revealed ? selfTrace : null}
-            selfColor={selfColor}
-            traces={mapTraces}
-            alerts={isOrganizer ? helpAlerts : null}
-            onMapClick={pickMode || simMode ? handleMapClick : null}
-          />
-        </div>
-        {simMode && (
-          <p className="text-[11px] text-violet text-center">
-            Mode simulation actif : cliquez sur la carte pour déplacer votre position GPS.
-          </p>
-        )}
-        <div className="flex flex-wrap items-center justify-center gap-4 text-[11px] text-muted pt-1">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-cyan ring-2 ring-white/70 inline-block" />
-            Votre position
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-cyan inline-block" />
-            Chasseurs (direct)
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-danger inline-block" />
-            Chassés (ping {Math.round(game.currentPingIntervalSeconds / 60)} min)
-          </span>
-        </div>
-      </div>
+              {game.status === 'lobby' && (
+                <p className="text-xs text-muted card-sub px-3 py-2">
+                  {game.huntedCount || 1} chassé(s) tiré(s) au sort au lancement parmi les {connectedCount} joueur(s) connecté(s) ; tous les autres seront chasseurs.
+                </p>
+              )}
 
-      {game.status !== 'lobby' && meInGame && (
-        <div className="max-w-sm">
-          <FeedbackToggle />
-        </div>
-      )}
-
-      {game.status === 'lobby' && (
-          <SettingsPanel
-            game={game}
-            editable={isOrganizer}
-            onUpdate={updateSettings}
-            onSetZone={handleSetZone}
-            pickMode={pickMode}
-            setPickMode={(m) => {
-              setSimMode(false);
-              setPickMode(m);
-            }}
-          />
-      )}
-
-      {/* Stats en direct */}
-      {game.status === 'running' && (
-        <section className="panel p-4 space-y-2.5">
-          <h2 className="text-sm font-semibold text-ink flex items-center gap-2">
-            <Activity className="w-4 h-4 text-cyan" />
-            Statistiques en direct
-          </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {hunted.map((p) => (
-              <div
-                key={p.userId}
-                className="card-sub px-3 py-2.5 flex items-center justify-between"
-              >
-                <div>
-                  <p className="text-xs font-medium text-ink">
-                    {p.firstName} {p.lastName}
-                  </p>
-                  <p className="text-[11px] text-muted font-tech">
-                    {p.captured
-                      ? 'Capturé'
-                      : p.distanceFromViewerMeters != null
-                        ? `À ${p.distanceFromViewerMeters} m (dernier ping)`
-                        : 'En attente de ping'}
-                  </p>
+              {meInGame && game.status === 'lobby' && (
+                <div className="card-sub p-3 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs text-muted">
+                    Tu ne pourras plus quitter une fois la partie lancée.
+                  </span>
+                  {confirmLeave ? (
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => setConfirmLeave(false)}
+                        className="btn-cyber btn-ghost min-h-[44px] px-3 text-xs"
+                      >
+                        Annuler
+                      </button>
+                      <button
+                        onClick={() => {
+                          setConfirmLeave(false);
+                          socket?.emit('game:leave', { gameId });
+                        }}
+                        className="btn-cyber btn-danger min-h-[44px] px-3 text-xs"
+                      >
+                        Confirmer
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      onClick={() => setConfirmLeave(true)}
+                      className="btn-cyber btn-ghost min-h-[44px] px-3 text-xs"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      Quitter la partie
+                    </button>
+                  )}
                 </div>
+              )}
+
+              {!meInGame && isOrganizer && game.status === 'lobby' && (
+                <div className="card-sub p-3 flex items-center justify-between gap-2">
+                  <span className="text-xs text-ink">
+                    Vous supervisez en tant qu’organisateur. Voulez-vous aussi jouer ?
+                  </span>
+                  <button
+                    onClick={() => updateSettings({ organizerPlays: true })}
+                    className="btn-cyber btn-primary min-h-[44px] px-3 text-xs"
+                  >
+                    Je joue
+                  </button>
+                </div>
+              )}
+
+              <div className="space-y-2">{game.players.map(renderPlayerRow)}</div>
+            </section>
+
+            {/* Bloc Inviter masqué quand game.status !== 'lobby' */}
+            {game.status === 'lobby' && (
+              <section className="panel p-4 flex flex-col items-center justify-center text-center space-y-3">
+                <p className="text-xs font-medium text-ink">Inviter des participants</p>
+                <button
+                  type="button"
+                  onClick={() => setShowInvite(true)}
+                  className="bg-white p-3 rounded-xl cursor-pointer"
+                  title="Afficher en grand"
+                >
+                  <QRCodeSVG value={joinUrl} size={136} />
+                </button>
+                <p className="font-tech text-lg font-bold tracking-widest text-cyan">{game.id}</p>
+                <button
+                  type="button"
+                  onClick={handleCopyLink}
+                  className="btn-cyber btn-ghost w-full inline-flex items-center justify-center gap-1.5 min-h-[44px] text-xs px-3"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-cyan" />
+                      Lien copié !
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      Copier le lien d’invitation
+                    </>
+                  )}
+                </button>
                 {isOrganizer && (
-                  <span className="text-[11px] font-tech badge badge-muted text-amber-300">
-                    {p.nearMissCount ?? 0} frôlement(s)
+                  <button
+                    type="button"
+                    onClick={() => setShowInvite(true)}
+                    className="btn-cyber btn-admin w-full inline-flex items-center justify-center gap-1.5 min-h-[44px] text-xs px-3"
+                  >
+                    <Maximize2 className="w-3.5 h-3.5" />
+                    Afficher le QR code en grand
+                  </button>
+                )}
+              </section>
+            )}
+          </div>
+        </>
+      )}
+
+      {/* ===================================================================
+          BARRE D'ACTIONS FIXE EN BAS (zone du pouce) EN COURS DE PARTIE
+         =================================================================== */}
+      {isRunning && (
+        <nav
+          aria-label="Actions rapides en partie"
+          className="fixed bottom-0 inset-x-0 z-[1500] bg-[#090b16]/95 backdrop-blur-md border-t border-violet/35"
+          style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom, 0px))' }}
+        >
+          <div className="max-w-4xl mx-auto px-2.5 pt-2 flex items-center gap-1.5">
+            <div className="flex-1 flex items-center gap-1.5 min-w-0">
+              {myRole === 'hunted' && iAmIn && game.myCaptureCode && (
+                <button
+                  type="button"
+                  onClick={() => setShowMyQr(true)}
+                  className="btn-cyber btn-primary flex-1 min-h-[46px] px-2 text-xs truncate"
+                >
+                  <QrCode className="w-4 h-4 shrink-0" />
+                  <span className="truncate">Mon QR</span>
+                </button>
+              )}
+
+              {myRole === 'hunter' && iAmIn && (
+                <button
+                  type="button"
+                  disabled={isRally}
+                  onClick={() => setActiveDrawer('capture')}
+                  title={isRally ? 'Disponible dès la fin du ralliement' : 'Scanner le QR d’un chassé'}
+                  className="btn-cyber btn-primary flex-1 min-h-[46px] px-2 text-xs truncate"
+                >
+                  <ScanLine className="w-4 h-4 shrink-0" />
+                  <span className="truncate">Scanner QR</span>
+                </button>
+              )}
+
+              {!meInGame && isOrganizer && (
+                <button
+                  type="button"
+                  onClick={() => socket?.emit('game:manualPing', { gameId })}
+                  className="btn-cyber btn-admin flex-1 min-h-[46px] px-2 text-xs truncate"
+                >
+                  <Radio className="w-4 h-4 shrink-0" />
+                  <span className="truncate">Ping</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setActiveDrawer(activeDrawer === 'gm' ? null : 'gm')}
+                className={`btn-cyber relative flex-1 min-h-[46px] px-2 text-xs truncate ${
+                  activeDrawer === 'gm' || rtc.joined ? 'btn-admin' : 'btn-ghost'
+                }`}
+              >
+                <PhoneCall className="w-4 h-4 shrink-0" />
+                <span className="truncate">Contacter GM</span>
+                {rtc.videoRequestPending && (
+                  <span className="w-2 h-2 rounded-full bg-danger animate-pulse shrink-0" aria-label="Demande vidéo" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveDrawer(activeDrawer === 'players' ? null : 'players')}
+                className={`btn-cyber flex-1 min-h-[46px] px-2 text-xs truncate ${
+                  activeDrawer === 'players' ? 'btn-primary' : 'btn-ghost'
+                }`}
+              >
+                <Users className="w-4 h-4 shrink-0" />
+                <span className="truncate">Joueurs / Balises</span>
+              </button>
+            </div>
+
+            {/* SOS isolé à droite pour éviter tout déclenchement accidentel */}
+            {canAskHelp && (
+              <div className="ml-1 pl-2 border-l border-white/15 shrink-0">
+                {!helpSent ? (
+                  <button
+                    type="button"
+                    onClick={() => setHelpDialog(true)}
+                    className="btn-cyber btn-danger min-h-[46px] px-3 text-xs shadow-lg"
+                    aria-label="Demander de l’aide (SOS)"
+                  >
+                    <LifeBuoy className="w-4 h-4 shrink-0" />
+                    SOS
+                  </button>
+                ) : (
+                  <span className="inline-flex items-center gap-1 min-h-[46px] px-2.5 rounded-xl border border-danger/60 bg-danger/20 text-danger text-xs font-bold">
+                    <LifeBuoy className="w-4 h-4 shrink-0" />
+                    SOS actif
                   </span>
                 )}
               </div>
-            ))}
+            )}
           </div>
-        </section>
+        </nav>
       )}
 
-      {/* Lobby / Gestion des joueurs & QR Code */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <section className="md:col-span-2 panel p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-ink flex items-center gap-2">
-              <Users className="w-4 h-4 text-cyan" />
-              Joueurs ({game.players.length})
-            </h2>
-            {isOrganizer && game.status === 'lobby' && (
-              <button
-                onClick={() => socket?.emit('game:start', { gameId })}
-                disabled={connectedCount < MIN_PLAYERS || connectedCount <= (game.huntedCount || 1)}
-                title={
-                  connectedCount < MIN_PLAYERS
-                    ? `Il faut au moins ${MIN_PLAYERS} joueurs connectés (actuellement ${connectedCount})`
-                    : `${game.huntedCount || 1} chassé(s) réglé(s) pour ${connectedCount} joueur(s) : réduis le nombre de chassés à ${Math.max(1, connectedCount - 1)} au plus`
-                }
-                className="btn-cyber btn-primary inline-flex items-center gap-1.5 min-h-[44px] px-3.5 text-xs disabled:opacity-40"
-              >
-                <Play className="w-3.5 h-3.5" />
-                Lancer la chasse
-              </button>
-            )}
-          </div>
-
-          {game.status === 'lobby' && (
-            <p className="text-[11px] text-muted card-sub px-3 py-2">
-              {game.huntedCount || 1} chassé(s) tiré(s) au sort au lancement parmi les {connectedCount} joueur(s) connecté(s) ; tous les autres seront chasseurs.
-            </p>
-          )}
-
-          {/* Quitter pour de bon, tant que la partie n'a pas démarré. Après le lancement,
-              les rôles sont tirés : le serveur refuse, et le bouton disparaît. */}
-          {meInGame && game.status === 'lobby' && (
-            <div className="card-sub p-3 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs text-muted">
-                Tu ne pourras plus quitter une fois la partie lancée.
-              </span>
-              {confirmLeave ? (
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => setConfirmLeave(false)}
-                    className="btn-cyber btn-ghost min-h-[44px] px-3 text-xs"
-                  >
-                    Annuler
-                  </button>
-                  <button
-                    onClick={() => {
-                      setConfirmLeave(false);
-                      socket?.emit('game:leave', { gameId });
-                    }}
-                    className="btn-cyber btn-danger min-h-[44px] px-3 text-xs"
-                  >
-                    Confirmer
-                  </button>
-                </div>
-              ) : (
-                <button
-                  onClick={() => setConfirmLeave(true)}
-                  className="btn-cyber btn-ghost min-h-[44px] px-3 text-xs"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  Quitter la partie
-                </button>
-              )}
-            </div>
-          )}
-
-          {!meInGame && isOrganizer && game.status === 'lobby' && (
-            <div className="card-sub p-3 flex items-center justify-between gap-2">
-              <span className="text-xs text-ink">
-                Vous supervisez en tant qu’organisateur. Voulez-vous aussi jouer ?
-              </span>
-              <button
-                onClick={() => updateSettings({ organizerPlays: true })}
-                className="btn-cyber btn-primary min-h-[44px] px-3 text-xs"
-              >
-                Je joue
-              </button>
-            </div>
-          )}
-
-          <div className="space-y-2">
-            {game.players.map((p) => {
-              const isHunter = p.gameRole === 'hunter';
-              // lastSeenAt n'existe que pour l'organisateur (absent s'il joue) : on se tait sinon
-              const silentMs =
-                game.status === 'running' && isOrganizer && p.lastSeenAt > 0 && !p.eliminated && !p.extracted && !p.captured && now - p.lastSeenAt >= SILENT_AFTER_MS
-                  ? now - p.lastSeenAt
-                  : null;
-              return (
-                <div
-                  key={p.userId}
-                  className="card-sub flex items-center justify-between px-3 py-2.5"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <span
-                      className={`w-2 h-2 rounded-full ${
-                        p.connected ? 'bg-cyan' : 'bg-muted/50'
-                      }`}
-                    />
-                    <div>
-                      <p className="text-xs font-medium text-ink">
-                        {p.firstName} {p.lastName}
-                        {p.userId === user.id && (
-                          <span className="text-muted"> (Vous)</span>
-                        )}
-                      </p>
-                      <p className="text-[11px] text-muted font-tech flex items-center gap-1">
-                        {p.captured ? (
-                          <span className="text-danger font-medium">
-                            Capturé
-                          </span>
-                        ) : p.pingPos ? (
-                          <>
-                            <MapPin className="w-3 h-3" />
-                            Ping{' '}
-                            {new Date(p.pingPos.pingedAt).toLocaleTimeString(
-                              'fr-FR',
-                              { hour: '2-digit', minute: '2-digit' }
-                            )}
-                          </>
-                        ) : p.livePos ? (
-                          `GPS actif • ${p.distanceMeters || 0} m`
-                        ) : (
-                          'En attente GPS'
-                        )}
-                      </p>
-                      {silentMs != null && (
-                        <p className="text-[11px] text-amber-300 font-tech">
-                          Dernier signal il y a {formatAgo(silentMs)}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    {game.status === 'lobby' ? (
-                      <span className="inline-flex items-center gap-1 badge badge-muted">
-                        Tirage au lancement
-                      </span>
-                    ) : (
-                      <span
-                        className={`badge ${isHunter ? 'badge-cyan' : 'badge-danger'}`}
-                      >
-                        {isHunter ? 'Chasseur' : 'Chassé'}
-                      </span>
-                    )}
-
-                    {game.status === 'running' && p.zoneFrozen && (
-                      <span className="badge badge-muted" title="Le décompte de sortie de zone est suspendu">
-                        Décompte gelé
-                      </span>
-                    )}
-                    {p.help && (
-                      <span className="badge badge-danger inline-flex items-center gap-1">
-                        <LifeBuoy className="w-3 h-3" />
-                        Détresse
-                      </span>
-                    )}
-                    {game.status === 'running' && (p.eliminated || p.extracted) && (
-                      <span className="badge badge-muted">{outcomeOf(p)}</span>
-                    )}
-                    {game.status === 'running' && isOrganizer && !p.extracted && (
-                      p.eliminated ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            socket?.emit('player:setEliminated', {
-                              gameId,
-                              targetUserId: p.userId,
-                              eliminated: false,
-                            })
-                          }
-                          className="btn-cyber btn-ghost min-h-[36px] px-2.5 text-[11px]"
-                        >
-                          Remettre en jeu
-                        </button>
-                      ) : (
-                        <ConfirmButton
-                          onConfirm={() =>
-                            socket?.emit('player:setEliminated', {
-                              gameId,
-                              targetUserId: p.userId,
-                              eliminated: true,
-                            })
-                          }
-                          confirmLabel="Confirmer ?"
-                          className="btn-cyber btn-ghost min-h-[36px] px-2.5 text-[11px] text-danger border-danger/40"
-                        >
-                          Éliminer
-                        </ConfirmButton>
-                      )
-                    )}
-                    {isOrganizer && game.status === 'lobby' && p.userId !== user.id && !p.guest && (
-                      <button
-                        type="button"
-                        onClick={() => setDelegateTarget(p)}
-                        className="btn-cyber btn-ghost min-h-[36px] px-2.5 text-[11px] text-violet"
-                        title="Transférer définitivement les droits de Game Master"
-                      >
-                        Déléguer GM
-                      </button>
-                    )}
-                    {isOrganizer && game.status === 'lobby' && p.userId !== user.id && (
-                      <button
-                        type="button"
-                        onClick={() => socket?.emit('game:removePlayer', { gameId, targetUserId: p.userId })}
-                        className="p-2 rounded-lg text-muted hover:text-danger cursor-pointer"
-                        title="Retirer de la partie"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        <section className="panel p-4 flex flex-col items-center justify-center text-center space-y-3">
-          <p className="text-xs font-medium text-ink">
-            Inviter des participants
-          </p>
-          <button
-            type="button"
-            onClick={() => setShowInvite(true)}
-            className="bg-white p-3 rounded-xl cursor-pointer"
-            title="Afficher en grand"
-          >
-            <QRCodeSVG value={joinUrl} size={136} />
-          </button>
-          <p className="font-tech text-lg font-bold tracking-widest text-cyan">
-            {game.id}
-          </p>
-          <button
-            type="button"
-            onClick={handleCopyLink}
-            className="btn-cyber btn-ghost w-full inline-flex items-center justify-center gap-1.5 min-h-[44px] text-xs px-3"
-          >
-            {copied ? (
-              <>
-                <Check className="w-3.5 h-3.5 text-cyan" />
-                Lien copié !
-              </>
-            ) : (
-              <>
-                <Copy className="w-3.5 h-3.5" />
-                Copier le lien d’invitation
-              </>
-            )}
-          </button>
-          {isOrganizer && (
-            <button
-              type="button"
-              onClick={() => setShowInvite(true)}
-              className="btn-cyber btn-admin w-full inline-flex items-center justify-center gap-1.5 min-h-[44px] text-xs px-3"
-            >
-              <Maximize2 className="w-3.5 h-3.5" />
-              Afficher le QR code en grand
-            </button>
-          )}
-        </section>
-      </div>
-
-      {damageFlash && <div className="damage-flash" />}
-
-      {canAskHelp && !helpSent && (
+      {/* SOS flottant conservé en fin de partie (regroupement) */}
+      {!isRunning && canAskHelp && !helpSent && (
         <button
           type="button"
           onClick={() => setHelpDialog(true)}
@@ -1647,6 +2184,203 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
           SOS
         </button>
       )}
+
+      {/* ===================================================================
+          TIROIRS & MODALES
+         =================================================================== */}
+      {activeDrawer === 'gm' && (
+        <DrawerSheet title="Contacter le Game Master" onClose={() => setActiveDrawer(null)}>
+          <GmAssistanceControls gmUserId={game.gmUserId} rtc={rtc} compact />
+
+          {meInGame && iAmIn && (
+            <div className="pt-3 border-t border-violet/25 space-y-2">
+              <p className="hud-label">Signalement léger (sans quitter la partie)</p>
+              <button
+                type="button"
+                onClick={sendTechPause}
+                className="btn-cyber btn-ghost w-full min-h-[46px] text-xs border-amber-500/40 text-amber-200"
+              >
+                <Wrench className="w-4 h-4" />
+                Pause technique / GPS
+              </button>
+              <p className="text-xs text-muted">
+                Informe le GM d’un souci de GPS ou de batterie légère sans déclencher le retrait SOS.
+              </p>
+            </div>
+          )}
+        </DrawerSheet>
+      )}
+
+      {activeDrawer === 'capture' && (
+        <DrawerSheet title="Capturer un chassé" onClose={() => setActiveDrawer(null)}>
+          <p className="text-xs text-muted">
+            Scanne directement le QR code sur le téléphone du chassé, ou saisis son code à 6 caractères.
+          </p>
+          <CaptureControls
+            captureInput={captureInput}
+            setCaptureInput={setCaptureInput}
+            onSubmit={submitCapture}
+            onOpenScanner={() => {
+              setActiveDrawer(null);
+              setShowScanner(true);
+            }}
+          />
+        </DrawerSheet>
+      )}
+
+      {activeDrawer === 'players' && (
+        <DrawerSheet title="Joueurs & Balises" onClose={() => setActiveDrawer(null)}>
+          {myRole === 'hunter' && iAmIn && (
+            <div className="space-y-2.5">
+              <p className="hud-label text-cyan">Balises tactiques actives ({activeBeacons.length})</p>
+              {!meInGame?.paused && <QuickBeaconButtons onSend={sendBeacon} />}
+              {activeBeacons.length === 0 ? (
+                <p className="text-xs text-muted card-sub px-3 py-2.5">
+                  Aucune balise active (durée d’affichage : 90 s).
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {activeBeacons.map((b) => {
+                    const meta = BEACON_META[b.kind] || { label: b.kind || 'Balise', emoji: '📍' };
+                    const dist = viewerPos ? distanceBetween(viewerPos, b) : null;
+                    const remSec = Math.max(0, Math.round((b.expiresAt - now) / 1000));
+                    return (
+                      <div key={b.id} className="card-sub px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0">
+                          <p className="font-medium text-ink truncate">
+                            {meta.emoji} {meta.label} — {b.senderName || b.name || 'Chasseur'}
+                          </p>
+                          <p className="text-[11px] text-muted font-tech">
+                            Il y a {formatAgo(Math.max(0, now - (b.createdAt || b.expiresAt - 90_000)))} • expire dans {remSec} s
+                          </p>
+                        </div>
+                        {dist != null && (
+                          <span className="badge badge-cyan font-tech shrink-0">{formatDistance(dist)}</span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="space-y-2">
+            <p className="hud-label text-violet">Cibles chassées ({hunted.length})</p>
+            <div className="grid grid-cols-1 gap-2">
+              {hunted.map((p) => (
+                <div key={p.userId} className="card-sub px-3 py-2.5 flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-medium text-ink">
+                      {p.firstName} {p.lastName}
+                    </p>
+                    <p className="text-[11px] text-muted font-tech">
+                      {p.captured
+                        ? 'Capturé'
+                        : p.distanceFromViewerMeters != null
+                          ? `À ${p.distanceFromViewerMeters} m (dernier ping)`
+                          : 'En attente de ping'}
+                    </p>
+                  </div>
+                  {isOrganizer && (
+                    <span className="font-tech badge badge-muted text-amber-300">
+                      {p.nearMissCount ?? 0} frôlement(s)
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <p className="hud-label">Tous les joueurs ({game.players.length})</p>
+            {game.players.map(renderPlayerRow)}
+          </div>
+        </DrawerSheet>
+      )}
+
+      {/* Modale plein écran fond blanc haute luminosité : Mon QR de capture (chassé) */}
+      {showMyQr &&
+        isRunning &&
+        myRole === 'hunted' &&
+        iAmIn &&
+        game.myCaptureCode &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Mon QR de capture"
+            className="fixed inset-0 z-[2400] bg-white text-slate-950 flex flex-col items-center justify-between px-6 text-center"
+            style={{
+              backgroundColor: '#ffffff',
+              color: '#05050d',
+              paddingTop: 'max(1rem, env(safe-area-inset-top, 0px))',
+              paddingBottom: 'max(1.5rem, env(safe-area-inset-bottom, 0px))',
+            }}
+          >
+            <div className="w-full max-w-md flex items-center justify-between gap-3">
+              <div className="text-left">
+                <p className="font-display text-sm font-extrabold uppercase tracking-wider text-slate-950">
+                  Mon QR de capture
+                </p>
+                <p className="text-xs text-slate-700">
+                  {meInGame?.pseudo || meInGame?.firstName} • Partie {game.id}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowMyQr(false)}
+                className="min-h-[44px] min-w-[44px] rounded-full bg-slate-200 text-slate-950 flex items-center justify-center cursor-pointer"
+                aria-label="Fermer mon QR de capture"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex flex-col items-center gap-4 my-auto py-4">
+              <div className="p-4 rounded-2xl border-2 border-slate-900 bg-white">
+                <QRCodeSVG
+                  value={`${typeof window !== 'undefined' ? window.location.origin : ''}/?capture=${game.myCaptureCode}&game=${game.id}`}
+                  size={Math.min(300, typeof window !== 'undefined' ? window.innerWidth - 88 : 280)}
+                  bgColor="#ffffff"
+                  fgColor="#000000"
+                  level="M"
+                />
+              </div>
+              <p className="font-tech text-4xl sm:text-5xl font-black tracking-[0.28em] text-slate-950 select-all">
+                {game.myCaptureCode}
+              </p>
+            </div>
+
+            <div className="w-full max-w-md space-y-3">
+              <p className="text-xs font-medium text-slate-700">
+                Montre ce QR code en plein écran au chasseur qui t’attrape.
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowMyQr(false)}
+                className="w-full min-h-[48px] rounded-xl bg-slate-950 text-white font-bold text-sm cursor-pointer"
+              >
+                Fermer
+              </button>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Scanner caméra plein écran (chasseur) */}
+      {showScanner && isRunning && myRole === 'hunter' && iAmIn && !isRally && (
+        <QrScanner
+          onClose={() => setShowScanner(false)}
+          onResult={handleScanResult}
+          onManualCode={(code) => {
+            setShowScanner(false);
+            submitCapture(null, code);
+          }}
+        />
+      )}
+
+      {damageFlash && <div className="damage-flash" />}
 
       {helpDialog && (
         <div
@@ -1703,7 +2437,9 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
           {overlay.type === 'eliminated' ? (
             <>
               <Skull className="w-24 h-24 text-danger pht-elim-icon" />
-              <p className="mt-6 text-5xl font-display font-black tracking-widest text-danger pht-elim-title"><span className="glitch-text inline-block">ÉLIMINÉ</span></p>
+              <p className="mt-6 text-5xl font-display font-black tracking-widest text-danger pht-elim-title">
+                <span className="glitch-text inline-block">ÉLIMINÉ</span>
+              </p>
               <p className="mt-3 text-ink">
                 {ELIMINATION_TEXT[overlay.reason] || 'Tu es éliminé'}
                 {overlay.by ? ` par ${overlay.by}` : ''}.
@@ -1716,7 +2452,9 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
           ) : (
             <>
               <Trophy className="w-24 h-24 text-cyan pht-elim-icon" />
-              <p className="mt-6 text-5xl font-display font-black tracking-widest text-cyan pht-elim-title"><span className="glitch-text inline-block">EXTRAIT !</span></p>
+              <p className="mt-6 text-5xl font-display font-black tracking-widest text-cyan pht-elim-title">
+                <span className="glitch-text inline-block">EXTRAIT !</span>
+              </p>
               <p className="mt-3 text-ink">Tu as rejoint le point d’extraction : tu as gagné !</p>
             </>
           )}
@@ -1732,7 +2470,7 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
 
       {showInvite && (
         <div
-          className="fixed inset-0 z-[2000] bg-deep/95 backdrop-blur-md flex flex-col items-center justify-center px-4 py-8 text-center"
+          className="fixed inset-0 z-[2500] bg-deep/95 backdrop-blur-md flex flex-col items-center justify-center px-4 py-8 text-center"
           onClick={() => setShowInvite(false)}
         >
           <button
@@ -1755,7 +2493,7 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
 
       {delegateTarget && (
         <div
-          className="fixed inset-0 z-[2100] bg-deep/90 backdrop-blur-md flex items-center justify-center px-4"
+          className="fixed inset-0 z-[2500] bg-deep/90 backdrop-blur-md flex items-center justify-center px-4"
           onClick={() => setDelegateTarget(null)}
         >
           <div
@@ -1776,7 +2514,7 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
               <button
                 type="button"
                 onClick={() => setDelegateTarget(null)}
-                className="btn-cyber btn-ghost px-4 min-h-10 text-xs"
+                className="btn-cyber btn-ghost px-4 min-h-[44px] text-xs"
               >
                 Annuler
               </button>
@@ -1786,7 +2524,7 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
                   socket?.emit('game:delegateGm', { gameId, targetUserId: delegateTarget.userId });
                   setDelegateTarget(null);
                 }}
-                className="btn-cyber btn-danger px-4 min-h-10 text-xs"
+                className="btn-cyber btn-danger px-4 min-h-[44px] text-xs"
               >
                 Confirmer le transfert
               </button>

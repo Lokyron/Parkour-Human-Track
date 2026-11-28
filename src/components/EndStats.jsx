@@ -1,4 +1,4 @@
-import { Eye, EyeOff, Activity } from 'lucide-react';
+import { Eye, EyeOff, Activity, Trophy, Heart, Crosshair } from 'lucide-react';
 
 // Une couleur par joueur, attribuée selon l'ordre de la liste des joueurs.
 export const TRACE_COLORS = [
@@ -50,8 +50,105 @@ function formatSpeed(kmh) {
   return Number.isFinite(kmh) ? `${kmh.toFixed(1)} km/h` : '--';
 }
 
+function buildCapturesByUser(players) {
+  const map = new Map();
+  const hasExplicit = players.some(
+    (p) => Number.isFinite(p?.captures) || Number.isFinite(p?.capturesCount) || Number.isFinite(p?.stats?.capturesCount)
+  );
+  if (hasExplicit) {
+    for (const p of players) {
+      const val = Number.isFinite(p?.captures)
+        ? p.captures
+        : Number.isFinite(p?.capturesCount)
+          ? p.capturesCount
+          : Number.isFinite(p?.stats?.capturesCount)
+            ? p.stats.capturesCount
+            : 0;
+      map.set(p.userId, val);
+    }
+    return map;
+  }
+
+  // Repli si `captures` n'est pas sérialisé sur l'état de jeu : déduction via `capturedByName` si prénom unique.
+  const huntersByFirstName = new Map();
+  for (const p of players) {
+    map.set(p.userId, 0);
+    if (p.gameRole === 'hunter' && p.firstName) {
+      const list = huntersByFirstName.get(p.firstName) || [];
+      list.push(p.userId);
+      huntersByFirstName.set(p.firstName, list);
+    }
+  }
+  for (const p of players) {
+    if (p.captured && p.capturedByName) {
+      const matches = huntersByFirstName.get(p.capturedByName);
+      if (matches && matches.length === 1) {
+        const hunterId = matches[0];
+        map.set(hunterId, (map.get(hunterId) || 0) + 1);
+      }
+    }
+  }
+  return map;
+}
+
+function livesOf(p) {
+  return Number.isFinite(p?.lives) ? Math.max(0, p.lives) : null;
+}
+
+function defaultOutcomeOf(p) {
+  if (p.gameRole === 'hunted') {
+    if (p.extracted) return 'Extrait (gagnant)';
+    if (p.captured) return `Attrapé${p.capturedByName ? ` par ${p.capturedByName}` : ''}`;
+    if (p.eliminated) return p.eliminationReason === 'zone' ? 'Éliminé (zone)' : 'Éliminé';
+    return 'Non extrait';
+  }
+  if (p.eliminated) return p.eliminationReason === 'zone' ? 'Éliminé (zone)' : 'Éliminé';
+  return 'En jeu';
+}
+
+function statusBadgeClass(p) {
+  if (p.extracted || (!p.eliminated && p.gameRole === 'hunter')) return 'badge-cyan';
+  if (p.captured || p.eliminated) return 'badge-danger';
+  return 'badge-muted';
+}
+
+function podiumTier(p, captures) {
+  if (p.gameRole === 'hunted' && p.extracted) return 4;
+  if (p.gameRole === 'hunter' && !p.eliminated && captures > 0) return 3;
+  if (!p.eliminated) return 2;
+  return 1;
+}
+
+function rankPlayers(players, capturesByUser) {
+  return [...players].sort((a, b) => {
+    const capA = capturesByUser.get(a.userId) || 0;
+    const capB = capturesByUser.get(b.userId) || 0;
+    const tierDiff = podiumTier(b, capB) - podiumTier(a, capA);
+    if (tierDiff !== 0) return tierDiff;
+    const capDiff = capB - capA;
+    if (capDiff !== 0) return capDiff;
+    const livesDiff = (livesOf(b) ?? 0) - (livesOf(a) ?? 0);
+    if (livesDiff !== 0) return livesDiff;
+    const distA = a.stats?.distanceM || a.distanceMeters || 0;
+    const distB = b.stats?.distanceM || b.distanceMeters || 0;
+    return distB - distA;
+  });
+}
+
 // players : joueurs de la partie, chacun avec `color`. hidden : Set de userId masqués sur la carte.
-export default function EndStats({ players, outcomeOf, tracesStatus, hidden, onToggle, onSolo, onShowAll, onRetry }) {
+export default function EndStats({ players = [], outcomeOf, tracesStatus, hidden, onToggle, onSolo, onShowAll, onRetry }) {
+  const resolveOutcome = outcomeOf || defaultOutcomeOf;
+  const capturesByUser = buildCapturesByUser(players);
+  const ranked = rankPlayers(players, capturesByUser);
+  const podium = ranked.slice(0, 3);
+
+  const capturedCount = players.filter((p) => p.captured).length;
+  const sumCaptures = [...capturesByUser.values()].reduce((acc, n) => acc + n, 0);
+  const totalCaptures = Math.max(capturedCount, sumCaptures);
+  const extractedCount = players.filter((p) => p.extracted).length;
+  const survivorsCount = players.filter((p) => !p.eliminated).length;
+  const eliminatedCount = players.filter((p) => p.eliminated).length;
+
   return (
     <div className="space-y-4">
       {/* Interrupteurs des parcours */}
@@ -109,13 +206,84 @@ export default function EndStats({ players, outcomeOf, tracesStatus, hidden, onT
         )}
       </div>
 
+      {/* Podium & Résumé de partie (lisible sur mobile) */}
+      {players.length > 0 && (
+        <div className="space-y-3">
+          <p className="hud-label text-violet flex items-center gap-1.5">
+            <Trophy className="w-3.5 h-3.5 text-cyan" />
+            Podium et résumé de partie
+          </p>
+
+          <div className="grid grid-cols-3 gap-2">
+            <div className="hud-box">
+              <p className="hud-label">Captures</p>
+              <p className="hud-val text-cyan">{totalCaptures}</p>
+            </div>
+            <div className="hud-box">
+              <p className="hud-label">En jeu / Extraits</p>
+              <p className="hud-val text-ink">
+                {survivorsCount}
+                {extractedCount > 0 ? <span className="text-[11px] text-cyan ml-1">({extractedCount} ext.)</span> : null}
+              </p>
+            </div>
+            <div className="hud-box">
+              <p className="hud-label">Éliminés</p>
+              <p className="hud-val text-danger">{eliminatedCount}</p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            {podium.map((p, idx) => {
+              const rank = idx + 1;
+              const captures = capturesByUser.get(p.userId) || 0;
+              const lives = livesOf(p);
+              const outcome = resolveOutcome(p);
+              return (
+                <div
+                  key={p.userId}
+                  className={`card-sub p-3 space-y-2 ${rank === 1 ? 'border-cyan/50 shadow-[0_0_20px_rgba(0,229,255,0.12)]' : ''}`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-tech text-muted">
+                        #{rank} • {p.gameRole === 'hunter' ? 'Chasseur' : 'Chassé'}
+                      </p>
+                      <p className="text-sm font-semibold text-ink truncate flex items-center gap-1.5 mt-0.5">
+                        <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: p.color }} />
+                        <span className="truncate">{p.firstName} {p.lastName}</span>
+                      </p>
+                    </div>
+                    <span className={`badge shrink-0 ${statusBadgeClass(p)}`}>{outcome}</span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 pt-1 border-t border-violet/15 text-xs">
+                    <div className="flex items-center gap-1.5 text-muted">
+                      <Crosshair className="w-3.5 h-3.5 text-cyan shrink-0" />
+                      <span>Captures :</span>
+                      <span className="font-tech font-bold text-ink">{captures}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-muted justify-end">
+                      <Heart className="w-3.5 h-3.5 text-danger shrink-0" />
+                      <span>Vies :</span>
+                      <span className="font-tech font-bold text-ink">{lives !== null ? lives : '--'}</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Tableau des statistiques */}
       <div className="overflow-x-auto">
         <table className="w-full text-left text-xs">
           <thead>
             <tr className="text-muted border-b border-violet/25 whitespace-nowrap">
-              <th className="py-2 pr-3">Joueur</th>
-              <th className="py-2 px-2">Rôle</th>
+              <th className="sticky left-0 z-10 bg-panel py-2 pr-3">Joueur</th>
+              <th className="py-2 px-2">Rôle • Statut</th>
+              <th className="py-2 px-2">Captures</th>
+              <th className="py-2 px-2">Vies</th>
               <th className="py-2 px-2">Distance</th>
               <th className="py-2 px-2">Déplacement</th>
               <th className="py-2 px-2">Immobile</th>
@@ -130,15 +298,18 @@ export default function EndStats({ players, outcomeOf, tracesStatus, hidden, onT
           <tbody className="divide-y divide-violet/15">
             {players.map((p) => {
               const st = p.stats || {};
+              const lives = livesOf(p);
               return (
                 <tr key={p.userId} className="text-ink whitespace-nowrap">
-                  <td className="py-2 pr-3 font-medium">
+                  <td className="sticky left-0 z-10 bg-panel py-2 pr-3 font-medium">
                     <span className="inline-block w-2.5 h-2.5 rounded-full mr-2 align-middle" style={{ background: p.color }} />
                     {p.firstName} {p.lastName}
                   </td>
                   <td className="py-2 px-2">
-                    {p.gameRole === 'hunter' ? 'Chasseur' : 'Chassé'} • {outcomeOf(p)}
+                    {p.gameRole === 'hunter' ? 'Chasseur' : 'Chassé'} • {resolveOutcome(p)}
                   </td>
+                  <td className="py-2 px-2 font-tech">{capturesByUser.get(p.userId) || 0}</td>
+                  <td className="py-2 px-2 font-tech">{lives !== null ? lives : '--'}</td>
                   {/* Les parties d'avant le traçage n'ont pas de `stats` : on retombe sur
                       `distanceMeters`, qui existe depuis le début, plutôt que d'afficher 0 m. */}
                   <td className="py-2 px-2 font-tech">{formatDistance(st.distanceM || p.distanceMeters || 0)}</td>

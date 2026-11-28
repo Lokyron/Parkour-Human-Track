@@ -1,8 +1,142 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { buzz } from '../../feedback.js';
+import { normalizeTraces, traceColor } from '../EndStats.jsx';
 
-const TRACE_COLORS = ['#00e5ff', '#ff2a5f', '#a855f7', '#22c55e', '#f59e0b', '#ec4899'];
+export function formatCountdown(ms) {
+  if (!ms || ms <= 0) return '00:00';
+  const totalSec = Math.ceil(ms / 1000);
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+export function formatAgo(ms) {
+  const sec = Math.max(0, Math.round(ms / 1000));
+  if (sec < 60) return `${sec} s`;
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min} min`;
+  return `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}`;
+}
+
+export function getGameTimers(game, now) {
+  if (!game) {
+    return {
+      effectiveNow: now,
+      remainingGameMs: 0,
+      remainingPingMs: 0,
+      rallyRemainingMs: 0,
+      phaseLabel: '--',
+    };
+  }
+  const effectiveNow = game.paused && Number.isFinite(game.pausedAt) ? Math.min(now, game.pausedAt) : now;
+  const remainingGameMs = game.endsAt ? Math.max(0, game.endsAt - effectiveNow) : 0;
+  const remainingPingMs = game.nextPingAt ? Math.max(0, game.nextPingAt - effectiveNow) : 0;
+  const rallyRemainingMs = game.huntStartsAt ? Math.max(0, game.huntStartsAt - effectiveNow) : 0;
+  let phaseLabel = 'Salon';
+  if (game.status === 'finished') phaseLabel = 'Terminée';
+  else if (game.paused) phaseLabel = 'En pause';
+  else if (game.phase === 'rally') phaseLabel = 'Ralliement';
+  else if (game.status === 'running') phaseLabel = 'Chasse';
+
+  return {
+    effectiveNow,
+    remainingGameMs,
+    remainingPingMs,
+    rallyRemainingMs,
+    phaseLabel,
+  };
+}
+
+export function getActiveUnreachable(players = [], unreachable = {}) {
+  const playerMap = new Map(players.map((p) => [p.userId, p]));
+  const list = [];
+  for (const u of Object.values(unreachable || {})) {
+    if (!u?.userId) continue;
+    const p = playerMap.get(u.userId);
+    const stillSilent =
+      p &&
+      !p.paused &&
+      !p.eliminated &&
+      !p.extracted &&
+      !p.captured &&
+      p.lastSeenAt != null &&
+      p.lastSeenAt <= u.lastSeenAt;
+    if (!stillSilent) continue;
+    list.push({
+      ...u,
+      firstName: p.firstName || u.firstName,
+      pseudo: p.pseudo || u.pseudo || p.firstName || u.firstName,
+      phone: p.phone || '',
+      lat: u.lat ?? p.livePos?.lat ?? p.pingPos?.lat ?? null,
+      lng: u.lng ?? p.livePos?.lng ?? p.pingPos?.lng ?? null,
+    });
+  }
+  return list;
+}
+
+export function buildMapPoints(game) {
+  const pts = [];
+  if (game?.rallyPoint) {
+    pts.push({ key: 'rally', ...game.rallyPoint, emoji: '📍', color: '#00e5ff', label: 'Point de ralliement' });
+  }
+  if (game?.extraction) {
+    pts.push({ key: 'extraction', ...game.extraction, emoji: '🚁', color: '#a855f7', label: 'Extraction' });
+  }
+  if (game?.reunionPoint || game?.manualReunionPoint) {
+    const rp = game.reunionPoint || game.manualReunionPoint;
+    pts.push({ key: 'reunion', ...rp, emoji: '🤝', color: '#22c55e', label: 'Retrouvailles' });
+  }
+  return pts;
+}
+
+export function buildMapAlerts(players = [], helpAlerts = [], unreachable = {}) {
+  const playerMap = new Map(players.map((p) => [p.userId, p]));
+  const list = [];
+
+  for (const a of helpAlerts || []) {
+    const p = playerMap.get(a.userId);
+    list.push({
+      ...a,
+      kind: 'help',
+      firstName: p?.pseudo || p?.firstName || a.firstName || 'Joueur',
+      lat: a.lat ?? p?.livePos?.lat ?? p?.pingPos?.lat ?? null,
+      lng: a.lng ?? p?.livePos?.lng ?? p?.pingPos?.lng ?? null,
+    });
+  }
+
+  for (const p of players) {
+    if (!p.techPause) continue;
+    list.push({
+      userId: p.userId,
+      firstName: p.pseudo || p.firstName || 'Joueur',
+      kind: 'techPause',
+      reason: p.techPause.reason,
+      at: p.techPause.at,
+      lat: p.livePos?.lat ?? p.pingPos?.lat ?? null,
+      lng: p.livePos?.lng ?? p.pingPos?.lng ?? null,
+    });
+  }
+
+  for (const u of getActiveUnreachable(players, unreachable)) {
+    list.push({
+      userId: u.userId,
+      firstName: u.pseudo || u.firstName || 'Joueur',
+      kind: 'unreachable',
+      at: u.lastSeenAt,
+      lat: u.lat,
+      lng: u.lng,
+    });
+  }
+
+  return list;
+}
+
+export function winnerLabelOf(game) {
+  if (game?.winner === 'hunters') return 'Victoire des chasseurs !';
+  if (game?.winner === 'hunted') return 'Victoire des chassés !';
+  return 'Partie terminée';
+}
 
 export function useGmGame({ gameId, user, onLeave }) {
   const [game, setGame] = useState(null);
@@ -11,7 +145,9 @@ export function useGmGame({ gameId, user, onLeave }) {
   const [error, setError] = useState('');
   const [helpAlerts, setHelpAlerts] = useState([]);
   const [unreachable, setUnreachable] = useState({});
-  const [traces, setTraces] = useState([]);
+  const [rawTraces, setRawTraces] = useState([]);
+  const [tracesStatus, setTracesStatus] = useState('idle');
+  const [tracesRetry, setTracesRetry] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const socketRef = useRef(null);
   const onLeaveRef = useRef(onLeave);
@@ -29,6 +165,7 @@ export function useGmGame({ gameId, user, onLeave }) {
 
     s.on('connect', () => {
       setSocketReady(true);
+      setError('');
       s.emit('game:join', { gameId });
     });
     s.on('disconnect', () => setSocketReady(false));
@@ -48,13 +185,44 @@ export function useGmGame({ gameId, user, onLeave }) {
           ...p.help,
         }));
       setHelpAlerts(activeHelps);
+
+      setUnreachable((prev) => {
+        if (Object.keys(prev).length === 0) return prev;
+        if (state.status !== 'running') return {};
+        const playerMap = new Map((state.players || []).map((p) => [p.userId, p]));
+        let changed = false;
+        const next = {};
+        for (const [uid, u] of Object.entries(prev)) {
+          const p = playerMap.get(uid);
+          const stillSilent =
+            p &&
+            !p.paused &&
+            !p.eliminated &&
+            !p.extracted &&
+            !p.captured &&
+            p.lastSeenAt != null &&
+            p.lastSeenAt <= u.lastSeenAt;
+          if (stillSilent) {
+            next[uid] = u;
+          } else {
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
     });
     s.on('game:error', ({ message }) => setError(message || 'Erreur serveur.'));
-    s.on('connect_error', () => setError('Session expirée ou connexion impossible. Recharge la page.'));
+    s.on('connect_error', () => {
+      setSocketReady(false);
+      setError('Session expirée ou connexion impossible. Recharge la page.');
+    });
     s.on('game:deleted', () => onLeaveRef.current?.());
     s.on('help:raised', (payload) => {
       buzz('help');
       setHelpAlerts((prev) => [payload, ...prev.filter((a) => a.userId !== payload.userId)]);
+    });
+    s.on('player:techPause', () => {
+      buzz('help');
     });
     s.on('player:unreachable', (payload) => {
       setUnreachable((prev) => ({ ...prev, [payload.userId]: payload }));
@@ -67,32 +235,42 @@ export function useGmGame({ gameId, user, onLeave }) {
   }, [gameId, user.id]);
 
   useEffect(() => {
-    if (!game?.revealed) return;
+    if (!game?.revealed) {
+      setRawTraces([]);
+      setTracesStatus('idle');
+      return;
+    }
     let cancelled = false;
+    setTracesStatus('loading');
     fetch(`/api/games/${encodeURIComponent(gameId)}/traces`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (!cancelled && d?.traces) {
-          const playerMap = new Map((game?.players || []).map((p) => [p.userId, p]));
-          const list = Array.isArray(d.traces)
-            ? d.traces
-            : Object.entries(d.traces).map(([uid, pts], idx) => {
-                const p = playerMap.get(uid);
-                return {
-                  userId: uid,
-                  name: p?.pseudo || p?.firstName || uid,
-                  color: TRACE_COLORS[idx % TRACE_COLORS.length],
-                  points: (pts || []).map((pt) => [pt.lat, pt.lng]),
-                };
-              });
-          setTraces(list);
+      .then(async (r) => {
+        const d = await r.json().catch(() => null);
+        if (!r.ok || !d?.traces) throw new Error(d?.error || 'Tracés indisponibles');
+        if (!cancelled) {
+          setRawTraces(normalizeTraces(d));
+          setTracesStatus('ready');
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) setTracesStatus('error');
+      });
     return () => {
       cancelled = true;
     };
-  }, [gameId, game?.revealed]);
+  }, [gameId, game?.revealed, tracesRetry]);
+
+  const traces = useMemo(() => {
+    const players = game?.players || [];
+    return rawTraces.map((t) => {
+      const idx = players.findIndex((p) => p.userId === t.userId);
+      const p = idx >= 0 ? players[idx] : null;
+      return {
+        ...t,
+        name: p ? (p.pseudo || `${p.firstName} ${p.lastName || ''}`.trim()) : t.userId,
+        color: traceColor(Math.max(idx, 0)),
+      };
+    });
+  }, [rawTraces, game?.players]);
 
   function emit(event, payload = {}) {
     socketRef.current?.emit(event, { gameId, ...payload });
@@ -107,6 +285,8 @@ export function useGmGame({ gameId, user, onLeave }) {
     helpAlerts,
     unreachable,
     traces,
+    tracesStatus,
+    retryTraces: () => setTracesRetry((n) => n + 1),
     now,
     actions: {
       forcePing: (userId) => emit('gm:forcePing', userId ? { userId } : {}),
@@ -117,10 +297,19 @@ export function useGmGame({ gameId, user, onLeave }) {
       eliminatePlayer: (targetUserId) => emit('player:setEliminated', { targetUserId, eliminated: true }),
       reinstatePlayer: (targetUserId) => emit('gm:reinstatePlayer', { targetUserId }),
       clearHelp: (targetUserId) => emit('player:help:clear', { targetUserId }),
+      clearTechPause: (targetUserId) => emit('gm:clearTechPause', { targetUserId }),
+      dismissUnreachable: (userId) =>
+        setUnreachable((prev) => {
+          const { [userId]: _removed, ...rest } = prev;
+          return rest;
+        }),
       announce: (title, body) => emit('gm:announce', { title, body }),
       startGame: () => emit('game:start'),
       finishGame: () => emit('game:finish'),
       revealGame: () => emit('game:reveal'),
+      pauseGame: () => emit('gm:pauseGame'),
+      resumeGame: () => emit('gm:resumeGame'),
+      liveTune: (patch = {}) => emit('gm:liveTune', patch),
       delegateGm: (targetUserId) => emit('game:delegateGm', { targetUserId }),
       removePlayer: (targetUserId) => emit('game:removePlayer', { targetUserId }),
     },

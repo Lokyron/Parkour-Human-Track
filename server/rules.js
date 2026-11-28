@@ -3,9 +3,9 @@
 import crypto from 'node:crypto';
 import { haversineMeters } from './store.js';
 
-// Règle provisoire quand le temps est écoulé sans extraction : personne ne gagne.
+// Règle quand le temps est écoulé sans extraction : les chassés encore en jeu gagnent.
 // Valeurs possibles : 'draw' (personne), 'hunted' (les chassés encore en jeu gagnent), 'hunters'.
-export const TIMEOUT_RULE = process.env.TIMEOUT_RULE || 'draw';
+export const TIMEOUT_RULE = process.env.TIMEOUT_RULE || 'hunted';
 
 export const LIVES = 2;
 
@@ -29,6 +29,7 @@ export const DEFAULT_SETTINGS = {
   extractionEnabled: true,
   extractionLeadSeconds: 300,
   reunionMode: 'random', // 'random' | 'manual'
+  spectatorEnabled: false,
 };
 
 const LIMITS = {
@@ -56,6 +57,7 @@ export function mergeSettings(current, patch = {}) {
   }
   if (typeof patch.organizerPlays === 'boolean') out.organizerPlays = patch.organizerPlays;
   if (typeof patch.extractionEnabled === 'boolean') out.extractionEnabled = patch.extractionEnabled;
+  if (typeof patch.spectatorEnabled === 'boolean') out.spectatorEnabled = patch.spectatorEnabled;
   if (patch.reunionMode === 'random' || patch.reunionMode === 'manual') out.reunionMode = patch.reunionMode;
   return out;
 }
@@ -81,6 +83,7 @@ export function randomPointInCircle(centerLat, centerLng, radiusMeters) {
 export function zoneAt(game, t = Date.now()) {
   const z = game.zone;
   if (!z) return null;
+  const effectiveT = game.paused && Number.isFinite(game.pausedAt) ? Math.min(t, game.pausedAt) : t;
   const s = game.settings || DEFAULT_SETTINGS;
   const base = { centerLat: z.centerLat, centerLng: z.centerLng };
   const R0 = z.radiusMeters;
@@ -93,17 +96,17 @@ export function zoneAt(game, t = Date.now()) {
 
   const radiusOf = (i) => R0 - ((R0 - Rf) * i) / steps;
   let cursor = game.huntStartsAt;
-  if (t < cursor) {
+  if (effectiveT < cursor) {
     return { ...base, radiusMeters: R0, phase: 'hold', nextRadiusMeters: radiusOf(1), nextChangeAt: cursor + s.holdSeconds * 1000 };
   }
   for (let i = 0; i < steps; i++) {
     const holdEnd = cursor + s.holdSeconds * 1000;
-    if (t < holdEnd) {
+    if (effectiveT < holdEnd) {
       return { ...base, radiusMeters: radiusOf(i), phase: 'hold', nextRadiusMeters: radiusOf(i + 1), nextChangeAt: holdEnd };
     }
     const shrinkEnd = holdEnd + s.shrinkSeconds * 1000;
-    if (t < shrinkEnd) {
-      const f = (t - holdEnd) / (shrinkEnd - holdEnd);
+    if (effectiveT < shrinkEnd) {
+      const f = (effectiveT - holdEnd) / (shrinkEnd - holdEnd);
       const r = radiusOf(i) + (radiusOf(i + 1) - radiusOf(i)) * f;
       return { ...base, radiusMeters: r, phase: 'shrink', nextRadiusMeters: radiusOf(i + 1), nextChangeAt: shrinkEnd };
     }
@@ -113,7 +116,8 @@ export function zoneAt(game, t = Date.now()) {
 }
 
 export function isRallyPhase(game, t = Date.now()) {
-  return game.status === 'running' && game.huntStartsAt && t < game.huntStartsAt;
+  const effectiveT = game.paused && Number.isFinite(game.pausedAt) ? Math.min(t, game.pausedAt) : t;
+  return Boolean(game.status === 'running' && game.huntStartsAt && effectiveT < game.huntStartsAt);
 }
 
 export function isInPlay(p) {
@@ -154,6 +158,9 @@ export function newStats() {
   };
 }
 
+// Précision GPS maximale acceptée pour déclencher une entrée en hors-zone (mètres).
+export const MAX_ZONE_ENTRY_ACCURACY_M = 25;
+
 // Champs de suivi d'un joueur (tracé, détresse, paliers de zone).
 export function newTrackingState() {
   return {
@@ -162,6 +169,7 @@ export function newTrackingState() {
     lastSeenAt: 0,
     atReunion: false,
     help: null,
+    techPause: null,
     paused: false,
     zoneTier: 0,
     zoneDeadlineAt: null,
@@ -187,8 +195,8 @@ export function tickZone(game, p, now = Date.now()) {
   const last = p._zoneTickAt ?? now;
   p._zoneTickAt = now;
   if (game.status !== 'running' || !isInPlay(p) || !p.livePos) return events;
-  // En détresse : exempt de la zone (le temps restant est restitué à la levée de la pause).
-  if (p.paused) return events;
+  // Pause globale GM ou détresse individuelle : chronos de zone gelés (aucun avancement).
+  if (game.paused || p.paused) return events;
   const zone = zoneAt(game, now);
   if (!zone) {
     p.outOfZone = false;
@@ -217,6 +225,10 @@ export function tickZone(game, p, now = Date.now()) {
   if (!p.stats) p.stats = newStats();
 
   if (!p.outOfZone && d > zone.radiusMeters + tol) {
+    // Ignorer les sauts GPS imprécis (> 25 m) pour éviter de fausses pénalités entre immeubles.
+    if (Number.isFinite(p.livePos?.accuracy) && p.livePos.accuracy > MAX_ZONE_ENTRY_ACCURACY_M) {
+      return events;
+    }
     p.outOfZone = true;
     p.outOfZoneCount = (p.outOfZoneCount || 0) + 1;
     if (!p.zoneTier) p.zoneTier = 1;
@@ -333,6 +345,7 @@ export function distanceTo(pos, point) {
 
 // Conditions de fin. Renvoie null si la partie continue, sinon { winner, reason }.
 export function evaluateEnd(game, t = Date.now()) {
+  if (game.paused) return null;
   const hunted = Object.values(game.players).filter((p) => p.gameRole === 'hunted');
   if (hunted.length === 0) return null;
   const extracted = hunted.filter((p) => p.extracted);

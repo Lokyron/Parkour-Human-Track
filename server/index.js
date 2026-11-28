@@ -74,6 +74,7 @@ import {
   setPendingTotpSecret,
   updateClaim,
   updateUserAvatar,
+  updateUserProfile,
 } from './accounts.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -83,6 +84,8 @@ const FINAL_SPRINT_PING_SEC = 60; // 1 minute
 const UNREACHABLE_AFTER_MS = 45_000; // sous la durée du palier 1 : l'organisateur est prévenu avant toute escalade
 const TRACE_FLUSH_MS = 5000;
 const TRACE_PURGE_MS = 24 * 3600 * 1000;
+const BEACON_TTL_MS = 90_000;
+const NON_CRITICAL_ALERT_TYPES = new Set(['capture', 'reinstated-other', 'zone-shrink', 'zone-changed']);
 const BOOT_AT = Date.now();
 
 const APP_VERSION = process.env.APP_VERSION || 'dev';
@@ -356,6 +359,7 @@ function proximityBandFor(game, viewer, viewerPos) {
 
 function sanitizeGameForUser(game, viewerUserId) {
   const now = Date.now();
+  const effectiveNow = game.paused && Number.isFinite(game.pausedAt) ? Math.min(now, game.pausedAt) : now;
   const s = settingsOf(game);
   const isFinished = game.status === 'finished';
   const viewerPlayer = game.players[viewerUserId];
@@ -363,15 +367,16 @@ function sanitizeGameForUser(game, viewerUserId) {
   // Un organisateur qui joue voit la partie comme un joueur.
   const isSpectator = isManager && !viewerPlayer;
   const viewerRole = viewerPlayer?.gameRole || null;
-  const viewerOut = viewerPlayer && !isInPlay(viewerPlayer);
+  const viewerOut = Boolean(viewerPlayer && !isInPlay(viewerPlayer));
+  const isEliminatedSpectator = Boolean(s.spectatorEnabled && viewerOut);
   const viewerPos = viewerPlayer?.livePos || null;
   const revealed = Boolean(game.revealed);
 
   const players = Object.values(game.players).map((p) => {
     const isSelf = p.userId === viewerUserId;
-    const visibleTarget = isInPlay(p) || isFinished || isSpectator || isSelf;
+    const visibleTarget = isInPlay(p) || isFinished || isSpectator || isEliminatedSpectator || isSelf;
     const canSeeLive =
-      isFinished || isSelf || isSpectator || (viewerRole === 'hunter' && p.gameRole === 'hunter' && isInPlay(p));
+      isFinished || isSelf || isSpectator || isEliminatedSpectator || (viewerRole === 'hunter' && p.gameRole === 'hunter' && isInPlay(p));
     const livePos = canSeeLive ? p.livePos || null : null;
     const pingPos = visibleTarget ? p.pingPos || null : null;
 
@@ -414,6 +419,7 @@ function sanitizeGameForUser(game, viewerUserId) {
           ? p.help
           : { firstName: p.firstName, at: p.help.at }
         : null,
+      techPause: p.techPause && (isManager || isSelf) ? p.techPause : null,
       lastSeenAt: isSpectator ? p.lastSeenAt || 0 : undefined,
       zoneFrozen: isSpectator || isSelf ? Boolean(p.zoneFrozen) : undefined,
       // Palier et chrono : pour le joueur lui-même uniquement (reconnexion), pas pour les autres.
@@ -426,10 +432,14 @@ function sanitizeGameForUser(game, viewerUserId) {
   });
 
   const zoneNow = zoneAt(game, now);
-  const seeRally = isSpectator || viewerRole === 'hunter' || isFinished;
+  const seeRally = isSpectator || isEliminatedSpectator || viewerRole === 'hunter' || isFinished;
   const seeExtraction =
-    isFinished || isSpectator || (viewerRole === 'hunted' && viewerPlayer && isInPlay(viewerPlayer));
+    isFinished || isSpectator || isEliminatedSpectator || (viewerRole === 'hunted' && viewerPlayer && isInPlay(viewerPlayer));
   const seeReunion = isFinished || isSpectator || viewerOut;
+  const canSeeBeacons = Boolean(viewerRole === 'hunter' && viewerPlayer && isInPlay(viewerPlayer));
+  const activeBeacons = canSeeBeacons && Array.isArray(game._beacons)
+    ? game._beacons.filter((b) => b.expiresAt > now)
+    : [];
 
   return {
     id: game.id,
@@ -444,8 +454,8 @@ function sanitizeGameForUser(game, viewerUserId) {
     proximityBand: proximityBandFor(game, viewerPlayer, viewerPos),
     settings: s,
     pingIntervalSeconds: s.pingIntervalSeconds,
-    currentPingIntervalSeconds: getEffectivePingIntervalSec(game, now),
-    isFinalSprint: isFinalSprint(game, now),
+    currentPingIntervalSeconds: getEffectivePingIntervalSec(game, effectiveNow),
+    isFinalSprint: isFinalSprint(game, effectiveNow),
     durationSeconds: s.durationSeconds,
     nearMissRadiusMeters: s.nearMissRadiusMeters,
     huntedCount: s.huntedCount,
@@ -453,7 +463,9 @@ function sanitizeGameForUser(game, viewerUserId) {
     zone: game.zone || null,
     zoneNow,
     status: game.status,
-    phase: game.status === 'running' ? (isRallyPhase(game, now) ? 'rally' : 'hunt') : game.status,
+    paused: Boolean(game.paused),
+    pausedAt: game.pausedAt || null,
+    phase: game.status === 'running' ? (isRallyPhase(game, effectiveNow) ? 'rally' : 'hunt') : game.status,
     revealed,
     revealedAt: game.revealedAt || null,
     revealedBy: game.revealedBy || null,
@@ -467,12 +479,13 @@ function sanitizeGameForUser(game, viewerUserId) {
     nextPingAt: game.nextPingAt || null,
     rallyPoint: seeRally ? pointView(game.rallyPoint, viewerPos) : null,
     extraction:
-      game.extractionPoint && seeExtraction && (isFinished || now >= game.extractionAppearsAt)
+      game.extractionPoint && seeExtraction && (isFinished || effectiveNow >= game.extractionAppearsAt)
         ? { ...pointView(game.extractionPoint, viewerPos), appearsAt: game.extractionAppearsAt }
         : null,
     extractionAppearsAt: s.extractionEnabled ? game.extractionAppearsAt || null : null,
     reunionPoint: seeReunion ? pointView(game.reunionPoint || game.manualReunionPoint, viewerPos) : null,
     manualReunionPoint: isManager ? game.manualReunionPoint || null : null,
+    beacons: activeBeacons,
     myCaptureCode:
       viewerPlayer?.gameRole === 'hunted' && isInPlay(viewerPlayer) && game.status === 'running'
         ? viewerPlayer.captureCode || null
@@ -550,6 +563,20 @@ function emitToUser(gameId, userId, event, payload) {
   }
 }
 
+function sendAlert({ game, targets, type, title, body, payload = null, critical }) {
+  const isCritical = typeof critical === 'boolean' ? critical : !NON_CRITICAL_ALERT_TYPES.has(type);
+  const enrichedPayload = payload ? { ...payload, critical: isCritical } : { critical: isCritical };
+  return pushAlert({
+    game,
+    targets,
+    type,
+    title,
+    body,
+    payload: enrichedPayload,
+    emitToUser: (gId, uid, ev, wire) => emitToUser(gId, uid, ev, { ...wire, critical: isCritical }),
+  });
+}
+
 function triggerHuntedPing(game, now = Date.now()) {
   for (const player of Object.values(game.players)) {
     if (player.gameRole === 'hunted' && isInPlay(player) && !player.paused && player.livePos) {
@@ -563,6 +590,9 @@ function triggerHuntedPing(game, now = Date.now()) {
 
 function finishGame(game, winner, reason) {
   game.status = 'finished';
+  game.paused = false;
+  game.pausedAt = null;
+  game._beacons = [];
   game.winner = winner;
   game.winReason = reason;
   game.nextPingAt = null;
@@ -571,6 +601,7 @@ function finishGame(game, winner, reason) {
   for (const p of Object.values(game.players)) {
     p.zoneDeadlineAt = null;
     p.zoneFrozen = false;
+    p.techPause = null;
     // atReunion est calculé pendant la partie : on repart de zéro pour que le regroupement soit réel.
     p.atReunion = false;
   }
@@ -633,7 +664,7 @@ function revealGame(game, by) {
 
 // Règles liées à la position : distance, zone, ralliement, extraction, frôlements.
 function applyPositionRules(game, p, prevPos, now = Date.now()) {
-  if (game.status !== 'running') return false;
+  if (game.status !== 'running' || game.paused) return false;
   const s = settingsOf(game);
   let changed = false;
 
@@ -700,6 +731,11 @@ setInterval(() => {
       continue;
     }
     if (game.status !== 'running') continue;
+    // Purge des balises tactiques expirées (max 90 s).
+    if (Array.isArray(game._beacons) && game._beacons.length > 0) {
+      game._beacons = game._beacons.filter((b) => b.expiresAt > now);
+    }
+    if (game.paused) continue;
     let changed = false;
 
     // La zone bouge même si les joueurs ne bougent pas : paliers de sortie de zone.
@@ -1009,6 +1045,30 @@ app.patch('/api/me/avatar', (req, res) => {
   res.json({ user: selfUser(result.user) });
 });
 
+app.put('/api/account/profile', (req, res) => {
+  if (!req.user || req.user.guest) {
+    return res.status(401).json({ error: 'Authentification requise.' });
+  }
+  const { pseudo, firstName, lastName, phone } = req.body || {};
+  const result = updateUserProfile(req.user.id, { pseudo, firstName, lastName, phone });
+  if (result.error) return res.status(400).json({ error: result.error });
+
+  let storeDirty = false;
+  for (const game of Object.values(store.games)) {
+    const p = game.players?.[req.user.id];
+    if (p && (game.status === 'lobby' || game.status === 'running')) {
+      p.firstName = result.user.firstName;
+      p.lastName = result.user.lastName || '';
+      p.pseudo = result.user.pseudo;
+      p.phone = result.user.phone || '';
+      storeDirty = true;
+      broadcastGame(game.id);
+    }
+  }
+  if (storeDirty) saveStore(store);
+  res.json({ user: selfUser(result.user) });
+});
+
 app.post('/api/me/password', (req, res) => {
   if (!req.user || req.user.guest) {
     return res.status(401).json({ error: 'Authentification requise.' });
@@ -1234,9 +1294,16 @@ app.get('/api/users', (req, res) => {
   res.json({ users: listRegisteredUsers().map(publicUser) });
 });
 
-app.get('/api/games', requireOrganizer, (req, res) => {
+app.get('/api/games', (req, res) => {
+  if (!req.user) {
+    return res.status(401).json({ error: 'Authentification requise.' });
+  }
+  const uid = req.user.id;
   const list = Object.values(store.games)
-    .filter((g) => requireGameMaster(g, req.user.id))
+    .filter((g) => {
+      if (requireGameMaster(g, uid)) return true;
+      return (g.status === 'lobby' || g.status === 'running') && Boolean(g.players?.[uid]);
+    })
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
     .map((g) => {
       const s = settingsOf(g);
@@ -1244,7 +1311,11 @@ app.get('/api/games', requireOrganizer, (req, res) => {
         id: g.id,
         name: g.name,
         status: g.status,
+        organizerId: g.organizerId,
         gmUserId: g.gmUserId ?? null,
+        canManage: requireGameMaster(g, uid),
+        isPlayer: Boolean(g.players?.[uid]),
+        paused: Boolean(g.paused),
         pingIntervalSeconds: s.pingIntervalSeconds,
         durationSeconds: s.durationSeconds,
         playerCount: Object.keys(g.players).length,
@@ -1309,6 +1380,8 @@ app.post('/api/games', requireOrganizer, (req, res) => {
       ? { centerLat: Number(zone.centerLat), centerLng: Number(zone.centerLng), radiusMeters: Number(zone.radiusMeters) }
       : null,
     status: 'lobby',
+    paused: false,
+    pausedAt: null,
     winner: null,
     winReason: null,
     createdAt: Date.now(),
@@ -1389,6 +1462,7 @@ app.post('/api/capture', (req, res) => {
   if (!hunter || hunter.gameRole !== 'hunter') {
     return res.status(403).json({ error: 'Seul un chasseur de cette partie peut valider une capture.' });
   }
+  if (game.paused) return res.status(409).json({ error: 'La partie est actuellement en pause.' });
   if (!isInPlay(hunter)) return res.status(403).json({ error: 'Tu es éliminé, tu ne peux plus capturer.' });
   if (isRallyPhase(game)) return res.status(409).json({ error: 'La chasse n’a pas encore commencé (ralliement en cours).' });
   if (!isInPlay(target) || target.paused) {
@@ -1399,22 +1473,22 @@ app.post('/api/capture', (req, res) => {
   eliminate(target, 'capture', Date.now(), hunter.userId);
   hunter.captures = (hunter.captures || 0) + 1;
   notifyElimination(game, target);
-  pushAlert({
+  sendAlert({
     game,
     targets: [target.userId],
     type: 'captured',
     title: 'Capturé !',
     body: `Tu as été capturé par ${hunter.pseudo || hunter.firstName}.`,
-    emitToUser,
+    critical: true,
   });
   const otherIds = Object.keys(game.players).filter((id) => id !== target.userId);
-  pushAlert({
+  sendAlert({
     game,
     targets: otherIds,
     type: 'capture',
     title: 'Capture !',
     body: `${target.pseudo || target.firstName} a été capturé par ${hunter.pseudo || hunter.firstName}.`,
-    emitToUser,
+    critical: false,
   });
   checkWinConditions(game);
   saveStore(store);
@@ -1503,7 +1577,10 @@ io.on('connection', (socket) => {
     const me = game.players[user.id];
     if (me && game.status !== 'lobby') socket.emit('trace:self', { points: me._trace || [] });
     for (const pending of getPendingAlertsForUser(game, user.id)) {
-      socket.emit('alert:push', pending);
+      const isCritical = typeof pending?.payload?.critical === 'boolean'
+        ? pending.payload.critical
+        : !NON_CRITICAL_ALERT_TYPES.has(pending.type);
+      socket.emit('alert:push', { ...pending, critical: isCritical });
     }
   });
 
@@ -1530,6 +1607,19 @@ io.on('connection', (socket) => {
     io.to(`game:${game.id}`).emit('rtc:peers', { peers });
   }
 
+  function notifyRtcPeerLeft(game, uid) {
+    if (!game || !uid) return;
+    const targets = new Set([
+      ...(game._rtcPeers ? game._rtcPeers.keys() : []),
+      managerUserId(game),
+    ].filter(Boolean));
+    for (const peerId of targets) {
+      if (isRtcPairAllowed(game, uid, peerId)) {
+        emitToUser(game.id, peerId, 'rtc:peerLeft', { userId: uid });
+      }
+    }
+  }
+
   socket.on('rtc:join', ({ gameId } = {}) => {
     const game = store.games[String(gameId || '').toUpperCase()];
     const uid = socket.data.userId;
@@ -1543,7 +1633,10 @@ io.on('connection', (socket) => {
     const game = store.games[String(gameId || '').toUpperCase()];
     const uid = socket.data.userId;
     if (!game || !game._rtcPeers) return;
-    if (game._rtcPeers.delete(uid)) broadcastRtcPeers(game);
+    if (game._rtcPeers.delete(uid)) {
+      notifyRtcPeerLeft(game, uid);
+      broadcastRtcPeers(game);
+    }
   });
 
   socket.on('rtc:state', ({ gameId, micOpen, videoOpen } = {}) => {
@@ -1747,6 +1840,9 @@ io.on('connection', (socket) => {
     const now = Date.now();
     const z = game.zone;
     game.status = 'running';
+    game.paused = false;
+    game.pausedAt = null;
+    game._beacons = [];
     game.winner = null;
     game.winReason = null;
     game.startedAt = now;
@@ -1780,7 +1876,7 @@ io.on('connection', (socket) => {
 
   socket.on('game:manualPing', ({ gameId }) => {
     const game = organizerGame(gameId);
-    if (!game || game.status !== 'running' || !game.huntStarted) return;
+    if (!game || game.status !== 'running' || !game.huntStarted || game.paused) return;
     triggerHuntedPing(game);
     broadcastGame(game.id);
     io.to(`game:${game.id}`).emit('game:ping', { pingedAt: Date.now() });
@@ -1802,6 +1898,91 @@ io.on('connection', (socket) => {
     io.to(`game:${game.id}`).emit('game:ping', { pingedAt: now });
   });
 
+  socket.on('gm:pauseGame', ({ gameId } = {}) => {
+    const game = organizerGame(gameId);
+    if (!game || game.status !== 'running' || game.paused) return;
+    game.paused = true;
+    game.pausedAt = Date.now();
+    saveStore(store);
+    broadcastGame(game.id);
+  });
+
+  socket.on('gm:resumeGame', ({ gameId } = {}) => {
+    const game = organizerGame(gameId);
+    if (!game || game.status !== 'running' || !game.paused) return;
+    const now = Date.now();
+    const pausedAt = Number.isFinite(game.pausedAt) ? game.pausedAt : now;
+    const pauseMs = Math.max(0, now - pausedAt);
+
+    if (game.endsAt) game.endsAt += pauseMs;
+    if (game.huntStartsAt) game.huntStartsAt += pauseMs;
+    if (game.nextPingAt) game.nextPingAt += pauseMs;
+    if (game.extractionAppearsAt) game.extractionAppearsAt += pauseMs;
+    if (game.lastPingAt) game.lastPingAt += pauseMs;
+
+    for (const p of Object.values(game.players)) {
+      if (p.zoneDeadlineAt) p.zoneDeadlineAt += pauseMs;
+      if (p.lastSeenAt && p.lastSeenAt <= pausedAt) p.lastSeenAt += pauseMs;
+      p._zoneTickAt = now;
+    }
+
+    game.paused = false;
+    game.pausedAt = null;
+    saveStore(store);
+    for (const p of Object.values(game.players)) {
+      if (p.zoneTier > 0 && p.zoneDeadlineAt && !p.paused && isInPlay(p)) {
+        emitZoneTier(game, p);
+      }
+    }
+    broadcastGame(game.id);
+  });
+
+  socket.on('gm:liveTune', ({ gameId, deltaMinutes, pingIntervalSeconds } = {}) => {
+    const game = organizerGame(gameId);
+    if (!game || game.status !== 'running') return;
+    const s = settingsOf(game);
+    const now = Date.now();
+    const effectiveNow = game.paused && Number.isFinite(game.pausedAt) ? Math.min(now, game.pausedAt) : now;
+    let changed = false;
+
+    if (deltaMinutes !== undefined && deltaMinutes !== null) {
+      const deltaMin = Number(deltaMinutes);
+      if (Number.isFinite(deltaMin) && deltaMin !== 0 && game.endsAt) {
+        const deltaMs = Math.round(deltaMin * 60 * 1000);
+        const minEnd = Math.max(effectiveNow + 10_000, (game.huntStartsAt || 0) + 10_000);
+        const maxEnd = (game.huntStartsAt || effectiveNow) + 6 * 3600 * 1000;
+        game.endsAt = Math.min(maxEnd, Math.max(minEnd, game.endsAt + deltaMs));
+        if (game.huntStartsAt) {
+          s.durationSeconds = Math.max(60, Math.min(6 * 3600, Math.round((game.endsAt - game.huntStartsAt) / 1000)));
+        }
+        if (s.extractionEnabled && !game.extractionAnnounced && game.extractionAppearsAt) {
+          game.extractionAppearsAt = Math.max(
+            game.huntStartsAt || effectiveNow,
+            game.endsAt - s.extractionLeadSeconds * 1000
+          );
+        }
+        changed = true;
+      }
+    }
+
+    if (pingIntervalSeconds !== undefined && pingIntervalSeconds !== null) {
+      const beforePing = s.pingIntervalSeconds;
+      game.settings = mergeSettings(s, { pingIntervalSeconds });
+      if (game.settings.pingIntervalSeconds !== beforePing) {
+        changed = true;
+        if (game.huntStarted && game.nextPingAt) {
+          const effSec = getEffectivePingIntervalSec(game, effectiveNow);
+          const base = game.lastPingAt || effectiveNow;
+          game.nextPingAt = Math.max(effectiveNow, base + effSec * 1000);
+        }
+      }
+    }
+
+    if (!changed) return;
+    saveStore(store);
+    broadcastGame(game.id);
+  });
+
   socket.on('gm:shrinkZone', ({ gameId } = {}) => {
     const game = organizerGame(gameId);
     if (!game || game.status !== 'running' || !game.zone) return;
@@ -1815,13 +1996,13 @@ io.on('connection', (socket) => {
     if (game.settings.finalRadiusMeters > nextRadius) {
       game.settings.finalRadiusMeters = nextRadius;
     }
-    pushAlert({
+    sendAlert({
       game,
       targets: Object.keys(game.players),
       type: 'zone-shrink',
       title: 'Zone réduite',
       body: `La zone de jeu vient d’être réduite à ${nextRadius} m.`,
-      emitToUser,
+      critical: false,
     });
     saveStore(store);
     broadcastGame(game.id);
@@ -1840,13 +2021,13 @@ io.on('connection', (socket) => {
         radiusMeters: Number(zone.radiusMeters),
       };
       if (game.status === 'running') {
-        pushAlert({
+        sendAlert({
           game,
           targets: Object.keys(game.players),
           type: 'zone-changed',
           title: 'Zone modifiée',
           body: 'Le Game Master a redéfini la zone de jeu.',
-          emitToUser,
+          critical: false,
         });
       }
       saveStore(store);
@@ -1876,21 +2057,21 @@ io.on('connection', (socket) => {
       lives: Math.max(1, p.lives || 0),
     });
     clearZoneTier(p);
-    pushAlert({
+    sendAlert({
       game,
       targets: [p.userId],
       type: 'reinstated',
       title: 'Réintégré',
       body: 'Vous avez été réintégré dans la partie.',
-      emitToUser,
+      critical: true,
     });
-    pushAlert({
+    sendAlert({
       game,
       targets: Object.keys(game.players).filter((id) => id !== p.userId),
       type: 'reinstated-other',
       title: 'Joueur réintégré',
       body: `Attention\u00a0: ${p.pseudo || p.firstName} a été réintégré.`,
-      emitToUser,
+      critical: false,
     });
     saveStore(store);
     broadcastGame(game.id);
@@ -1902,13 +2083,13 @@ io.on('connection', (socket) => {
     const cleanTitle = String(title || 'Annonce Game Master').trim().slice(0, 80);
     const cleanBody = String(body || '').trim().slice(0, 400);
     if (!cleanBody) return;
-    pushAlert({
+    sendAlert({
       game,
       targets: Object.keys(game.players),
       type: 'gm-announce',
       title: cleanTitle,
       body: cleanBody,
-      emitToUser,
+      critical: true,
     });
     io.to(`game:${game.id}`).emit('gm:announce', {
       title: cleanTitle,
@@ -1920,7 +2101,7 @@ io.on('connection', (socket) => {
   socket.on('game:finish', ({ gameId }) => {
     const game = organizerGame(gameId);
     if (!game || game.status !== 'running') return;
-    const end = evaluateEnd({ ...game, endsAt: 0 }) || { winner: 'none', reason: '' };
+    const end = evaluateEnd({ ...game, paused: false, endsAt: 0 }) || { winner: 'none', reason: '' };
     finishGame(game, end.winner, `Partie arrêtée par l’organisateur. ${end.reason}`.trim());
     broadcastGame(game.id);
   });
@@ -1933,19 +2114,98 @@ io.on('connection', (socket) => {
     if (eliminated) {
       eliminate(p, 'organizer');
       notifyElimination(game, p);
-      pushAlert({
+      sendAlert({
         game,
         targets: [p.userId],
         type: 'eliminated-admin',
         title: 'Éliminé',
         body: 'Tu as été éliminé par le Game Master.',
-        emitToUser,
+        critical: true,
       });
       checkWinConditions(game);
     } else {
       Object.assign(p, { eliminated: false, eliminationReason: null, captured: false, capturedBy: null, lives: Math.max(1, p.lives || 0) });
     }
     saveStore(store);
+    broadcastGame(game.id);
+  });
+
+  socket.on('player:beacon', ({ gameId, kind, lat, lng } = {}, callback) => {
+    const code = String(gameId || '').toUpperCase();
+    const game = store.games[code];
+    const userId = socket.data.userId;
+    const sender = game?.players?.[userId];
+    if (!game || game.status !== 'running' || !sender || sender.gameRole !== 'hunter' || !isInPlay(sender) || sender.paused) {
+      if (typeof callback === 'function') callback({ ok: false });
+      return;
+    }
+    const latN = Number(lat);
+    const lngN = Number(lng);
+    if (!isValidLatLng(latN, lngN)) {
+      if (typeof callback === 'function') callback({ ok: false });
+      return;
+    }
+
+    const now = Date.now();
+    const cleanKind = String(kind || 'pin').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 30) || 'pin';
+    const beacon = {
+      id: crypto.randomUUID(),
+      userId,
+      senderName: sender.pseudo || sender.firstName,
+      kind: cleanKind,
+      lat: latN,
+      lng: lngN,
+      createdAt: now,
+      expiresAt: now + BEACON_TTL_MS,
+    };
+    if (!Array.isArray(game._beacons)) game._beacons = [];
+    game._beacons = game._beacons.filter((b) => b.expiresAt > now).slice(-49);
+    game._beacons.push(beacon);
+
+    // Balise éphémère diffusée uniquement aux autres chasseurs encore en jeu.
+    const room = io.sockets.adapter.rooms.get(`game:${code}`);
+    if (room) {
+      for (const sid of room) {
+        const sock = io.sockets.sockets.get(sid);
+        const targetId = sock?.data.userId;
+        const target = targetId ? game.players[targetId] : null;
+        if (sock && target && target.userId !== userId && target.gameRole === 'hunter' && isInPlay(target)) {
+          sock.emit('player:beacon', beacon);
+        }
+      }
+    }
+    if (typeof callback === 'function') callback({ ok: true, beacon });
+  });
+
+  socket.on('player:techPause', ({ gameId, reason } = {}) => {
+    const code = String(gameId || '').toUpperCase();
+    const game = store.games[code];
+    const p = game?.players?.[socket.data.userId];
+    if (!game || !p || (game.status !== 'running' && game.status !== 'finished') || !isInPlay(p)) return;
+    const now = Date.now();
+    const cleanReason = String(reason || 'technical').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 80) || 'technical';
+    p.techPause = { at: now, reason: cleanReason };
+    saveStore(store);
+    const mgrId = managerUserId(game);
+    emitToUser(game.id, mgrId, 'player:techPause', {
+      userId: p.userId,
+      firstName: p.firstName,
+      pseudo: p.pseudo || p.firstName,
+      reason: cleanReason,
+      at: now,
+    });
+    broadcastGame(game.id);
+  });
+
+  socket.on('gm:clearTechPause', ({ gameId, targetUserId, userId } = {}) => {
+    const game = organizerGame(gameId);
+    if (!game) return;
+    const uid = String(targetUserId || userId || '');
+    const p = game.players?.[uid];
+    if (!p || !p.techPause) return;
+    p.techPause = null;
+    saveStore(store);
+    emitToUser(game.id, p.userId, 'player:techPauseCleared', { userId: p.userId });
     broadcastGame(game.id);
   });
 
@@ -1972,7 +2232,7 @@ io.on('connection', (socket) => {
     // Suivi indépendant de la phase : il doit aussi tourner pendant le regroupement (finished, non révélée).
     player.lastSeenAt = now;
     player._unreachableNotified = false;
-    const tracking = game.status === 'running' || (game.status === 'finished' && !game.revealed);
+    const tracking = (game.status === 'running' && !game.paused) || (game.status === 'finished' && !game.revealed);
     if (tracking) {
       if (game.reunionPoint) player.atReunion = isNear(player.livePos, game.reunionPoint, settingsOf(game).pointToleranceMeters);
       const point = recordTrackPoint(game, player, player.livePos, now, isFinalSprint(game, now));
@@ -1982,21 +2242,26 @@ io.on('connection', (socket) => {
       }
     }
 
-    const changed = game.status === 'running' ? applyPositionRules(game, player, prevPos) : false;
+    const changed = game.status === 'running' && !game.paused ? applyPositionRules(game, player, prevPos, now) : false;
     if (changed) checkWinConditions(game);
 
     if (changed || player.gameRole === 'hunter' || game.status !== 'running') {
       broadcastGame(code);
     } else {
-      // Position d'un chassé : seuls lui-même et l'organisateur spectateur la reçoivent.
+      // Position d'un chassé : seuls lui-même, l'organisateur spectateur et les spectateurs autorisés la reçoivent.
       const room = io.sockets.adapter.rooms.get(`game:${code}`);
       if (room) {
+        const mgrId = managerUserId(game);
+        const specEnabled = Boolean(settingsOf(game).spectatorEnabled);
         for (const sid of room) {
-          const s = io.sockets.sockets.get(sid);
-          const mgrId = managerUserId(game);
-          const isSpectatingOrganizer = s?.data.userId === mgrId && !game.players[mgrId];
-          if (s && (s.data.userId === userId || isSpectatingOrganizer)) {
-            s.emit('game:state', sanitizeGameForUser(game, s.data.userId));
+          const sock = io.sockets.sockets.get(sid);
+          if (!sock) continue;
+          const viewerId = sock.data.userId;
+          const isSpectatingOrganizer = viewerId === mgrId && !game.players[mgrId];
+          const viewerPlayer = game.players[viewerId];
+          const isOutSpectator = Boolean(specEnabled && viewerPlayer && !isInPlay(viewerPlayer));
+          if (viewerId === userId || isSpectatingOrganizer || isOutSpectator) {
+            sock.emit('game:state', sanitizeGameForUser(game, viewerId));
           }
         }
       }
@@ -2045,7 +2310,8 @@ io.on('connection', (socket) => {
     const p = game.players[String(targetUserId || '')];
     if (!p || !p.help) return;
     p.help = null;
-    setPaused(p, false);
+    const resumeBase = game.paused && Number.isFinite(game.pausedAt) ? game.pausedAt : Date.now();
+    setPaused(p, false, resumeBase);
     saveStore(store);
     if (game.status === 'running' && p.zoneDeadlineAt) emitZoneTier(game, p);
     broadcastGame(game.id);
@@ -2068,6 +2334,7 @@ io.on('connection', (socket) => {
       broadcastGame(gameId);
     }
     if (game && userId && game._rtcPeers?.delete(userId)) {
+      notifyRtcPeerLeft(game, userId);
       broadcastRtcPeers(game);
     }
   });

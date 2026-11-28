@@ -75,6 +75,7 @@ function AppContent() {
     return null;
   });
   const [captureNotice, setCaptureNotice] = useState(null);
+  const [joinNotice, setJoinNotice] = useState('');
   const [applyUpdate, setApplyUpdate] = useState(null);
 
   // Maintient l'écran allumé tant que le joueur ou le GM est dans une partie
@@ -123,13 +124,15 @@ function AppContent() {
               headers: { 'Content-Type': 'application/json' },
               body: '{}',
             });
-            const data = await res.json();
+            const data = await res.json().catch(() => ({}));
             if (res.ok) {
               setActiveGameId(data.gameId);
               navigate(`/partie/${data.gameId}`, { replace: true });
+            } else {
+              setJoinNotice(data.error || `Impossible de rejoindre la partie ${join}.`);
             }
           } catch {
-            // ignore
+            setJoinNotice(`Impossible de rejoindre la partie ${join} : réseau indisponible.`);
           }
         }
         if (current && routeGameId) {
@@ -266,17 +269,36 @@ function AppContent() {
     </div>
   );
 
-  const banner = captureNotice && (
-    <div
-      onClick={() => setCaptureNotice(null)}
-      className={`animate-fade-in fixed top-3 inset-x-3 z-[2200] mx-auto max-w-md rounded-xl px-4 py-3 text-sm font-medium text-ink shadow-lg cursor-pointer backdrop-blur-md border ${
-        captureNotice.ok ? 'bg-cyan/15 border-cyan/60' : 'bg-danger/15 border-danger/60'
-      }`}
-    >
-      <span className={`font-display text-xs tracking-widest mr-2 ${captureNotice.ok ? 'text-cyan' : 'text-danger'}`}>
-        {captureNotice.ok ? 'CAPTURÉ' : 'ÉCHEC'}
-      </span>
-      {captureNotice.text}
+  const banner = (captureNotice || joinNotice) && (
+    <div className="fixed top-3 inset-x-3 z-[2200] mx-auto max-w-md space-y-2">
+      {captureNotice && (
+        <div
+          onClick={() => setCaptureNotice(null)}
+          className={`animate-fade-in rounded-xl px-4 py-3 text-sm font-medium text-ink shadow-lg cursor-pointer backdrop-blur-md border ${
+            captureNotice.ok ? 'bg-cyan/15 border-cyan/60' : 'bg-danger/15 border-danger/60'
+          }`}
+        >
+          <span className={`font-display text-xs tracking-widest mr-2 ${captureNotice.ok ? 'text-cyan' : 'text-danger'}`}>
+            {captureNotice.ok ? 'CAPTURÉ' : 'ÉCHEC'}
+          </span>
+          {captureNotice.text}
+        </div>
+      )}
+      {joinNotice && (
+        <div
+          role="alert"
+          onClick={() => setJoinNotice('')}
+          className="animate-fade-in rounded-xl px-4 py-3 text-sm font-medium text-ink shadow-lg cursor-pointer backdrop-blur-md border bg-danger/15 border-danger/60 flex items-center justify-between gap-3"
+        >
+          <div>
+            <span className="font-display text-xs tracking-widest mr-2 text-danger">
+              ÉCHEC
+            </span>
+            {joinNotice}
+          </div>
+          <span className="text-xs text-muted shrink-0">Fermer</span>
+        </div>
+      )}
     </div>
   );
 
@@ -309,6 +331,10 @@ function AppContent() {
           initialJoinCode={initialRoute.join}
           initialResetToken={initialRoute.reset}
           onAuthenticated={handleAuthenticated}
+          onModeChange={(next) => {
+            setAuthMode(next);
+            navigate(MODE_TO_AUTH_PATH[next] || '/connexion', { replace: true });
+          }}
           onOpenLegal={openLegal}
           onBack={
             initialRoute.reset
@@ -356,22 +382,6 @@ function AppContent() {
           user={user}
           onBecomeGm={() => setActiveGameIsGm(true)}
           onLeave={leaveGame}
-        />
-      </>
-    );
-  }
-
-  if (view === 'admin' && user.isAdmin) {
-    return (
-      <>
-        {banner}
-        {updateBanner}
-        <AdminClaimsScreen
-          onBack={(nextTab) => {
-            if (typeof nextTab === 'string') setDashboardTab(nextTab);
-            setView('dashboard');
-            navigate('/');
-          }}
         />
       </>
     );

@@ -3,7 +3,7 @@ import { Settings2, MapPin, CircleDot, Flag } from 'lucide-react';
 import { buzz, canVibrate, isEnabled, setEnabled, unlockAudio } from '../feedback.js';
 
 // Champ numérique qui n'envoie la valeur qu'à la validation (sortie du champ ou Entrée).
-function NumberField({ label, value, unit, onCommit, disabled, step = 1, min = 0, hint, hintTone }) {
+function NumberField({ label, value, unit, onCommit, disabled, step = 1, min = 0, max, hint, hintTone }) {
   const [draft, setDraft] = useState(String(value ?? ''));
   const [focused, setFocused] = useState(false);
 
@@ -28,6 +28,7 @@ function NumberField({ label, value, unit, onCommit, disabled, step = 1, min = 0
           inputMode="decimal"
           step={step}
           min={min}
+          max={max}
           value={draft}
           disabled={disabled}
           onFocus={() => setFocused(true)}
@@ -109,6 +110,7 @@ export default function SettingsPanel({ game, editable, compact = false, onUpdat
   const tooManyHunted = (s.huntedCount || 1) >= connectedCount && connectedCount > 0;
   const set = (patch) => onUpdate(patch);
   const ro = !editable;
+  const radiusMeters = zone ? Math.round(zone.radiusMeters) : 300;
 
   return (
     <section className="panel p-4 space-y-5 animate-fade-in min-w-0 overflow-hidden">
@@ -126,16 +128,20 @@ export default function SettingsPanel({ game, editable, compact = false, onUpdat
         <p className="hud-label text-violet">Terrain</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-stretch">
           <NumberField
-            label="Diamètre du terrain"
+            label="Rayon (m)"
             unit="m"
+            min={25}
+            max={20000}
             step={10}
-            value={zone ? Math.round(zone.radiusMeters * 2) : 600}
+            value={radiusMeters}
             disabled={ro}
-            onCommit={(d) =>
-              zone
-                ? onSetZone({ ...zone, radiusMeters: Math.max(25, d / 2) })
-                : onSetZone(null, Math.max(25, d / 2))
-            }
+            hint={`Diamètre du terrain : ${radiusMeters * 2} m (2 × rayon)`}
+            onCommit={(r) => {
+              const clamped = Math.max(25, Math.min(20000, Math.round(r)));
+              return zone
+                ? onSetZone({ ...zone, radiusMeters: clamped })
+                : onSetZone(null, clamped);
+            }}
           />
           {editable && (
             <button
@@ -170,6 +176,14 @@ export default function SettingsPanel({ game, editable, compact = false, onUpdat
         <div className="sm:col-span-2">
           <Toggle label="L’organisateur joue aussi (tirage au sort compris)" checked={s.organizerPlays} disabled={ro} onChange={(v) => set({ organizerPlays: v })} />
         </div>
+        <div className="sm:col-span-2">
+          <Toggle
+            label="Mode Spectateur (éliminés/extraits)"
+            checked={Boolean(s.spectatorEnabled)}
+            disabled={ro}
+            onChange={(v) => set({ spectatorEnabled: v })}
+          />
+        </div>
       </Group>
 
       <Group compact={compact} title="Ralliement des chasseurs">
@@ -186,7 +200,17 @@ export default function SettingsPanel({ game, editable, compact = false, onUpdat
 
       <Group compact={compact} title="Rétrécissement de la zone">
         <NumberField label="Nombre de paliers" value={s.shrinkSteps} min={0} disabled={ro} onCommit={(v) => set({ shrinkSteps: v })} hint="0 = zone fixe" />
-        <NumberField label="Diamètre final" unit="m" step={10} value={s.finalRadiusMeters * 2} disabled={ro} onCommit={(v) => set({ finalRadiusMeters: v / 2 })} />
+        <NumberField
+          label="Rayon final (m)"
+          unit="m"
+          min={10}
+          max={20000}
+          step={10}
+          value={s.finalRadiusMeters}
+          disabled={ro}
+          hint={`Diamètre final : ${Math.round((s.finalRadiusMeters || 0) * 2)} m (2 × rayon)`}
+          onCommit={(r) => set({ finalRadiusMeters: Math.max(10, Math.min(20000, Math.round(r))) })}
+        />
         <NumberField label="Durée d’un plateau" unit="min" step={0.5} value={min(s.holdSeconds)} disabled={ro} onCommit={(v) => set({ holdSeconds: v * 60 })} />
         <NumberField label="Durée d’un rétrécissement" unit="min" step={0.5} value={min(s.shrinkSeconds)} disabled={ro} onCommit={(v) => set({ shrinkSeconds: v * 60 })} />
       </Group>

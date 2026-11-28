@@ -53,6 +53,8 @@ body {
   color: #f1f5f9;
   line-height: 1.45;
   overflow-x: hidden;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+           env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
   background:
     radial-gradient(circle at 12% 10%, rgba(168, 85, 247, 0.18), transparent 38%),
     radial-gradient(circle at 88% 18%, rgba(0, 229, 255, 0.14), transparent 36%),
@@ -79,12 +81,9 @@ body::before {
   z-index: 1;
 }
 
-/* Lancée depuis l'écran d'accueil, l'app occupe l'écran entier : on respecte
-   l'encoche et la barre de geste, et on coupe le rebond élastique. */
+/* Lancée depuis l'écran d'accueil, l'app occupe l'écran entier : on coupe le rebond élastique. */
 @media (display-mode: standalone) {
   body {
-    padding: env(safe-area-inset-top) env(safe-area-inset-right)
-             env(safe-area-inset-bottom) env(safe-area-inset-left);
     overscroll-behavior-y: none;
   }
 }
@@ -134,7 +133,7 @@ body::before {
     outline: none;
     transition: border-color 0.2s, box-shadow 0.2s;
   }
-  .neon-input::placeholder { color: rgba(148, 163, 184, 0.55); }
+  .neon-input::placeholder { color: #94a3b8; opacity: 1; }
   .neon-input:focus {
     border-color: var(--cyan);
     box-shadow: 0 0 12px rgba(0, 229, 255, 0.25);
@@ -167,9 +166,9 @@ body::before {
     box-shadow: 0 0 18px rgba(168, 85, 247, 0.32);
   }
   .btn-danger {
-    background: linear-gradient(135deg, var(--danger), #be123c);
-    color: #fff;
-    box-shadow: 0 0 18px rgba(255, 42, 95, 0.38);
+    background: linear-gradient(135deg, #e11d48, #be123c);
+    color: #ffffff;
+    box-shadow: 0 0 18px rgba(225, 29, 72, 0.38);
   }
   .btn-ghost {
     background: rgba(18, 21, 42, 0.9);
@@ -182,7 +181,7 @@ body::before {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-size: 0.68rem;
+    font-size: 0.75rem;
     font-weight: 700;
     padding: 3px 9px;
     border-radius: 999px;
@@ -202,7 +201,7 @@ body::before {
     padding: 8px 10px;
   }
   .hud-label {
-    font-size: 0.62rem;
+    font-size: 0.75rem;
     color: var(--muted);
     text-transform: uppercase;
     letter-spacing: 0.06em;
@@ -442,7 +441,8 @@ body::before {
 @media (prefers-reduced-motion: reduce) {
   /* `animate-pulse` ne sert qu'aux alertes de zone et de proximité : on peut la couper. */
   .glitch-text, .shake, .animate-fade-in, .qr-laser, .damage-flash, .animate-pulse,
-  .pht-bg-orb, .pht-bg-grid, .ht-radar-sweep, .ht-gps-blip, .ht-gps-dot::after {
+  .pht-bg-orb, .pht-bg-grid, .ht-radar-sweep, .ht-gps-blip, .ht-gps-dot::after,
+  .pht-pulse-ring, .pht-radar-sweep, .pht-shockwave, .pht-overlay-in, .pht-elim-icon, .pht-elim-title {
     animation: none !important;
   }
 }
@@ -602,7 +602,7 @@ body::before {
 }
 .theme-hunted .btn-primary {
   background: linear-gradient(135deg, #ff2a5f, #ec4899, #ff6b2b);
-  color: #ffffff;
+  color: #05050d;
   box-shadow: 0 0 24px rgba(255, 42, 95, 0.45);
 }
 

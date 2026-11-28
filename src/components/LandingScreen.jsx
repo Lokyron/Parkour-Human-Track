@@ -42,30 +42,14 @@ export default function LandingScreen({ onSelectMode, onOpenLegal }) {
             </span>
           </div>
 
-          <div className="hidden md:inline-flex items-center gap-2 font-tech text-[11px] text-cyan bg-cyan/10 border border-cyan/30 px-3 py-1.5 rounded-full">
+          <div className="inline-flex items-center gap-2 font-tech text-[11px] text-cyan bg-cyan/10 border border-cyan/30 px-3 py-1.5 rounded-full">
             <span className="w-2 h-2 rounded-full bg-cyan shadow-[0_0_8px_var(--cyan)]" />
-            TRACKING GPS TEMPS RÉEL
-          </div>
-
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => onSelectMode('login')}
-              className="btn-cyber btn-ghost px-4 min-h-10 text-xs"
-            >
-              Se connecter
-            </button>
-            <button
-              type="button"
-              onClick={() => onSelectMode('register')}
-              className="btn-cyber btn-primary px-4 min-h-10 text-xs hidden sm:inline-flex"
-            >
-              Créer un compte
-            </button>
+            <span className="hidden sm:inline">TRACKING GPS TEMPS RÉEL</span>
+            <span className="sm:hidden">GPS LIVE</span>
           </div>
         </header>
 
-        <main className="grid grid-cols-1 lg:grid-cols-[1.15fr_0.85fr] gap-9 lg:gap-14 items-center">
+        <main className="max-w-3xl space-y-6">
           <div>
             <p className="font-tech text-xs tracking-[0.14em] uppercase text-cyan mb-3.5">
               Opération géolocalisée grandeur nature
@@ -86,77 +70,31 @@ export default function LandingScreen({ onSelectMode, onOpenLegal }) {
             <div className="flex flex-wrap gap-3.5 mb-4">
               <button
                 type="button"
-                onClick={() => onSelectMode('register')}
-                className="btn-cyber btn-primary px-7 min-h-[52px] text-sm"
+                onClick={() => onSelectMode('guest')}
+                className="btn-cyber btn-primary px-6 min-h-[52px] text-sm"
               >
-                Créer un compte
+                Rejoindre avec un code
               </button>
               <button
                 type="button"
                 onClick={() => onSelectMode('login')}
-                className="btn-cyber btn-ghost px-7 min-h-[52px] text-sm"
+                className="btn-cyber btn-ghost px-6 min-h-[52px] text-sm"
               >
                 Se connecter
               </button>
-            </div>
-
-            <div className="space-y-1">
               <button
                 type="button"
-                onClick={() => onSelectMode('guest')}
-                className="text-sm font-semibold text-cyan underline underline-offset-4 cursor-pointer py-1"
+                onClick={() => onSelectMode('register')}
+                className="btn-cyber btn-admin px-6 min-h-[52px] text-sm"
               >
-                Rejoindre une partie en invité (sans compte)
+                Créer un compte
               </button>
-              <p className="text-xs text-muted max-w-md">
-                Un compte est requis pour organiser une partie, piloter en tant que Game Master et conserver l’historique de tes parties.
-              </p>
             </div>
+
+            <p className="text-xs text-muted max-w-lg">
+              Rejoins une partie en invité avec un simple code, ou crée un compte pour organiser tes parties, piloter en tant que Game Master et conserver ton historique.
+            </p>
           </div>
-
-          <aside className="panel border-cyan/30 p-5 space-y-4 shadow-2xl" aria-label="Aperçu radar tactique">
-            <div className="flex items-center justify-between font-tech text-[11px] text-muted border-b border-violet/25 pb-2.5">
-              <span>SECTEUR // OP-774</span>
-              <span className="text-danger font-bold inline-flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-danger shadow-[0_0_10px_var(--danger)]" />
-                SIGNAL EN DIRECT
-              </span>
-            </div>
-
-            <div
-              className="relative h-52 rounded-xl border border-cyan/25 overflow-hidden"
-              style={{ background: 'radial-gradient(circle at center, rgba(0, 229, 255, 0.1), rgba(5, 5, 13, 0.92) 72%)' }}
-            >
-              <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[70px] h-[70px] rounded-full border border-cyan/20" />
-              <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[140px] h-[140px] rounded-full border border-dashed border-cyan/20" />
-              <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[210px] h-[210px] rounded-full border border-violet/25">
-                <div className="ht-radar-sweep ht-radar-sweep-fast" />
-              </div>
-              <div className="ht-gps-blip" style={{ top: '26%', left: '20%' }}>
-                <span className="ht-gps-dot" />
-                <span>CHASSEUR-1</span>
-              </div>
-              <div className="ht-gps-blip danger" style={{ top: '58%', left: '54%' }}>
-                <span className="ht-gps-dot" />
-                <span>CIBLE</span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2.5">
-              <div className="card-sub p-2.5">
-                <div className="hud-label">Prochain ping</div>
-                <div className="font-tech text-sm font-bold text-cyan mt-0.5">00:42</div>
-              </div>
-              <div className="card-sub p-2.5">
-                <div className="hud-label">Périmètre</div>
-                <div className="font-tech text-sm font-bold text-ink mt-0.5">350 m</div>
-              </div>
-              <div className="card-sub p-2.5">
-                <div className="hud-label">Alertes</div>
-                <div className="font-tech text-sm font-bold text-danger mt-0.5">ACTIF</div>
-              </div>
-            </div>
-          </aside>
         </main>
 
         <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

@@ -302,6 +302,38 @@ export function updateUserAvatar(userId, avatarId) {
   return { user: getUserById(userId) };
 }
 
+export function updateUserProfile(userId, { pseudo, firstName, lastName, phone } = {}) {
+  const d = ensureDb();
+  const existing = d.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+  if (!existing) return { error: 'Compte introuvable.' };
+
+  const strip = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, max);
+  const cleanFirst = firstName !== undefined ? strip(firstName, 40) : existing.firstName;
+  const cleanLast = lastName !== undefined ? strip(lastName, 40) : existing.lastName || '';
+  const cleanPseudo = pseudo !== undefined ? strip(pseudo, 30) : existing.pseudo;
+  const cleanPhone = phone !== undefined ? strip(phone, 30) : existing.phone || '';
+
+  if (!cleanFirst || !cleanPseudo) {
+    return { error: 'Le prénom et le pseudo sont obligatoires.' };
+  }
+  if (!/^[a-zA-Z0-9À-ÿ_.-]{2,30}$/.test(cleanPseudo)) {
+    return { error: 'Le pseudo doit contenir 2 à 30 caractères (lettres, chiffres, _ . -).' };
+  }
+
+  const dupPseudo = d.prepare('SELECT id FROM users WHERE pseudo = ? AND id != ?').get(cleanPseudo, userId);
+  if (dupPseudo) {
+    return { error: 'Ce pseudo est déjà pris.' };
+  }
+
+  d.prepare(`
+    UPDATE users
+    SET firstName = ?, lastName = ?, pseudo = ?, phone = ?
+    WHERE id = ?
+  `).run(cleanFirst, cleanLast, cleanPseudo, cleanPhone, userId);
+
+  return { user: getUserById(userId) };
+}
+
 export function changeUserPassword({ userId, currentPassword, newPassword }) {
   const row = ensureDb().prepare('SELECT * FROM users WHERE id = ?').get(userId);
   if (!row) return { error: 'Compte introuvable.' };

@@ -8,13 +8,46 @@ import {
   Shield,
   User,
   LogOut,
-  Users,
-  Clock,
   ArrowRight,
-  Timer,
-  Radar,
+  Play,
   Trash2,
 } from 'lucide-react';
+
+const GAME_PRESETS = [
+  {
+    id: 'sprint',
+    label: 'Sprint 15 min',
+    hint: '15 min • Ping 2 min',
+    settings: {
+      durationSeconds: 15 * 60,
+      pingIntervalSeconds: 2 * 60,
+      nearMissRadiusMeters: 50,
+      huntedCount: 1,
+    },
+  },
+  {
+    id: 'urbain',
+    label: 'Urbain 30 min',
+    hint: '30 min • Ping 3 min',
+    settings: {
+      durationSeconds: 30 * 60,
+      pingIntervalSeconds: 3 * 60,
+      nearMissRadiusMeters: 50,
+      huntedCount: 1,
+    },
+  },
+  {
+    id: 'endurance',
+    label: 'Endurance 60 min',
+    hint: '60 min • Ping 5 min',
+    settings: {
+      durationSeconds: 60 * 60,
+      pingIntervalSeconds: 5 * 60,
+      nearMissRadiusMeters: 75,
+      huntedCount: 1,
+    },
+  },
+];
 
 export default function DashboardScreen({
   user,
@@ -28,23 +61,21 @@ export default function DashboardScreen({
   const [mobileTab, setMobileTab] = useState(initialJoinCode ? 'join' : initialTab);
   const [joinCode, setJoinCode] = useState(initialJoinCode);
   const [gameName, setGameName] = useState('');
-  const [durationMinutes, setDurationMinutes] = useState(30);
-  const [pingMinutes, setPingMinutes] = useState(3);
-  const [nearMissMeters, setNearMissMeters] = useState(50);
-  const [huntedCount, setHuntedCount] = useState(1);
+  const [presetId, setPresetId] = useState('urbain');
   const [organizerPlays, setOrganizerPlays] = useState(true);
   const [games, setGames] = useState([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [joining, setJoining] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
   const [deleteError, setDeleteError] = useState('');
   const [notice, setNotice] = useState('');
 
   const isOrganizer = !user.guest && user.platformRole === 'organizer';
+  const activeGame = games.find((g) => g.status === 'running') || games.find((g) => g.status === 'lobby');
 
   async function refreshData() {
-    if (!isOrganizer) return;
     try {
       const gRes = await fetch('/api/games');
       if (gRes.ok) {
@@ -113,16 +144,14 @@ export default function DashboardScreen({
     e.preventDefault();
     setError('');
     setLoading(true);
+    const preset = GAME_PRESETS.find((p) => p.id === presetId) || GAME_PRESETS[1];
     try {
       const res = await fetch('/api/games', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: gameName || undefined,
-          durationSeconds: Math.max(2, Number(durationMinutes)) * 60,
-          pingIntervalSeconds: Math.max(1, Number(pingMinutes)) * 60,
-          nearMissRadiusMeters: Math.max(10, Number(nearMissMeters)),
-          huntedCount: Math.max(1, Number(huntedCount)),
+          ...preset.settings,
           organizerPlays,
         }),
       });
@@ -136,13 +165,13 @@ export default function DashboardScreen({
     }
   }
 
-  async function handleJoinByCode(e) {
-    e.preventDefault();
+  async function joinByCode(rawCode) {
     setError('');
-    const clean = joinCode.trim().toUpperCase();
+    const clean = String(rawCode || '').trim().toUpperCase();
     if (!clean) return;
+    setJoining(true);
     try {
-      const res = await fetch(`/api/games/${clean}/join`, {
+      const res = await fetch(`/api/games/${encodeURIComponent(clean)}/join`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: '{}',
@@ -152,7 +181,14 @@ export default function DashboardScreen({
       onJoinGame(data.gameId, Boolean(data.isGm));
     } catch (err) {
       setError(err.message);
+    } finally {
+      setJoining(false);
     }
+  }
+
+  function handleJoinByCode(e) {
+    e.preventDefault();
+    joinByCode(joinCode);
   }
 
   return (
@@ -196,6 +232,7 @@ export default function DashboardScreen({
             </button>
           )}
           <button
+            type="button"
             onClick={onLogout}
             className="btn-cyber btn-ghost inline-flex items-center gap-1.5 text-xs min-h-[44px] px-3 cursor-pointer"
           >
@@ -212,37 +249,78 @@ export default function DashboardScreen({
       )}
 
       {error && (
-        <div className="text-xs text-danger bg-danger/10 border border-danger/40 rounded-xl px-3.5 py-2.5">
+        <div role="alert" className="text-xs text-danger bg-danger/10 border border-danger/40 rounded-xl px-3.5 py-2.5">
           {error}
         </div>
       )}
 
-      <section className={`${mobileTab === 'join' ? 'block' : 'hidden'} md:block panel p-5 space-y-3 animate-fade-in`}>
+      {activeGame && (
+        <section className={`${mobileTab === 'home' ? 'block' : 'hidden'} md:block panel panel-cyan p-4 sm:p-5 space-y-3 animate-fade-in`}>
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div className="min-w-0">
+              <p className="font-tech text-[11px] uppercase tracking-wider text-cyan">
+                Partie en cours — Reprendre
+              </p>
+              <div className="flex items-center gap-2 mt-1 flex-wrap">
+                <span className="font-tech text-xs font-bold tracking-widest text-cyan bg-cyan/10 border border-cyan/30 px-2 py-0.5 rounded-md">
+                  {activeGame.id}
+                </span>
+                <h2 className="text-base font-semibold text-ink truncate">{activeGame.name}</h2>
+              </div>
+              <p className="text-xs text-muted mt-1">
+                {activeGame.status === 'running' ? 'En cours' : 'En attente'} • {activeGame.playerCount} joueur(s)
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onJoinGame(activeGame.id, activeGame.gmUserId === user.id)}
+              className="btn-cyber btn-primary min-h-[44px] px-5 text-sm shrink-0"
+            >
+              <Play className="w-4 h-4" />
+              Reprendre
+            </button>
+          </div>
+        </section>
+      )}
+
+      <section className={`${mobileTab === 'home' || mobileTab === 'join' ? 'block' : 'hidden'} md:block panel p-5 space-y-3 animate-fade-in`}>
         <h2 className="text-base font-semibold text-ink flex items-center gap-2">
           <LogIn className="w-4 h-4 text-cyan" />
           Rejoindre une partie
         </h2>
-        <form onSubmit={handleJoinByCode} className="flex gap-2">
-          <input
-            type="text"
-            value={joinCode}
-            onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-            placeholder="Code partie (ex: A7K9M2)"
-            maxLength={8}
-            className="neon-input flex-1 min-h-[44px] px-3.5 py-2.5 text-sm font-tech uppercase tracking-wider"
-          />
-          <button
-            type="submit"
-            className="btn-cyber btn-primary min-h-[44px] px-4 text-sm cursor-pointer"
-          >
-            Rejoindre
-          </button>
+        <form onSubmit={handleJoinByCode} className="space-y-2">
+          <label htmlFor="dashboard-join-code" className="hud-label block">
+            Code de la partie
+          </label>
+          <div className="flex gap-2">
+            <input
+              id="dashboard-join-code"
+              type="text"
+              value={joinCode}
+              onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+              placeholder="Ex : A7K9M2"
+              maxLength={8}
+              autoComplete="off"
+              className="neon-input flex-1 min-h-[44px] px-3.5 py-2.5 text-sm font-tech uppercase tracking-wider"
+            />
+            <button
+              type="submit"
+              disabled={joining || !joinCode.trim()}
+              className="btn-cyber btn-primary min-h-[44px] px-4 text-sm cursor-pointer disabled:opacity-50"
+            >
+              {joining ? 'Connexion...' : 'Rejoindre'}
+            </button>
+          </div>
         </form>
         <ScanButton
           className="w-full"
           onResult={(r) => {
-            if (r.type === 'capture') setError('Ce QR sert à capturer un chassé, pas à rejoindre une partie.');
-            else setJoinCode(r.code);
+            if (r.type === 'capture') {
+              setError('Ce QR sert à capturer un chassé, pas à rejoindre une partie.');
+            } else if (r.code) {
+              setJoinCode(r.code);
+              joinByCode(r.code);
+            }
           }}
         />
       </section>
@@ -253,12 +331,13 @@ export default function DashboardScreen({
             <Plus className="w-4 h-4 text-violet" />
             Créer une nouvelle partie
           </h2>
-          <form onSubmit={handleCreateGame} className="space-y-3.5">
+          <form onSubmit={handleCreateGame} className="space-y-4">
             <div>
-              <label className="hud-label block mb-1">
+              <label htmlFor="dashboard-game-name" className="hud-label block mb-1">
                 Nom de la session
               </label>
               <input
+                id="dashboard-game-name"
                 type="text"
                 value={gameName}
                 onChange={(e) => setGameName(e.target.value)}
@@ -267,81 +346,54 @@ export default function DashboardScreen({
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="hud-label mb-1 flex items-center gap-1">
-                  <Timer className="w-3.5 h-3.5 text-cyan" />
-                  Durée (min)
-                </label>
-                <input
-                  type="number"
-                  min={2}
-                  max={240}
-                  value={durationMinutes}
-                  onChange={(e) => setDurationMinutes(e.target.value)}
-                  className="neon-input w-full px-3 py-2 text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="hud-label mb-1 flex items-center gap-1">
-                  <Clock className="w-3.5 h-3.5 text-danger" />
-                  Ping normal (min)
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={30}
-                  value={pingMinutes}
-                  onChange={(e) => setPingMinutes(e.target.value)}
-                  className="neon-input w-full px-3 py-2 text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="hud-label mb-1 flex items-center gap-1">
-                  <Radar className="w-3.5 h-3.5 text-cyan" />
-                  Frôlement (m)
-                </label>
-                <input
-                  type="number"
-                  min={10}
-                  max={500}
-                  value={nearMissMeters}
-                  onChange={(e) => setNearMissMeters(e.target.value)}
-                  className="neon-input w-full px-3 py-2 text-sm"
-                />
+            <div>
+              <span id="dashboard-preset-label" className="hud-label block mb-1.5">
+                Format de partie (Preset)
+              </span>
+              <div
+                role="group"
+                aria-labelledby="dashboard-preset-label"
+                className="grid grid-cols-1 sm:grid-cols-3 gap-2.5"
+              >
+                {GAME_PRESETS.map((preset) => {
+                  const selected = presetId === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => setPresetId(preset.id)}
+                      className={`card-sub px-3.5 py-2.5 text-left transition cursor-pointer ${
+                        selected
+                          ? 'border-cyan bg-cyan/10 shadow-[0_0_12px_rgba(0,229,255,0.18)]'
+                          : 'hover:border-violet/50'
+                      }`}
+                    >
+                      <span className={`block text-xs font-semibold ${selected ? 'text-cyan' : 'text-ink'}`}>
+                        {preset.label}
+                      </span>
+                      <span className="block font-tech text-[11px] text-muted mt-0.5">
+                        {preset.hint}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="hud-label mb-1 flex items-center gap-1">
-                  <Users className="w-3.5 h-3.5 text-danger" />
-                  Nombre de chassés
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={50}
-                  value={huntedCount}
-                  onChange={(e) => setHuntedCount(e.target.value)}
-                  className="neon-input w-full px-3 py-2 text-sm"
-                />
-              </div>
-              <label className="flex items-center gap-2 text-xs text-ink sm:mt-6 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={organizerPlays}
-                  onChange={(e) => setOrganizerPlays(e.target.checked)}
-                  className="w-4 h-4 accent-violet"
-                />
-                Je joue aussi
-              </label>
-            </div>
+            <label htmlFor="dashboard-organizer-plays" className="flex items-center gap-2.5 text-xs text-ink cursor-pointer">
+              <input
+                id="dashboard-organizer-plays"
+                type="checkbox"
+                checked={organizerPlays}
+                onChange={(e) => setOrganizerPlays(e.target.checked)}
+                className="w-4 h-4 accent-violet"
+              />
+              Je joue aussi (sinon je reste Game Master sur la carte)
+            </label>
 
             <p className="card-sub text-[11px] text-muted px-3 py-2">
-              Au lancement, les chassés sont <strong>tirés au sort</strong> parmi les joueurs connectés, tous les autres sont chasseurs. Dans les <strong>5 dernières minutes</strong>, le ping passe automatiquement à <strong>1 minute</strong>. La zone circulaire se configure ensuite sur la carte du lobby.
+              Le périmètre sur carte, le nombre de chassés et les options avancées se règlent ensuite directement dans le lobby.
             </p>
 
             <button
@@ -380,6 +432,7 @@ export default function DashboardScreen({
                 >
                   <div className="flex items-center gap-1 pr-2">
                     <button
+                      type="button"
                       onClick={() => onJoinGame(g.id, g.gmUserId === user.id)}
                       className="flex-1 min-w-0 flex items-center justify-between gap-3 pl-4 pr-2 py-3 text-left cursor-pointer"
                     >
@@ -417,7 +470,7 @@ export default function DashboardScreen({
                       </div>
                       <ArrowRight className="w-4 h-4 text-cyan shrink-0" />
                     </button>
-                    {isOrganizer && (
+                    {isOrganizer && (g.organizerId ? g.organizerId === user.id || g.gmUserId === user.id : !g.gmUserId || g.gmUserId === user.id) && (
                       <button
                         type="button"
                         onClick={() => askDelete(g.id)}

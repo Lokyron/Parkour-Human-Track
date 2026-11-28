@@ -33,16 +33,33 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onUserUp
   const [claimSubject, setClaimSubject] = useState('');
   const [claimGameId, setClaimGameId] = useState('');
   const [claimMessage, setClaimMessage] = useState('');
-  const [claimFeedback, setClaimFeedback] = useState('');
+  const [claimFeedback, setClaimFeedback] = useState(null);
   const [replyDrafts, setReplyDrafts] = useState({});
   const [deleteConfirm, setDeleteConfirm] = useState('');
   const [deleteError, setDeleteError] = useState('');
   const [deletingAccount, setDeletingAccount] = useState(false);
+
+  // Profil
+  const [pseudo, setPseudo] = useState(user.pseudo || '');
+  const [firstName, setFirstName] = useState(user.firstName || '');
+  const [lastName, setLastName] = useState(user.lastName || '');
+  const [phone, setPhone] = useState(user.phone || '');
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileFeedback, setProfileFeedback] = useState(null);
+
+  // Mot de passe
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [newPasswordConfirm, setNewPasswordConfirm] = useState('');
-  const [pwdFeedback, setPwdFeedback] = useState('');
+  const [pwdFeedback, setPwdFeedback] = useState(null);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    setPseudo(user.pseudo || '');
+    setFirstName(user.firstName || '');
+    setLastName(user.lastName || '');
+    setPhone(user.phone || '');
+  }, [user.pseudo, user.firstName, user.lastName, user.phone]);
 
   useEffect(() => {
     let cancelled = false;
@@ -75,27 +92,7 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onUserUp
       });
     });
 
-    async function handleChangePassword(e) {
-    e.preventDefault();
-    setPwdFeedback('');
-    try {
-      const res = await fetch('/api/me/password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ currentPassword, newPassword, newPasswordConfirm }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Modification impossible.');
-      setCurrentPassword('');
-      setNewPassword('');
-      setNewPasswordConfirm('');
-      setPwdFeedback('Mot de passe mis à jour.');
-    } catch (err) {
-      setPwdFeedback(err.message);
-    }
-  }
-
-  return () => {
+    return () => {
       cancelled = true;
       s.disconnect();
     };
@@ -112,6 +109,47 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onUserUp
       if (res.ok && data.user) onUserUpdated?.(data.user);
     } catch {
       // ignore
+    }
+  }
+
+  async function handleUpdateProfile(e) {
+    e.preventDefault();
+    setProfileFeedback(null);
+    setSavingProfile(true);
+    try {
+      const res = await fetch('/api/account/profile', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pseudo, firstName, lastName, phone }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Mise à jour impossible.');
+      onUserUpdated?.(data.user || { ...user, pseudo, firstName, lastName, phone });
+      setProfileFeedback({ ok: true, text: 'Profil mis à jour.' });
+    } catch (err) {
+      setProfileFeedback({ ok: false, text: err.message });
+    } finally {
+      setSavingProfile(false);
+    }
+  }
+
+  async function handleChangePassword(e) {
+    e.preventDefault();
+    setPwdFeedback(null);
+    try {
+      const res = await fetch('/api/me/password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword, newPassword, newPasswordConfirm }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Modification impossible.');
+      setCurrentPassword('');
+      setNewPassword('');
+      setNewPasswordConfirm('');
+      setPwdFeedback({ ok: true, text: 'Mot de passe mis à jour.' });
+    } catch (err) {
+      setPwdFeedback({ ok: false, text: err.message });
     }
   }
 
@@ -177,7 +215,7 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onUserUp
 
   async function handleSubmitClaim(e) {
     e.preventDefault();
-    setClaimFeedback('');
+    setClaimFeedback(null);
     try {
       const res = await fetch('/api/claims', {
         method: 'POST',
@@ -194,70 +232,9 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onUserUp
       setClaimSubject('');
       setClaimGameId('');
       setClaimMessage('');
-      setClaimFeedback('Réclamation envoyée à l’administrateur.');
+      setClaimFeedback({ ok: true, text: 'Réclamation envoyée à l’administrateur.' });
     } catch (err) {
-      setClaimFeedback(err.message);
-    }
-  }
-
-  async function handleDeleteHistoryItem(id) {
-    try {
-      const res = await fetch(`/api/me/history/${encodeURIComponent(id)}`, { method: 'DELETE' });
-      if (res.ok) setHistory((prev) => prev.filter((item) => item.id !== id));
-    } catch {
-      // ignore
-    }
-  }
-
-  async function handleClearHistory() {
-    try {
-      const res = await fetch('/api/me/history', { method: 'DELETE' });
-      if (res.ok) setHistory([]);
-    } catch {
-      // ignore
-    }
-  }
-
-  async function handleDeleteAccount(e) {
-    e.preventDefault();
-    setDeleteError('');
-    if (deleteConfirm.trim().toUpperCase() !== 'SUPPRIMER') {
-      setDeleteError('Saisis exactement le mot SUPPRIMER pour valider.');
-      return;
-    }
-    setDeletingAccount(true);
-    try {
-      const res = await fetch('/api/me', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ confirm: deleteConfirm.trim() }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Suppression impossible.');
-      onAccountDeleted?.();
-    } catch (err) {
-      setDeleteError(err.message);
-      setDeletingAccount(false);
-    }
-  }
-
-  async function handleChangePassword(e) {
-    e.preventDefault();
-    setPwdFeedback('');
-    try {
-      const res = await fetch('/api/me/password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ currentPassword, newPassword, newPasswordConfirm }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Modification impossible.');
-      setCurrentPassword('');
-      setNewPassword('');
-      setNewPasswordConfirm('');
-      setPwdFeedback('Mot de passe mis à jour.');
-    } catch (err) {
-      setPwdFeedback(err.message);
+      setClaimFeedback({ ok: false, text: err.message });
     }
   }
 
@@ -281,46 +258,142 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onUserUp
             </p>
           </div>
         </div>
+
         <div>
           <p className="text-xs text-muted mb-2">Avatar du profil</p>
           <AvatarPicker value={user.avatarId || 'ghost'} onChange={handleAvatarChange} />
         </div>
+
+        <form onSubmit={handleUpdateProfile} className="space-y-3 pt-3 border-t border-violet/20">
+          <p className="text-xs font-semibold text-ink">Informations du profil</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label htmlFor="account-profile-pseudo" className="block text-[11px] text-muted mb-1">
+                Pseudo *
+              </label>
+              <input
+                id="account-profile-pseudo"
+                type="text"
+                value={pseudo}
+                onChange={(e) => setPseudo(e.target.value)}
+                autoComplete="nickname"
+                maxLength={30}
+                className="neon-input text-xs"
+                required
+              />
+            </div>
+            <div>
+              <label htmlFor="account-profile-phone" className="block text-[11px] text-muted mb-1">
+                Téléphone (SOS)
+              </label>
+              <input
+                id="account-profile-phone"
+                type="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                autoComplete="tel"
+                placeholder="06 12 34 56 78"
+                className="neon-input text-xs"
+              />
+            </div>
+            <div>
+              <label htmlFor="account-profile-firstname" className="block text-[11px] text-muted mb-1">
+                Prénom *
+              </label>
+              <input
+                id="account-profile-firstname"
+                type="text"
+                value={firstName}
+                onChange={(e) => setFirstName(e.target.value)}
+                autoComplete="given-name"
+                className="neon-input text-xs"
+                required
+              />
+            </div>
+            <div>
+              <label htmlFor="account-profile-lastname" className="block text-[11px] text-muted mb-1">
+                Nom *
+              </label>
+              <input
+                id="account-profile-lastname"
+                type="text"
+                value={lastName}
+                onChange={(e) => setLastName(e.target.value)}
+                autoComplete="family-name"
+                className="neon-input text-xs"
+                required
+              />
+            </div>
+          </div>
+          {profileFeedback && (
+            <p
+              role={profileFeedback.ok ? 'status' : 'alert'}
+              className={`text-xs ${profileFeedback.ok ? 'text-cyan' : 'text-danger'}`}
+            >
+              {profileFeedback.text}
+            </p>
+          )}
+          <button type="submit" disabled={savingProfile} className="btn-cyber btn-primary px-4 min-h-9 text-xs">
+            {savingProfile ? 'Enregistrement...' : 'Enregistrer le profil'}
+          </button>
+        </form>
+
         <form onSubmit={handleChangePassword} className="space-y-2.5 pt-3 border-t border-violet/20">
           <p className="text-xs font-semibold text-ink">Changer mon mot de passe</p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <input
-              type="password"
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              placeholder="Actuel *"
-              autoComplete="current-password"
-              className="neon-input text-xs"
-              required
-            />
-            <input
-              type="password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="Nouveau (10+ car.) *"
-              autoComplete="new-password"
-              className="neon-input text-xs"
-              required
-            />
-            <input
-              type="password"
-              value={newPasswordConfirm}
-              onChange={(e) => setNewPasswordConfirm(e.target.value)}
-              placeholder="Confirmer *"
-              autoComplete="new-password"
-              className="neon-input text-xs"
-              required
-            />
+            <div>
+              <label htmlFor="account-pwd-current" className="sr-only">Mot de passe actuel</label>
+              <input
+                id="account-pwd-current"
+                type="password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                placeholder="Actuel *"
+                autoComplete="current-password"
+                className="neon-input text-xs"
+                required
+              />
+            </div>
+            <div>
+              <label htmlFor="account-pwd-new" className="sr-only">Nouveau mot de passe</label>
+              <input
+                id="account-pwd-new"
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Nouveau (10+ car.) *"
+                autoComplete="new-password"
+                className="neon-input text-xs"
+                required
+              />
+            </div>
+            <div>
+              <label htmlFor="account-pwd-confirm" className="sr-only">Confirmer le nouveau mot de passe</label>
+              <input
+                id="account-pwd-confirm"
+                type="password"
+                value={newPasswordConfirm}
+                onChange={(e) => setNewPasswordConfirm(e.target.value)}
+                placeholder="Confirmer *"
+                autoComplete="new-password"
+                className="neon-input text-xs"
+                required
+              />
+            </div>
           </div>
-          {pwdFeedback && <p className="text-xs text-cyan">{pwdFeedback}</p>}
+          {pwdFeedback && (
+            <p
+              role={pwdFeedback.ok ? 'status' : 'alert'}
+              className={`text-xs ${pwdFeedback.ok ? 'text-cyan' : 'text-danger'}`}
+            >
+              {pwdFeedback.text}
+            </p>
+          )}
           <button type="submit" className="btn-cyber btn-ghost px-4 min-h-9 text-xs">
             Mettre à jour le mot de passe
           </button>
         </form>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-muted pt-1">
           {user.email && (
             <div className="flex items-center gap-2">
@@ -338,22 +411,38 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onUserUp
       </section>
 
       {stats && (
-        <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="hud-box">
-            <div className="hud-label">Parties</div>
-            <div className="hud-val">{stats.totalGames}</div>
+        <section className="space-y-3" aria-label="Statistiques personnelles">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="hud-box">
+              <div className="hud-label">Parties</div>
+              <div className="hud-val">{stats.totalGames}</div>
+            </div>
+            <div className="hud-box">
+              <div className="hud-label">Victoires</div>
+              <div className="hud-val text-cyan">{stats.wins}</div>
+            </div>
+            <div className="hud-box">
+              <div className="hud-label">Captures</div>
+              <div className="hud-val">{stats.captures}</div>
+            </div>
+            <div className="hud-box">
+              <div className="hud-label">Distance</div>
+              <div className="hud-val">{formatDistance(stats.distanceMeters)}</div>
+            </div>
           </div>
-          <div className="hud-box">
-            <div className="hud-label">Victoires</div>
-            <div className="hud-val text-cyan">{stats.wins}</div>
-          </div>
-          <div className="hud-box">
-            <div className="hud-label">Captures</div>
-            <div className="hud-val">{stats.captures}</div>
-          </div>
-          <div className="hud-box">
-            <div className="hud-label">Distance</div>
-            <div className="hud-val">{formatDistance(stats.distanceMeters)}</div>
+          <div className="grid grid-cols-3 gap-3">
+            <div className="hud-box">
+              <div className="hud-label">Chasseur</div>
+              <div className="hud-val">{stats.asHunter ?? 0}</div>
+            </div>
+            <div className="hud-box">
+              <div className="hud-label">Chassé</div>
+              <div className="hud-val text-violet">{stats.asHunted ?? 0}</div>
+            </div>
+            <div className="hud-box">
+              <div className="hud-label">Extractions</div>
+              <div className="hud-val text-cyan">{stats.extractions ?? 0}</div>
+            </div>
           </div>
         </section>
       )}
@@ -389,68 +478,7 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onUserUp
         <div className="space-y-2.5">
           {history.map((item) => {
             const out = OUTCOME_LABEL[item.outcome] || OUTCOME_LABEL.finished;
-            async function handleDeleteHistoryItem(id) {
-    try {
-      const res = await fetch(`/api/me/history/${encodeURIComponent(id)}`, { method: 'DELETE' });
-      if (res.ok) setHistory((prev) => prev.filter((item) => item.id !== id));
-    } catch {
-      // ignore
-    }
-  }
-
-  async function handleClearHistory() {
-    try {
-      const res = await fetch('/api/me/history', { method: 'DELETE' });
-      if (res.ok) setHistory([]);
-    } catch {
-      // ignore
-    }
-  }
-
-  async function handleDeleteAccount(e) {
-    e.preventDefault();
-    setDeleteError('');
-    if (deleteConfirm.trim().toUpperCase() !== 'SUPPRIMER') {
-      setDeleteError('Saisis exactement le mot SUPPRIMER pour valider.');
-      return;
-    }
-    setDeletingAccount(true);
-    try {
-      const res = await fetch('/api/me', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ confirm: deleteConfirm.trim() }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Suppression impossible.');
-      onAccountDeleted?.();
-    } catch (err) {
-      setDeleteError(err.message);
-      setDeletingAccount(false);
-    }
-  }
-
-  async function handleChangePassword(e) {
-    e.preventDefault();
-    setPwdFeedback('');
-    try {
-      const res = await fetch('/api/me/password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ currentPassword, newPassword, newPasswordConfirm }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Modification impossible.');
-      setCurrentPassword('');
-      setNewPassword('');
-      setNewPasswordConfirm('');
-      setPwdFeedback('Mot de passe mis à jour.');
-    } catch (err) {
-      setPwdFeedback(err.message);
-    }
-  }
-
-  return (
+            return (
               <div key={item.id} className="card-sub p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
@@ -488,8 +516,9 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onUserUp
                   <button
                     type="button"
                     onClick={() => handleDeleteHistoryItem(item.id)}
-                    className="p-1.5 rounded text-muted hover:text-danger cursor-pointer"
+                    aria-label={`Supprimer ${item.name} de l’historique`}
                     title="Supprimer cette partie de mon historique"
+                    className="p-1.5 rounded text-muted hover:text-danger cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -510,34 +539,53 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onUserUp
 
         <form onSubmit={handleSubmitClaim} className="space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-[1fr_140px] gap-2.5">
-            <input
-              type="text"
-              value={claimSubject}
-              onChange={(e) => setClaimSubject(e.target.value)}
-              placeholder="Sujet de la réclamation *"
-              maxLength={120}
-              className="neon-input text-xs"
+            <div>
+              <label htmlFor="account-claim-subject" className="sr-only">Sujet de la réclamation</label>
+              <input
+                id="account-claim-subject"
+                type="text"
+                value={claimSubject}
+                onChange={(e) => setClaimSubject(e.target.value)}
+                placeholder="Sujet de la réclamation *"
+                maxLength={120}
+                className="neon-input text-xs"
+                required
+              />
+            </div>
+            <div>
+              <label htmlFor="account-claim-game" className="sr-only">Code de partie (optionnel)</label>
+              <input
+                id="account-claim-game"
+                type="text"
+                value={claimGameId}
+                onChange={(e) => setClaimGameId(e.target.value.toUpperCase())}
+                placeholder="Code partie (opt.)"
+                maxLength={12}
+                className="neon-input text-xs font-tech uppercase"
+              />
+            </div>
+          </div>
+          <div>
+            <label htmlFor="account-claim-message" className="sr-only">Message de la réclamation</label>
+            <textarea
+              id="account-claim-message"
+              value={claimMessage}
+              onChange={(e) => setClaimMessage(e.target.value)}
+              placeholder="Décris le problème rencontré..."
+              rows={3}
+              maxLength={2000}
+              className="neon-input w-full text-xs"
               required
             />
-            <input
-              type="text"
-              value={claimGameId}
-              onChange={(e) => setClaimGameId(e.target.value.toUpperCase())}
-              placeholder="Code partie (opt.)"
-              maxLength={12}
-              className="neon-input text-xs font-tech uppercase"
-            />
           </div>
-          <textarea
-            value={claimMessage}
-            onChange={(e) => setClaimMessage(e.target.value)}
-            placeholder="Décris le problème rencontré..."
-            rows={3}
-            maxLength={2000}
-            className="neon-input w-full text-xs"
-            required
-          />
-          {claimFeedback && <p className="text-xs text-cyan">{claimFeedback}</p>}
+          {claimFeedback && (
+            <p
+              role={claimFeedback.ok ? 'status' : 'alert'}
+              className={`text-xs ${claimFeedback.ok ? 'text-cyan' : 'text-danger'}`}
+            >
+              {claimFeedback.text}
+            </p>
+          )}
           <button type="submit" className="btn-cyber btn-ghost px-4 min-h-10 text-xs">
             Envoyer une réclamation
           </button>
@@ -570,7 +618,9 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onUserUp
                 </div>
                 {c.status !== 'resolved' && (
                   <div className="flex gap-2 pt-1">
+                    <label htmlFor={`claim-reply-${c.id}`} className="sr-only">Répondre à la réclamation</label>
                     <input
+                      id={`claim-reply-${c.id}`}
                       type="text"
                       value={replyDrafts[c.id] || ''}
                       onChange={(e) => setReplyDrafts((prev) => ({ ...prev, [c.id]: e.target.value }))}
@@ -580,6 +630,7 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onUserUp
                     <button
                       type="button"
                       onClick={() => handleClaimReply(c.id)}
+                      aria-label="Envoyer la réponse"
                       className="btn-cyber btn-primary px-3 min-h-9 text-xs inline-flex items-center gap-1"
                     >
                       <Send className="w-3 h-3" />
@@ -630,7 +681,9 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onUserUp
             La suppression de ton compte efface définitivement ton profil, ton historique de parties et tes réclamations. Pour confirmer, saisis le mot <strong className="text-ink">SUPPRIMER</strong> ci-dessous.
           </p>
           <form onSubmit={handleDeleteAccount} className="flex flex-col sm:flex-row gap-2.5">
+            <label htmlFor="account-delete-confirm" className="sr-only">Saisis SUPPRIMER pour confirmer</label>
             <input
+              id="account-delete-confirm"
               type="text"
               value={deleteConfirm}
               onChange={(e) => setDeleteConfirm(e.target.value)}
@@ -646,7 +699,7 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onUserUp
               {deletingAccount ? 'Suppression...' : 'Supprimer définitivement'}
             </button>
           </form>
-          {deleteError && <p className="text-xs text-danger">{deleteError}</p>}
+          {deleteError && <p role="alert" className="text-xs text-danger">{deleteError}</p>}
         </section>
       )}
 
