@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
+import { LocateFixed, Maximize2 } from 'lucide-react';
 
 // Repli quand aucune position n'est connue : la Promenade du Peyrou, à Montpellier.
 const DEFAULT_CENTER = [43.6114679, 3.8700779];
@@ -96,6 +97,8 @@ export default function GameMap({
   const traceGroupRef = useRef(null);
   const tracesFittedRef = useRef(null);
   const hasCenteredRef = useRef(false);
+  const [followMe, setFollowMe] = useState(false);
+  const followMeRef = useRef(false);
   const onMapClickRef = useRef(onMapClick);
   const playersRef = useRef(players);
   const lastPingSeenRef = useRef(lastPingAt);
@@ -191,6 +194,13 @@ export default function GameMap({
     map.on('click', (e) => {
       if (onMapClickRef.current) {
         onMapClickRef.current(e.latlng.lat, e.latlng.lng);
+      }
+    });
+
+    map.on('dragstart', () => {
+      if (followMeRef.current) {
+        followMeRef.current = false;
+        setFollowMe(false);
       }
     });
 
@@ -418,12 +428,80 @@ export default function GameMap({
       } else {
         map.fitBounds(bounds, { padding: [40, 40], maxZoom: 16 });
       }
+    } else if (followMeRef.current) {
+      const me = players.find((p) => p.userId === currentUserId);
+      const myPos = me?.livePos || me?.pingPos;
+      if (myPos && Number.isFinite(myPos.lat) && Number.isFinite(myPos.lng)) {
+        map.panTo([myPos.lat, myPos.lng], { animate: true });
+      }
     }
   }, [players, currentUserId, zone, zoneNow, points, alerts]);
+
+  const me = players.find((p) => p.userId === currentUserId);
+  const myPos = me?.livePos || me?.pingPos;
+  const hasMyPos = Boolean(myPos && Number.isFinite(myPos.lat) && Number.isFinite(myPos.lng));
+  const activeZone = zoneNow && Number.isFinite(zoneNow.centerLat) ? zoneNow : zone;
+  const hasZone = Boolean(
+    Number.isFinite(activeZone?.centerLat) &&
+      Number.isFinite(activeZone?.centerLng) &&
+      Number.isFinite(activeZone?.radiusMeters)
+  );
+
+  function handleCenterMe() {
+    const map = mapRef.current;
+    if (!map || !hasMyPos) return;
+    followMeRef.current = true;
+    setFollowMe(true);
+    map.setView([myPos.lat, myPos.lng], Math.max(map.getZoom(), 16), { animate: true });
+  }
+
+  function handleCenterZone() {
+    const map = mapRef.current;
+    if (!map || !hasZone) return;
+    followMeRef.current = false;
+    setFollowMe(false);
+    const zoneBounds = L.latLng(activeZone.centerLat, activeZone.centerLng).toBounds(
+      Math.max(activeZone.radiusMeters * 2.2, 100)
+    );
+    map.fitBounds(zoneBounds, { padding: [24, 24], animate: true });
+  }
 
   return (
     <div className="relative w-full h-full min-h-[340px] rounded-2xl overflow-hidden border border-violet/30 shadow-2xl">
       <div ref={containerRef} className="w-full h-full" />
+      <div className="absolute top-3 right-3 z-[1000] flex flex-col gap-2">
+        <button
+          type="button"
+          onClick={handleCenterMe}
+          disabled={!hasMyPos}
+          aria-label="Recentrer sur ma position (suivi automatique)"
+          aria-pressed={followMe}
+          title={
+            !hasMyPos
+              ? 'Position GPS indisponible'
+              : followMe
+                ? 'Suivi automatique actif'
+                : 'Recentrer sur ma position'
+          }
+          className={`w-11 h-11 rounded-xl flex items-center justify-center backdrop-blur-md border shadow-lg transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+            followMe
+              ? 'bg-cyan text-deep border-cyan'
+              : 'bg-panel/90 text-ink border-cyan/35 hover:border-cyan'
+          }`}
+        >
+          <LocateFixed className="w-5 h-5" />
+        </button>
+        <button
+          type="button"
+          onClick={handleCenterZone}
+          disabled={!hasZone}
+          aria-label="Cadrer toute la zone"
+          title={hasZone ? 'Cadrer toute la zone' : 'Aucune zone définie'}
+          className="w-11 h-11 rounded-xl flex items-center justify-center bg-panel/90 text-ink border border-violet/40 hover:border-violet backdrop-blur-md shadow-lg transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+        >
+          <Maximize2 className="w-5 h-5" />
+        </button>
+      </div>
     </div>
   );
 }
