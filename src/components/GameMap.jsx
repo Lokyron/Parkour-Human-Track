@@ -25,7 +25,28 @@ function createPlayerIcon({ initials, kind, glowColor, pulse, outOfZone }) {
       <div class="pht-marker-wrap" style="width:32px;height:32px;">
         ${pulse ? `<div class="pht-pulse-ring" style="background:${glowColor};"></div>` : ''}
         <div class="pht-badge ${badgeClass}" style="${borderStyle}">
-          ${initials}
+          ${escapeHtml(initials)}
+        </div>
+      </div>
+    `,
+  });
+}
+
+// Marqueur fantôme/radar pour le dernier ping d'un chassé (distinct de la position en direct)
+function createPingIcon({ initials, captured }) {
+  const borderColor = captured ? '#94a3b8' : '#ff2a5f';
+  const bgColor = captured ? 'rgba(71, 85, 105, 0.32)' : 'rgba(255, 42, 95, 0.22)';
+  const pillColor = captured ? '#cbd5e1' : '#fda4af';
+  return L.divIcon({
+    className: '',
+    iconSize: [38, 38],
+    iconAnchor: [19, 19],
+    popupAnchor: [0, -16],
+    html: `
+      <div class="pht-marker-wrap" style="width:38px;height:38px;opacity:0.78;">
+        <div style="position:relative;width:34px;height:34px;border-radius:9999px;background:${bgColor};border:2px dashed ${borderColor};display:flex;align-items:center;justify-content:center;font-size:15px;box-shadow:0 0 12px ${captured ? 'rgba(100,116,139,0.25)' : 'rgba(255,42,95,0.4)'};">
+          <span aria-hidden="true">📡</span>
+          <span style="position:absolute;bottom:-5px;right:-5px;background:rgba(5,5,13,0.92);color:${pillColor};border:1px dashed ${borderColor};border-radius:9999px;padding:0 4px;font-size:9px;font-family:var(--font-mono);font-weight:700;line-height:13px;">${escapeHtml(initials)}</span>
         </div>
       </div>
     `,
@@ -320,6 +341,7 @@ export default function GameMap({
       const isSelf = p.userId === currentUserId;
       const isHunter = p.gameRole === 'hunter';
       const initials = `${(p.firstName || '?')[0]}${(p.lastName || '')[0] || ''}`.toUpperCase();
+      const fullName = escapeHtml(`${p.firstName || ''} ${p.lastName || ''}`.trim());
 
       if (p.livePos) {
         const { lat, lng } = p.livePos;
@@ -336,12 +358,13 @@ export default function GameMap({
             pulse: isSelf,
             outOfZone: p.outOfZone,
           }),
+          zIndexOffset: isSelf ? 400 : 250,
         });
 
         const roleLabel = isHunter ? 'Chasseur' : 'Chassé';
         marker.bindPopup(
           `<div style="font-size:12px;line-height:1.45;">
-            <strong style="color:#fff;">${p.firstName} ${p.lastName}</strong>${isSelf ? ' <span style="color:#34d399;">(Vous)</span>' : ''}<br/>
+            <strong style="color:#fff;">${fullName}</strong>${isSelf ? ' <span style="color:#34d399;">(Vous)</span>' : ''}<br/>
             <span style="color:#94a3b8;">${roleLabel} • En direct</span>
             ${p.distanceFromViewerMeters != null ? `<br/><span style="color:#e2e8f0;">Distance : <strong>${p.distanceFromViewerMeters} m</strong></span>` : ''}
             ${p.outOfZone ? '<br/><strong style="color:#f87171;">Hors zone !</strong>' : ''}
@@ -355,35 +378,38 @@ export default function GameMap({
         const { lat, lng, pingedAt } = p.pingPos;
         bounds.push([lat, lng]);
 
-        const timeStr = new Date(pingedAt).toLocaleTimeString('fr-FR', {
-          hour: '2-digit',
-          minute: '2-digit',
-          second: '2-digit',
-        });
+        const timeStr = Number.isFinite(pingedAt)
+          ? new Date(pingedAt).toLocaleTimeString('fr-FR', {
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit',
+            })
+          : '--:--:--';
 
         L.circle([lat, lng], {
           radius: 40,
           color: p.captured ? '#64748b' : '#ff2a5f',
           weight: 1.5,
+          dashArray: '6 6',
+          opacity: 0.72,
           fillColor: p.captured ? '#64748b' : '#ff2a5f',
-          fillOpacity: 0.14,
+          fillOpacity: 0.1,
+          interactive: false,
         }).addTo(group);
 
         const pingMarker = L.marker([lat, lng], {
-          icon: createPlayerIcon({
+          icon: createPingIcon({
             initials,
-            kind: p.captured ? 'out' : 'hunted',
-            glowColor: p.captured ? 'rgba(100,116,139,0.4)' : 'rgba(255, 42, 95, 0.6)',
-            pulse: !p.captured,
-            outOfZone: false,
+            captured: p.captured,
           }),
+          zIndexOffset: 100,
         });
 
         pingMarker.bindPopup(
           `<div style="font-size:12px;line-height:1.45;">
-            <strong style="color:#fff;">${p.firstName} ${p.lastName}</strong><br/>
-            <span style="color:#fda4af;">Chassé • Ping de ${timeStr}</span>
-            ${p.distanceFromViewerMeters != null ? `<br/><span style="color:#e2e8f0;">Distance (dernier ping) : <strong>${p.distanceFromViewerMeters} m</strong></span>` : ''}
+            <strong style="color:#fff;">${fullName}</strong>${isSelf ? ' <span style="color:#34d399;">(Vous)</span>' : ''}<br/>
+            <span style="color:#fda4af;">📡 Dernier ping à ${timeStr}</span>
+            ${!p.livePos && p.distanceFromViewerMeters != null ? `<br/><span style="color:#e2e8f0;">Distance (dernier ping) : <strong>${p.distanceFromViewerMeters} m</strong></span>` : ''}
             ${p.captured ? '<br/><em style="color:#94a3b8;">Capturé</em>' : ''}
           </div>`
         );

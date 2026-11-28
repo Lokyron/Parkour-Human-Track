@@ -101,9 +101,28 @@ function Group({ title, compact = false, children }) {
   );
 }
 
+// Sélecteur de choix exclusif cohérent avec les boutons tactiles 44 px du thème.
+function ChoiceGroup({ options, value, onChange, disabled }) {
+  return options.map((opt) => (
+    <button
+      key={opt.id}
+      type="button"
+      disabled={disabled}
+      aria-pressed={value === opt.id}
+      onClick={() => onChange(opt.id)}
+      className={`btn-cyber ${value === opt.id ? 'btn-primary' : 'btn-ghost'} text-xs min-h-[44px] px-3 ${disabled ? '' : 'cursor-pointer'}`}
+    >
+      {opt.label}
+    </button>
+  ));
+}
+
 export default function SettingsPanel({ game, editable, compact = false, onUpdate, onSetZone, pickMode, setPickMode }) {
-  const s = game.settings;
+  const s = game.settings || {};
   const zone = game.zone;
+  const gameMode = s.gameMode || 'classic';
+  const rallyMode = s.rallyMode || 'shared';
+  const reunionMode = s.reunionMode || 'random';
   // Un nombre de chassés supérieur au nombre de joueurs rend la partie impossible à lancer.
   // Le dire ici, au moment du réglage, plutôt que de laisser l'organisateur buter dessus.
   const connectedCount = (game.players || []).filter((p) => p.connected).length;
@@ -122,6 +141,26 @@ export default function SettingsPanel({ game, editable, compact = false, onUpdat
         <span className="font-tech text-[11px] text-muted">
           {editable ? 'Modifiables jusqu’au lancement' : 'Définis par l’organisateur'}
         </span>
+      </div>
+
+      <div className="space-y-2.5">
+        <p className="hud-label text-violet">Mode de jeu</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <ChoiceGroup
+            value={gameMode}
+            disabled={ro}
+            onChange={(mode) => set({ gameMode: mode })}
+            options={[
+              { id: 'classic', label: 'Classique' },
+              { id: 'zombie', label: 'Zombie (Contamination)' },
+            ]}
+          />
+        </div>
+        <p className="text-[10px] text-muted">
+          {gameMode === 'zombie'
+            ? 'Les chassés capturés sont contaminés et deviennent chasseurs à leur tour.'
+            : 'Un chassé capturé est éliminé jusqu’à la fin de la partie.'}
+        </p>
       </div>
 
       <div className="space-y-2.5">
@@ -187,6 +226,20 @@ export default function SettingsPanel({ game, editable, compact = false, onUpdat
       </Group>
 
       <Group compact={compact} title="Ralliement des chasseurs">
+        <div className={`${compact ? '' : 'sm:col-span-2'} space-y-1.5`}>
+          <p className="hud-label">Ralliement chasseurs</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <ChoiceGroup
+              value={rallyMode}
+              disabled={ro}
+              onChange={(mode) => set({ rallyMode: mode })}
+              options={[
+                { id: 'shared', label: 'Point commun aléatoire' },
+                { id: 'individual', label: 'Points séparés aléatoires' },
+              ]}
+            />
+          </div>
+        </div>
         <NumberField
           label="Temps pour rejoindre le point"
           unit="min"
@@ -194,7 +247,11 @@ export default function SettingsPanel({ game, editable, compact = false, onUpdat
           step={0.5}
           disabled={ro}
           onCommit={(v) => set({ rallySeconds: v * 60 })}
-          hint="Point tiré au sort dans le terrain au lancement"
+          hint={
+            rallyMode === 'individual'
+              ? 'Un point séparé est tiré au sort dans le terrain pour chaque chasseur'
+              : 'Point commun tiré au sort dans le terrain au lancement'
+          }
         />
       </Group>
 
@@ -232,6 +289,17 @@ export default function SettingsPanel({ game, editable, compact = false, onUpdat
           onCommit={(v) => set({ pointToleranceMeters: v })}
           hint="Bâtiments, zones privées…"
         />
+        <NumberField
+          label="Distance de frôlement (m)"
+          unit="m"
+          min={2}
+          max={1000}
+          step={1}
+          value={s.nearMissRadiusMeters ?? 50}
+          disabled={ro}
+          onCommit={(v) => set({ nearMissRadiusMeters: Math.max(2, Math.min(1000, Math.round(v))) })}
+          hint="Distance entre chasseur et chassé pour comptabiliser un frôlement (2 à 1000 m)"
+        />
       </Group>
 
       <Group compact={compact} title="Extraction des chassés">
@@ -254,18 +322,20 @@ export default function SettingsPanel({ game, editable, compact = false, onUpdat
       <div className="space-y-2.5">
         <p className="hud-label text-violet">Point de retrouvailles (éliminés et fin de partie)</p>
         <div className="flex flex-wrap items-center gap-2">
-          {['random', 'manual'].map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              disabled={ro}
-              onClick={() => set({ reunionMode: mode })}
-              className={`btn-cyber ${s.reunionMode === mode ? 'btn-primary' : 'btn-ghost'} text-xs min-h-[44px] px-3 ${ro ? '' : 'cursor-pointer'}`}
-            >
-              {mode === 'random' ? 'Aléatoire' : 'Placé à la main'}
-            </button>
-          ))}
-          {editable && s.reunionMode === 'manual' && (
+          <ChoiceGroup
+            value={reunionMode}
+            disabled={ro}
+            onChange={(mode) => {
+              if (mode !== 'manual' && pickMode === 'reunion') setPickMode?.(null);
+              set({ reunionMode: mode });
+            }}
+            options={[
+              { id: 'random', label: 'Aléatoire' },
+              { id: 'manual', label: 'Manuel (carte)' },
+              { id: 'gm', label: 'Position du Game Master' },
+            ]}
+          />
+          {editable && reunionMode === 'manual' && (
             <button
               type="button"
               onClick={() => setPickMode(pickMode === 'reunion' ? null : 'reunion')}
@@ -275,12 +345,17 @@ export default function SettingsPanel({ game, editable, compact = false, onUpdat
               {pickMode === 'reunion' ? 'Touche la carte…' : game.manualReunionPoint ? 'Déplacer le point' : 'Placer le point'}
             </button>
           )}
-          {editable && s.reunionMode === 'manual' && !game.manualReunionPoint && (
+          {editable && reunionMode === 'manual' && !game.manualReunionPoint && (
             <span className="text-[11px] text-danger inline-flex items-center gap-1">
               <MapPin className="w-3 h-3" /> À placer sur la carte
             </span>
           )}
         </div>
+        {reunionMode === 'gm' && (
+          <p className="text-[10px] text-muted">
+            Le point de retrouvailles suit la position GPS du Game Master (actualisable à tout moment).
+          </p>
+        )}
       </div>
 
       <div className="space-y-2.5">

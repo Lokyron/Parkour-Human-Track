@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
-import { buzz } from '../../feedback.js';
+import { buzz, unlockAudio } from '../../feedback.js';
 import { normalizeTraces, traceColor } from '../EndStats.jsx';
 
 export function formatCountdown(ms) {
@@ -75,18 +75,86 @@ export function getActiveUnreachable(players = [], unreachable = {}) {
   return list;
 }
 
+function escapeHtml(text) {
+  return String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+
 export function buildMapPoints(game) {
   const pts = [];
-  if (game?.rallyPoint) {
-    pts.push({ key: 'rally', ...game.rallyPoint, emoji: '📍', color: '#00e5ff', label: 'Point de ralliement' });
+  const tol = game?.settings?.pointToleranceMeters;
+
+  // Point(s) de ralliement : visibles uniquement pendant la phase ralliement
+  if (game?.status === 'running' && game?.phase === 'rally') {
+    const playerMap = new Map((game.players || []).map((p) => [p.userId, p]));
+    const entries = Array.isArray(game.rallyPoints)
+      ? game.rallyPoints.map((pt, i) => [pt?.userId || String(i), pt])
+      : game.rallyPoints && typeof game.rallyPoints === 'object'
+        ? Object.entries(game.rallyPoints)
+        : [];
+    let hasIndividual = false;
+    for (const [uid, pt] of entries) {
+      if (!pt || !Number.isFinite(pt.lat) || !Number.isFinite(pt.lng)) continue;
+      hasIndividual = true;
+      const p = playerMap.get(pt.userId || uid);
+      const who = p ? (p.pseudo || p.firstName) : pt.label || pt.firstName || null;
+      pts.push({
+        key: `rally-${uid}`,
+        ...pt,
+        emoji: '📍',
+        color: '#00e5ff',
+        label: who ? `Ralliement — ${escapeHtml(who)}` : 'Point de ralliement',
+        toleranceMeters: pt.toleranceMeters ?? tol,
+      });
+    }
+    if (!hasIndividual && game.rallyPoint && Number.isFinite(game.rallyPoint.lat) && Number.isFinite(game.rallyPoint.lng)) {
+      pts.push({
+        key: 'rally',
+        ...game.rallyPoint,
+        emoji: '📍',
+        color: '#00e5ff',
+        label: 'Point de ralliement',
+        toleranceMeters: tol,
+      });
+    }
   }
-  if (game?.extraction) {
-    pts.push({ key: 'extraction', ...game.extraction, emoji: '🚁', color: '#a855f7', label: 'Extraction' });
+
+  if (game?.extraction && Number.isFinite(game.extraction.lat) && Number.isFinite(game.extraction.lng)) {
+    pts.push({
+      key: 'extraction',
+      ...game.extraction,
+      emoji: '🚁',
+      color: '#a855f7',
+      label: 'Extraction',
+      toleranceMeters: tol,
+    });
   }
-  if (game?.reunionPoint || game?.manualReunionPoint) {
-    const rp = game.reunionPoint || game.manualReunionPoint;
-    pts.push({ key: 'reunion', ...rp, emoji: '🤝', color: '#22c55e', label: 'Retrouvailles' });
+
+  // Point de retrouvailles : affiché en fin de partie, ou en lobby si placement manuel
+  if (game?.status === 'finished' && game.reunionPoint && Number.isFinite(game.reunionPoint.lat) && Number.isFinite(game.reunionPoint.lng)) {
+    pts.push({
+      key: 'reunion',
+      ...game.reunionPoint,
+      emoji: '🤝',
+      color: '#22c55e',
+      label: 'Retrouvailles',
+      toleranceMeters: tol,
+    });
+  } else if (
+    game?.status === 'lobby' &&
+    game?.settings?.reunionMode === 'manual' &&
+    game.manualReunionPoint &&
+    Number.isFinite(game.manualReunionPoint.lat) &&
+    Number.isFinite(game.manualReunionPoint.lng)
+  ) {
+    pts.push({
+      key: 'reunion',
+      ...game.manualReunionPoint,
+      emoji: '🤝',
+      color: '#22c55e',
+      label: 'Retrouvailles',
+    });
   }
+
   return pts;
 }
 
@@ -149,6 +217,7 @@ export function useGmGame({ gameId, user, onLeave }) {
   const [tracesStatus, setTracesStatus] = useState('idle');
   const [tracesRetry, setTracesRetry] = useState(0);
   const [now, setNow] = useState(() => Date.now());
+  const [gmPos, setGmPos] = useState(null);
   const socketRef = useRef(null);
   const onLeaveRef = useRef(onLeave);
   onLeaveRef.current = onLeave;
@@ -157,6 +226,34 @@ export function useGmGame({ gameId, user, onLeave }) {
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
+
+  // Débloque l'audio au premier geste sur iOS/Android pour les alertes sonores du GM
+  useEffect(() => {
+    const events = ['pointerdown', 'touchstart', 'keydown'];
+    const unlock = () => {
+      unlockAudio();
+      events.forEach((e) => window.removeEventListener(e, unlock));
+    };
+    events.forEach((e) => window.addEventListener(e, unlock));
+    return () => events.forEach((e) => window.removeEventListener(e, unlock));
+  }, []);
+
+  // Suit la position GPS locale du GM (pour « Retrouvailles sur ma position »)
+  useEffect(() => {
+    if (!game || game.status === 'finished' || typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+      return undefined;
+    }
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        setGmPos({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+      },
+      (err) => {
+        if (err?.code === 1) setGmPos(null);
+      },
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+    );
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, [game?.status]);
 
   useEffect(() => {
     const s = io({ withCredentials: true });
@@ -288,14 +385,42 @@ export function useGmGame({ gameId, user, onLeave }) {
     tracesStatus,
     retryTraces: () => setTracesRetry((n) => n + 1),
     now,
+    gmPos,
     actions: {
       forcePing: (userId) => emit('gm:forcePing', userId ? { userId } : {}),
       shrinkZone: () => emit('gm:shrinkZone'),
       setZone: (zone) => emit('gm:setZone', { zone }),
       setReunionPoint: (point) => emit('game:setReunionPoint', { point }),
+      setReunionHere: (lat, lng) => {
+        const hasExplicit = lat != null && lng != null && Number.isFinite(Number(lat)) && Number.isFinite(Number(lng));
+        const point = hasExplicit
+          ? { lat: Number(lat), lng: Number(lng) }
+          : gmPos && Number.isFinite(gmPos.lat) && Number.isFinite(gmPos.lng)
+            ? gmPos
+            : null;
+        if (point) {
+          emit('game:setReunionPoint', { point });
+          return;
+        }
+        if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              const nextPos = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+              setGmPos(nextPos);
+              emit('game:setReunionPoint', { point: nextPos });
+            },
+            () => setError('Position GPS du Game Master indisponible.'),
+            { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+          );
+        } else {
+          setError('Position GPS du Game Master indisponible.');
+        }
+      },
       updateSettings: (settings, name) => emit('gm:updateSettings', { settings, name }),
       eliminatePlayer: (targetUserId) => emit('player:setEliminated', { targetUserId, eliminated: true }),
-      reinstatePlayer: (targetUserId) => emit('gm:reinstatePlayer', { targetUserId }),
+      reinstatePlayer: (targetUserId, gameRole) =>
+        emit('gm:reinstatePlayer', gameRole ? { targetUserId, gameRole } : { targetUserId }),
+      setPlayerRole: (targetUserId, gameRole) => emit('gm:setPlayerRole', { targetUserId, gameRole }),
       clearHelp: (targetUserId) => emit('player:help:clear', { targetUserId }),
       clearTechPause: (targetUserId) => emit('gm:clearTechPause', { targetUserId }),
       dismissUnreachable: (userId) =>
@@ -305,6 +430,7 @@ export function useGmGame({ gameId, user, onLeave }) {
         }),
       announce: (title, body) => emit('gm:announce', { title, body }),
       startGame: () => emit('game:start'),
+      startHuntNow: () => emit('gm:startHuntNow'),
       finishGame: () => emit('game:finish'),
       revealGame: () => emit('game:reveal'),
       pauseGame: () => emit('gm:pauseGame'),

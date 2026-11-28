@@ -1,8 +1,42 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-const RTC_CONFIG = {
+const DEFAULT_RTC_CONFIG = {
   iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
 };
+
+// Cache module pour ne récupérer la configuration ICE (STUN + TURN) qu'une seule fois.
+let cachedRtcConfig = null;
+let rtcConfigPromise = null;
+
+async function getRtcConfig() {
+  if (cachedRtcConfig) return cachedRtcConfig;
+  if (!rtcConfigPromise) {
+    rtcConfigPromise = (async () => {
+      try {
+        if (typeof fetch !== 'function') {
+          cachedRtcConfig = DEFAULT_RTC_CONFIG;
+          return cachedRtcConfig;
+        }
+        const res = await fetch('/api/rtc-config');
+        if (!res.ok) {
+          cachedRtcConfig = DEFAULT_RTC_CONFIG;
+          return cachedRtcConfig;
+        }
+        const data = await res.json();
+        const iceServers =
+          Array.isArray(data?.iceServers) && data.iceServers.length > 0
+            ? data.iceServers
+            : DEFAULT_RTC_CONFIG.iceServers;
+        cachedRtcConfig = { iceServers };
+        return cachedRtcConfig;
+      } catch {
+        cachedRtcConfig = DEFAULT_RTC_CONFIG;
+        return cachedRtcConfig;
+      }
+    })();
+  }
+  return rtcConfigPromise;
+}
 
 // Ferme proprement une RTCPeerConnection et détache ses callbacks.
 function closePeerConnection(pc) {
@@ -10,6 +44,7 @@ function closePeerConnection(pc) {
   pc.onicecandidate = null;
   pc.ontrack = null;
   pc.onnegotiationneeded = null;
+  pc.oniceconnectionstatechange = null;
   try {
     pc.close();
   } catch {
@@ -17,8 +52,31 @@ function closePeerConnection(pc) {
   }
 }
 
+// Attache une piste locale en réutilisant un transceiver recvonly existant si possible (passage écoute -> micro).
+function attachTrackToPc(pc, track, stream) {
+  if (track.kind === 'audio' && typeof pc.getTransceivers === 'function') {
+    const recvTransceiver = pc.getTransceivers().find(
+      (t) =>
+        !t.sender?.track &&
+        (t.receiver?.track?.kind === 'audio' || t.direction === 'recvonly')
+    );
+    if (recvTransceiver?.sender) {
+      try {
+        recvTransceiver.direction = 'sendrecv';
+      } catch {
+        // ignore
+      }
+      recvTransceiver.sender.replaceTrack(track).catch(() => {});
+      return;
+    }
+  }
+  pc.addTrack(track, stream);
+}
+
 export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
   const [joined, setJoined] = useState(false);
+  const [listenOnly, setListenOnly] = useState(false);
+  const [rtcStatus, setRtcStatus] = useState('idle'); // 'idle' | 'connecting' | 'connected' | 'reconnecting'
   const [peers, setPeers] = useState([]);
   const [micOpen, setMicOpen] = useState(false);
   const [videoOpen, setVideoOpen] = useState(false);
@@ -28,12 +86,17 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
   const [rtcError, setRtcError] = useState('');
 
   const pcsRef = useRef(new Map());
+  const creatingPcRef = useRef(new Map());
+  const pendingCandidatesRef = useRef(new Map());
   const localAudioTrackRef = useRef(null);
   const localVideoTrackRef = useRef(null);
   const localStreamRef = useRef(null);
+  const sessionGenRef = useRef(0);
+  const socketDisconnectedRef = useRef(socket?.connected === false);
 
   // Refs synchronisées pour éviter les fermetures obsolètes et les réabonnements socket.
   const joinedRef = useRef(false);
+  const listenOnlyRef = useRef(false);
   const micOpenRef = useRef(false);
   const videoOpenRef = useRef(false);
   const peersRef = useRef([]);
@@ -47,22 +110,76 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
   gmUserIdRef.current = gmUserId;
   isGmRef.current = isGm;
 
-  const cleanupPeer = useCallback((targetUserId) => {
-    if (!targetUserId) return;
-    const pc = pcsRef.current.get(targetUserId);
-    if (pc) {
-      closePeerConnection(pc);
-      pcsRef.current.delete(targetUserId);
-    }
-    setRemoteStreams((prev) => {
-      if (!(targetUserId in prev)) return prev;
-      const next = { ...prev };
-      delete next[targetUserId];
-      return next;
-    });
+  // Précharge la configuration ICE dès le montage du hook.
+  useEffect(() => {
+    getRtcConfig().catch(() => {});
   }, []);
 
-  // Capture micro/caméra uniquement à la demande (via joinRtc ou toggleVideo(true)).
+  const syncRtcStatus = useCallback(() => {
+    const activePcs = [...pcsRef.current.values()].filter((pc) => pc.iceConnectionState !== 'closed');
+    if (!joinedRef.current && activePcs.length === 0) {
+      setRtcStatus((prev) => (prev === 'idle' ? prev : 'idle'));
+      return;
+    }
+    if (socketDisconnectedRef.current) {
+      setRtcStatus((prev) => (prev === 'reconnecting' ? prev : 'reconnecting'));
+      return;
+    }
+    let next = 'connecting';
+    const hasConnected = activePcs.some(
+      (pc) => pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed'
+    );
+    if (hasConnected) {
+      next = 'connected';
+    } else if (
+      activePcs.some(
+        (pc) =>
+          pc.iceConnectionState === 'failed' ||
+          pc.iceConnectionState === 'disconnected' ||
+          pc._hasConnected
+      )
+    ) {
+      next = 'reconnecting';
+    }
+    setRtcStatus((prev) => (prev === next ? prev : next));
+  }, []);
+
+  const cleanupPeer = useCallback(
+    (targetUserId) => {
+      if (!targetUserId) return;
+      pendingCandidatesRef.current.delete(targetUserId);
+      const pc = pcsRef.current.get(targetUserId);
+      if (pc) {
+        closePeerConnection(pc);
+        pcsRef.current.delete(targetUserId);
+      }
+      setRemoteStreams((prev) => {
+        if (!(targetUserId in prev)) return prev;
+        const next = { ...prev };
+        delete next[targetUserId];
+        return next;
+      });
+      syncRtcStatus();
+    },
+    [syncRtcStatus]
+  );
+
+  // Vide les candidats ICE reçus avant la définition de remoteDescription pour ce pair.
+  const flushPendingCandidates = useCallback(async (targetId, pc) => {
+    const queue = pendingCandidatesRef.current.get(targetId);
+    if (!queue || queue.length === 0) return;
+    pendingCandidatesRef.current.delete(targetId);
+    for (const candidate of queue) {
+      if (pc.signalingState === 'closed' || pc.iceConnectionState === 'closed') break;
+      try {
+        await pc.addIceCandidate(new RTCIceCandidate(candidate));
+      } catch {
+        // ignore les candidats obsolètes ou invalides
+      }
+    }
+  }, []);
+
+  // Capture micro/caméra uniquement à la demande (via joinRtc, toggleMic ou toggleVideo(true)).
   const ensureLocalStream = useCallback(async ({ audio = true, video = false } = {}) => {
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error('Micro ou caméra non pris en charge par ce navigateur.');
@@ -81,7 +198,7 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
           localAudioTrackRef.current = track;
           localStreamRef.current.addTrack(track);
           for (const pc of pcsRef.current.values()) {
-            pc.addTrack(track, localStreamRef.current);
+            attachTrackToPc(pc, track, localStreamRef.current);
           }
         }
       }
@@ -96,7 +213,7 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
           localVideoTrackRef.current = track;
           localStreamRef.current.addTrack(track);
           for (const pc of pcsRef.current.values()) {
-            pc.addTrack(track, localStreamRef.current);
+            attachTrackToPc(pc, track, localStreamRef.current);
           }
         }
       }
@@ -158,91 +275,181 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
     localVideoTrackRef.current = null;
   }, []);
 
-  const getOrCreatePc = useCallback((targetId, initiator) => {
-    if (pcsRef.current.has(targetId)) return pcsRef.current.get(targetId);
-    const pc = new RTCPeerConnection(RTC_CONFIG);
+  const getOrCreatePc = useCallback(
+    async (targetId, initiator) => {
+      const existing = pcsRef.current.get(targetId);
+      if (existing) return existing;
+      const inflight = creatingPcRef.current.get(targetId);
+      if (inflight) return inflight;
 
-    if (localStreamRef.current) {
-      for (const track of localStreamRef.current.getTracks()) {
-        if (track.readyState !== 'ended') {
-          pc.addTrack(track, localStreamRef.current);
+      const genAtStart = sessionGenRef.current;
+      const promise = (async () => {
+        const rtcConfig = await getRtcConfig();
+        if (sessionGenRef.current !== genAtStart) return null;
+        const alreadyCreated = pcsRef.current.get(targetId);
+        if (alreadyCreated) return alreadyCreated;
+
+        const pc = new RTCPeerConnection(rtcConfig);
+        pc._initiator = Boolean(initiator);
+        pc._hasConnected = false;
+        pc._allowRestartOffer = false;
+        pc._lastIceRestartAt = 0;
+
+        let hasLocalAudio = false;
+        if (localStreamRef.current) {
+          for (const track of localStreamRef.current.getTracks()) {
+            if (track.readyState !== 'ended') {
+              if (track.kind === 'audio') hasLocalAudio = true;
+              pc.addTrack(track, localStreamRef.current);
+            }
+          }
         }
-      }
-    }
+        // En mode écoute seule, on ajoute un transceiver recvonly pour recevoir l'audio du GM sans micro.
+        if (initiator && !hasLocalAudio && typeof pc.addTransceiver === 'function') {
+          try {
+            pc.addTransceiver('audio', { direction: 'recvonly' });
+          } catch {
+            // ignore
+          }
+        }
 
-    pc.onicecandidate = (e) => {
-      const sock = socketRef.current;
-      if (e.candidate && sock) {
-        sock.emit('rtc:ice', {
-          gameId: gameIdRef.current,
-          targetUserId: targetId,
-          candidate: e.candidate,
-        });
-      }
-    };
+        pc.onicecandidate = (e) => {
+          const sock = socketRef.current;
+          if (e.candidate && sock) {
+            sock.emit('rtc:ice', {
+              gameId: gameIdRef.current,
+              targetUserId: targetId,
+              candidate: e.candidate,
+            });
+          }
+        };
 
-    pc.ontrack = (e) => {
-      const stream = e.streams?.[0] || new MediaStream([e.track]);
-      setRemoteStreams((prev) => ({ ...prev, [targetId]: stream }));
-    };
+        pc.ontrack = (e) => {
+          const stream = e.streams?.[0] || new MediaStream([e.track]);
+          setRemoteStreams((prev) => ({ ...prev, [targetId]: stream }));
+        };
 
-    pc.onnegotiationneeded = async () => {
-      const sock = socketRef.current;
-      if (!initiator || !sock) return;
-      if (pc.signalingState !== 'stable' || pc._makingOffer) return;
-      try {
-        pc._makingOffer = true;
-        const offer = await pc.createOffer();
-        if (pc.signalingState !== 'stable') return;
-        await pc.setLocalDescription(offer);
-        sock.emit('rtc:offer', {
-          gameId: gameIdRef.current,
-          targetUserId: targetId,
-          sdp: pc.localDescription,
-        });
-      } catch {
-        // ignore
-      } finally {
-        pc._makingOffer = false;
-      }
-    };
+        pc.oniceconnectionstatechange = () => {
+          const state = pc.iceConnectionState;
+          if (state === 'connected' || state === 'completed') {
+            pc._hasConnected = true;
+          } else if (state === 'failed' || state === 'disconnected') {
+            const now = Date.now();
+            if (now - pc._lastIceRestartAt > 2000 && typeof pc.restartIce === 'function') {
+              pc._lastIceRestartAt = now;
+              if (!pc._initiator) pc._allowRestartOffer = true;
+              try {
+                pc.restartIce();
+              } catch {
+                // ignore
+              }
+            }
+          }
+          syncRtcStatus();
+        };
 
-    pcsRef.current.set(targetId, pc);
-    return pc;
-  }, []);
-
-  const connectToGmIfReady = useCallback((peerList) => {
-    const sock = socketRef.current;
-    const gmId = gmUserIdRef.current;
-    if (!sock || !joinedRef.current || isGmRef.current || !gmId) return;
-    if (!peerList.some((p) => p.userId === gmId)) return;
-
-    const pc = getOrCreatePc(gmId, true);
-    if (pc.signalingState === 'stable' && !pc.localDescription && !pc._makingOffer) {
-      pc._makingOffer = true;
-      pc.createOffer()
-        .then((offer) => {
-          if (pc.signalingState !== 'stable') return null;
-          return pc.setLocalDescription(offer);
-        })
-        .then((desc) => {
-          if (desc !== null && pc.localDescription) {
+        pc.onnegotiationneeded = async () => {
+          const sock = socketRef.current;
+          if (!sock || (!pc._initiator && !pc._allowRestartOffer)) return;
+          if (pc.signalingState !== 'stable' || pc._makingOffer) return;
+          try {
+            pc._makingOffer = true;
+            pc._allowRestartOffer = false;
+            const offer = await pc.createOffer();
+            if (pc.signalingState !== 'stable') return;
+            await pc.setLocalDescription(offer);
             sock.emit('rtc:offer', {
+              gameId: gameIdRef.current,
+              targetUserId: targetId,
+              sdp: pc.localDescription,
+            });
+          } catch {
+            // ignore
+          } finally {
+            pc._makingOffer = false;
+          }
+        };
+
+        pcsRef.current.set(targetId, pc);
+        syncRtcStatus();
+        return pc;
+      })();
+
+      creatingPcRef.current.set(targetId, promise);
+      try {
+        return await promise;
+      } finally {
+        creatingPcRef.current.delete(targetId);
+      }
+    },
+    [syncRtcStatus]
+  );
+
+  const connectToGmIfReady = useCallback(
+    async (peerList) => {
+      const sock = socketRef.current;
+      const gmId = gmUserIdRef.current;
+      if (!sock || !joinedRef.current || isGmRef.current || !gmId) return;
+      if (!peerList.some((p) => p.userId === gmId)) return;
+
+      const genAtStart = sessionGenRef.current;
+      const pc = await getOrCreatePc(gmId, true);
+      if (!pc || sessionGenRef.current !== genAtStart || !joinedRef.current) return;
+      if (pc.signalingState === 'stable' && !pc.localDescription && !pc._makingOffer) {
+        pc._makingOffer = true;
+        try {
+          const offerOptions =
+            !localAudioTrackRef.current && typeof pc.addTransceiver !== 'function'
+              ? { offerToReceiveAudio: true }
+              : undefined;
+          const offer = await pc.createOffer(offerOptions);
+          if (pc.signalingState !== 'stable' || sessionGenRef.current !== genAtStart) return;
+          await pc.setLocalDescription(offer);
+          if (pc.localDescription) {
+            socketRef.current?.emit('rtc:offer', {
               gameId: gameIdRef.current,
               targetUserId: gmId,
               sdp: pc.localDescription,
             });
           }
-        })
-        .catch(() => {})
-        .finally(() => {
+        } catch {
+          // ignore
+        } finally {
           pc._makingOffer = false;
-        });
-    }
-  }, [getOrCreatePc]);
+        }
+      }
+    },
+    [getOrCreatePc]
+  );
 
   useEffect(() => {
     if (!socket) return undefined;
+    socketDisconnectedRef.current = socket.connected === false;
+
+    function onConnect() {
+      socketDisconnectedRef.current = false;
+      if (!joinedRef.current) return;
+      // Le serveur a retiré nos anciennes connexions à la coupure : on repart sur des PCs propres.
+      for (const peerId of [...pcsRef.current.keys()]) {
+        cleanupPeer(peerId);
+      }
+      socket.emit('rtc:join', { gameId: gameIdRef.current });
+      if (micOpenRef.current || videoOpenRef.current) {
+        socket.emit('rtc:state', {
+          gameId: gameIdRef.current,
+          micOpen: micOpenRef.current,
+          videoOpen: videoOpenRef.current,
+        });
+      }
+      syncRtcStatus();
+    }
+
+    function onDisconnect() {
+      socketDisconnectedRef.current = true;
+      if (joinedRef.current) {
+        syncRtcStatus();
+      }
+    }
 
     function onPeers({ peers: list } = {}) {
       const nextList = Array.isArray(list) ? list : [];
@@ -265,12 +472,21 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
     }
 
     async function onOffer({ fromUserId, sdp }) {
+      if (!fromUserId || !sdp) return;
       try {
-        const pc = getOrCreatePc(fromUserId, false);
+        const pc = await getOrCreatePc(fromUserId, false);
+        if (!pc) return;
+        const offerCollision = Boolean(pc._makingOffer || pc.signalingState !== 'stable');
+        const polite = !pc._initiator;
+        if (offerCollision && !polite) return;
+        if (offerCollision && polite) {
+          await pc.setLocalDescription({ type: 'rollback' });
+        }
         await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+        await flushPendingCandidates(fromUserId, pc);
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
-        socket.emit('rtc:answer', {
+        socketRef.current?.emit('rtc:answer', {
           gameId: gameIdRef.current,
           targetUserId: fromUserId,
           sdp: pc.localDescription,
@@ -282,17 +498,25 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
 
     async function onAnswer({ fromUserId, sdp }) {
       const pc = pcsRef.current.get(fromUserId);
-      if (!pc) return;
+      if (!pc || !sdp) return;
       try {
         await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+        await flushPendingCandidates(fromUserId, pc);
       } catch {
         // ignore
       }
     }
 
     async function onIce({ fromUserId, candidate }) {
+      if (!fromUserId || !candidate) return;
       const pc = pcsRef.current.get(fromUserId);
-      if (!pc || !candidate) return;
+      // Si l'offre distante n'est pas encore posée, on met le candidat en file pour ce pair.
+      if (!pc || !pc.remoteDescription) {
+        const queue = pendingCandidatesRef.current.get(fromUserId) || [];
+        queue.push(candidate);
+        pendingCandidatesRef.current.set(fromUserId, queue);
+        return;
+      }
       try {
         await pc.addIceCandidate(new RTCIceCandidate(candidate));
       } catch {
@@ -304,6 +528,8 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
       setVideoRequestPending(true);
     }
 
+    socket.on('connect', onConnect);
+    socket.on('disconnect', onDisconnect);
     socket.on('rtc:peers', onPeers);
     socket.on('rtc:peerLeft', onPeerLeft);
     socket.on('rtc:offer', onOffer);
@@ -312,6 +538,8 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
     socket.on('rtc:videoRequested', onVideoRequested);
 
     return () => {
+      socket.off('connect', onConnect);
+      socket.off('disconnect', onDisconnect);
       socket.off('rtc:peers', onPeers);
       socket.off('rtc:peerLeft', onPeerLeft);
       socket.off('rtc:offer', onOffer);
@@ -319,7 +547,7 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
       socket.off('rtc:ice', onIce);
       socket.off('rtc:videoRequested', onVideoRequested);
     };
-  }, [socket, cleanupPeer, connectToGmIfReady, getOrCreatePc]);
+  }, [socket, cleanupPeer, connectToGmIfReady, flushPendingCandidates, getOrCreatePc, syncRtcStatus]);
 
   // Si gmUserId est reçu après rtc:peers alors que le joueur vient de rejoindre.
   useEffect(() => {
@@ -327,11 +555,14 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
   }, [gmUserId, isGm, gameId, connectToGmIfReady]);
 
   const leaveRtc = useCallback(() => {
+    sessionGenRef.current += 1;
     socketRef.current?.emit('rtc:leave', { gameId: gameIdRef.current });
     for (const pc of pcsRef.current.values()) {
       closePeerConnection(pc);
     }
     pcsRef.current.clear();
+    creatingPcRef.current.clear();
+    pendingCandidatesRef.current.clear();
 
     try {
       localAudioTrackRef.current?.stop();
@@ -357,6 +588,7 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
     localVideoTrackRef.current = null;
     localStreamRef.current = null;
     joinedRef.current = false;
+    listenOnlyRef.current = false;
     micOpenRef.current = false;
     videoOpenRef.current = false;
     setRemoteStreams({});
@@ -364,6 +596,8 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
     setVideoOpen(false);
     setVideoRequestPending(false);
     setJoined(false);
+    setListenOnly(false);
+    setRtcStatus('idle');
   }, []);
 
   useEffect(() => () => {
@@ -377,80 +611,117 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
     }
   }, [leaveRtc]);
 
-  const joinRtc = useCallback(async () => {
-    setRtcError('');
-    if (joinedRef.current && localAudioTrackRef.current) return true;
-    try {
-      await ensureLocalStream({ audio: true, video: false });
-      joinedRef.current = true;
-      setJoined(true);
-      socketRef.current?.emit('rtc:join', { gameId: gameIdRef.current });
-      return true;
-    } catch (err) {
-      setRtcError(err.message || 'Impossible d’activer le micro.');
-      return false;
-    }
-  }, [ensureLocalStream]);
+  const joinRtc = useCallback(
+    async (options) => {
+      const wantListenOnly = Boolean(options?.listenOnly);
+      setRtcError('');
+      if (joinedRef.current && (wantListenOnly || localAudioTrackRef.current)) return true;
 
-  const toggleMic = useCallback(async (forceValue) => {
-    if (!joinedRef.current) {
-      if (forceValue === false) return;
-      const ok = await joinRtc();
-      if (!ok) return;
-    }
-    const next = typeof forceValue === 'boolean' ? forceValue : !micOpenRef.current;
-    if (localAudioTrackRef.current) {
-      localAudioTrackRef.current.enabled = next;
-    }
-    micOpenRef.current = next;
-    setMicOpen(next);
-    socketRef.current?.emit('rtc:state', {
-      gameId: gameIdRef.current,
-      micOpen: next,
-      videoOpen: videoOpenRef.current,
-    });
-  }, [joinRtc]);
-
-  const toggleVideo = useCallback(async (forceValue) => {
-    setRtcError('');
-    const next = typeof forceValue === 'boolean' ? forceValue : !videoOpenRef.current;
-    try {
-      if (next) {
-        const wasJoined = joinedRef.current;
-        await ensureLocalStream({ audio: true, video: true });
-        if (localVideoTrackRef.current) {
-          localVideoTrackRef.current.enabled = true;
+      const genAtStart = sessionGenRef.current;
+      try {
+        await getRtcConfig();
+        if (sessionGenRef.current !== genAtStart) return false;
+        if (!wantListenOnly) {
+          await ensureLocalStream({ audio: true, video: false });
+          if (sessionGenRef.current !== genAtStart) return false;
         }
-        if (!wasJoined) {
-          joinedRef.current = true;
-          setJoined(true);
+        const alreadyJoined = joinedRef.current;
+        joinedRef.current = true;
+        listenOnlyRef.current = wantListenOnly && !localAudioTrackRef.current;
+        setJoined(true);
+        setListenOnly(listenOnlyRef.current);
+        if (!alreadyJoined) {
           socketRef.current?.emit('rtc:join', { gameId: gameIdRef.current });
         }
-        videoOpenRef.current = true;
-        setVideoOpen(true);
-        setVideoRequestPending(false);
+        syncRtcStatus();
+        connectToGmIfReady(peersRef.current);
+        return true;
+      } catch (err) {
+        setRtcError(err.message || 'Impossible d’activer le micro.');
+        return false;
+      }
+    },
+    [connectToGmIfReady, ensureLocalStream, syncRtcStatus]
+  );
+
+  const toggleMic = useCallback(
+    async (forceValue) => {
+      if (!joinedRef.current || (!localAudioTrackRef.current && forceValue !== false)) {
+        if (forceValue === false) {
+          micOpenRef.current = false;
+          setMicOpen(false);
+          return;
+        }
+        const ok = await joinRtc({ listenOnly: false });
+        if (!ok) return;
+      }
+      const next = typeof forceValue === 'boolean' ? forceValue : !micOpenRef.current;
+      if (localAudioTrackRef.current) {
+        localAudioTrackRef.current.enabled = next;
+      }
+      micOpenRef.current = next;
+      setMicOpen(next);
+      if (joinedRef.current) {
         socketRef.current?.emit('rtc:state', {
           gameId: gameIdRef.current,
-          micOpen: micOpenRef.current,
-          videoOpen: true,
+          micOpen: next,
+          videoOpen: videoOpenRef.current,
         });
-        connectToGmIfReady(peersRef.current);
-      } else {
-        stopLocalVideo();
-        videoOpenRef.current = false;
-        setVideoOpen(false);
-        if (joinedRef.current) {
+      }
+    },
+    [joinRtc]
+  );
+
+  const toggleVideo = useCallback(
+    async (forceValue) => {
+      setRtcError('');
+      const next = typeof forceValue === 'boolean' ? forceValue : !videoOpenRef.current;
+      try {
+        if (next) {
+          const genAtStart = sessionGenRef.current;
+          await getRtcConfig();
+          if (sessionGenRef.current !== genAtStart) return;
+          const wasJoined = joinedRef.current;
+          await ensureLocalStream({ audio: true, video: true });
+          if (sessionGenRef.current !== genAtStart) return;
+          if (localVideoTrackRef.current) {
+            localVideoTrackRef.current.enabled = true;
+          }
+          if (!wasJoined) {
+            joinedRef.current = true;
+            setJoined(true);
+            socketRef.current?.emit('rtc:join', { gameId: gameIdRef.current });
+          }
+          listenOnlyRef.current = false;
+          setListenOnly(false);
+          videoOpenRef.current = true;
+          setVideoOpen(true);
+          setVideoRequestPending(false);
           socketRef.current?.emit('rtc:state', {
             gameId: gameIdRef.current,
             micOpen: micOpenRef.current,
-            videoOpen: false,
+            videoOpen: true,
           });
+          syncRtcStatus();
+          connectToGmIfReady(peersRef.current);
+        } else {
+          stopLocalVideo();
+          videoOpenRef.current = false;
+          setVideoOpen(false);
+          if (joinedRef.current) {
+            socketRef.current?.emit('rtc:state', {
+              gameId: gameIdRef.current,
+              micOpen: micOpenRef.current,
+              videoOpen: false,
+            });
+          }
         }
+      } catch (err) {
+        setRtcError(err.message || 'Impossible d’activer la caméra.');
       }
-    } catch (err) {
-      setRtcError(err.message || 'Impossible d’activer la caméra.');
-    }
-  }, [connectToGmIfReady, ensureLocalStream, stopLocalVideo]);
+    },
+    [connectToGmIfReady, ensureLocalStream, stopLocalVideo, syncRtcStatus]
+  );
 
   const requestVideo = useCallback((targetUserId) => {
     socketRef.current?.emit('rtc:requestVideo', { gameId: gameIdRef.current, targetUserId });
@@ -462,6 +733,8 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
 
   return {
     joined,
+    listenOnly,
+    rtcStatus,
     peers: peers.filter((p) => p.userId !== userId),
     micOpen,
     videoOpen,

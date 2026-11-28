@@ -244,7 +244,50 @@ function CaptureControls({ captureInput, setCaptureInput, onSubmit, onOpenScanne
   );
 }
 
-function GmAssistanceControls({ gmUserId, rtc, compact = false }) {
+function RemoteGmAudio({ stream }) {
+  const ref = useRef(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !stream) return undefined;
+    if (el.srcObject !== stream) {
+      el.srcObject = stream;
+    }
+
+    let cleanupGesture = null;
+    const tryPlay = () => {
+      el.play().catch(() => {
+        if (cleanupGesture) return;
+        const events = ['pointerdown', 'touchstart', 'keydown'];
+        const retry = () => {
+          el.play().catch(() => {});
+          events.forEach((ev) => window.removeEventListener(ev, retry));
+          cleanupGesture = null;
+        };
+        events.forEach((ev) => window.addEventListener(ev, retry, { once: true }));
+        cleanupGesture = () => events.forEach((ev) => window.removeEventListener(ev, retry));
+      });
+    };
+
+    tryPlay();
+    stream.addEventListener?.('addtrack', tryPlay);
+    return () => {
+      stream.removeEventListener?.('addtrack', tryPlay);
+      cleanupGesture?.();
+    };
+  }, [stream]);
+
+  return <audio ref={ref} autoPlay playsInline />;
+}
+
+function GmAssistanceControls({
+  gmUserId,
+  rtc,
+  onJoinListen,
+  onJoinFull,
+  onHangup,
+  compact = false,
+}) {
   if (!gmUserId) {
     return (
       <p className="text-xs text-muted">
@@ -253,19 +296,44 @@ function GmAssistanceControls({ gmUserId, rtc, compact = false }) {
     );
   }
 
+  const joinListen = onJoinListen || (() => rtc.joinRtc({ listenOnly: true }));
+  const joinFull = onJoinFull || (() => rtc.joinRtc());
+  const hangup = onHangup || rtc.hangup;
+
   return (
     <div className="space-y-2.5">
       {!rtc.joined ? (
-        <button
-          type="button"
-          onClick={rtc.joinRtc}
-          className="btn-cyber btn-primary w-full min-h-[48px] text-sm"
-        >
-          <PhoneCall className="w-4 h-4" />
-          Contacter le GM (audio)
-        </button>
+        <div className={`grid ${compact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'} gap-2`}>
+          <button
+            type="button"
+            onClick={joinListen}
+            className="btn-cyber btn-primary w-full min-h-[48px] text-sm"
+          >
+            <Radio className="w-4 h-4" />
+            Écouter le GM (écoute seule)
+          </button>
+          <button
+            type="button"
+            onClick={joinFull}
+            className="btn-cyber btn-ghost w-full min-h-[48px] text-sm"
+          >
+            <PhoneCall className="w-4 h-4" />
+            Contacter le GM (micro)
+          </button>
+        </div>
       ) : (
         <div className="space-y-2">
+          <p className="text-[11px] text-cyan font-tech">
+            {rtc.rtcStatus === 'reconnecting'
+              ? 'Reconnexion à la radio GM…'
+              : rtc.rtcStatus === 'connecting'
+                ? 'Connexion à la radio GM…'
+                : rtc.micOpen
+                  ? 'Radio GM active — micro ouvert'
+                  : rtc.listenOnly
+                    ? 'Écoute seule active — utilise le micro si besoin de parler'
+                    : 'Radio GM connectée — écoute active'}
+          </p>
           <div className={`grid ${compact ? 'grid-cols-2' : 'grid-cols-1 sm:grid-cols-3'} gap-2`}>
             <button
               type="button"
@@ -296,7 +364,7 @@ function GmAssistanceControls({ gmUserId, rtc, compact = false }) {
           </div>
           <button
             type="button"
-            onClick={rtc.hangup}
+            onClick={hangup}
             className="btn-cyber btn-danger w-full min-h-[46px] text-sm"
           >
             <PhoneOff className="w-4 h-4" />
@@ -340,6 +408,7 @@ function PlayerRow({
   now,
   outcomeOf,
   onReinstate,
+  onSetRole,
   onEliminate,
   onDelegate,
   onRemove,
@@ -396,6 +465,11 @@ function PlayerRow({
             {isHunter ? 'Chasseur' : 'Chassé'}
           </span>
         )}
+        {p.infected && (
+          <span className="badge badge-violet" title="Joueur contaminé en mode Zombie">
+            Contaminé
+          </span>
+        )}
 
         {game.status === 'running' && p.zoneFrozen && (
           <span className="badge badge-muted" title="Le décompte de sortie de zone est suspendu">
@@ -419,21 +493,39 @@ function PlayerRow({
         )}
         {game.status === 'running' && isOrganizer && !p.extracted && (
           p.eliminated ? (
-            <button
-              type="button"
-              onClick={() => onReinstate(p.userId)}
-              className="btn-cyber btn-ghost min-h-[44px] px-3 text-xs"
-            >
-              Remettre en jeu
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => onReinstate(p.userId, 'hunter')}
+                className="btn-cyber btn-ghost min-h-[44px] px-2.5 text-xs text-cyan border-cyan/40"
+              >
+                Réintégrer Chasseur
+              </button>
+              <button
+                type="button"
+                onClick={() => onReinstate(p.userId, 'hunted')}
+                className="btn-cyber btn-ghost min-h-[44px] px-2.5 text-xs text-danger border-danger/40"
+              >
+                Réintégrer Chassé
+              </button>
+            </div>
           ) : (
-            <ConfirmButton
-              onConfirm={() => onEliminate(p.userId)}
-              confirmLabel="Confirmer ?"
-              className="btn-cyber btn-ghost min-h-[44px] px-3 text-xs text-danger border-danger/40"
-            >
-              Éliminer
-            </ConfirmButton>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <ConfirmButton
+                onConfirm={() => onSetRole(p.userId, isHunter ? 'hunted' : 'hunter')}
+                confirmLabel={`Passer ${isHunter ? 'Chassé' : 'Chasseur'} ?`}
+                className="btn-cyber btn-ghost min-h-[44px] px-2.5 text-xs text-violet border-violet/40"
+              >
+                {isHunter ? 'Passer Chassé' : 'Passer Chasseur'}
+              </ConfirmButton>
+              <ConfirmButton
+                onConfirm={() => onEliminate(p.userId)}
+                confirmLabel="Confirmer ?"
+                className="btn-cyber btn-ghost min-h-[44px] px-3 text-xs text-danger border-danger/40"
+              >
+                Éliminer
+              </ConfirmButton>
+            </div>
           )
         )}
         {isOrganizer && game.status === 'lobby' && p.userId !== userId && !p.guest && (
@@ -499,12 +591,17 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
   const [activeDrawer, setActiveDrawer] = useState(null); // 'gm' | 'players' | 'capture' | null
   const [showMyQr, setShowMyQr] = useState(false);
   const [showScanner, setShowScanner] = useState(false);
+  const [userInteracted, setUserInteracted] = useState(
+    () => typeof navigator !== 'undefined' && Boolean(navigator.userActivation?.hasBeenActive)
+  );
 
   const shownBandRef = useRef(null);
   const bandTimerRef = useRef(null);
   const lastZoneTierRef = useRef(0);
   const zoneActiveRef = useRef(false);
   const tracesRequestedRef = useRef(-1);
+  const rtcManualHangupRef = useRef(false);
+  const autoJoinedGmRef = useRef(null);
 
   const [delegateTarget, setDelegateTarget] = useState(null);
   const { enqueueAlert, bindSocket } = useAlerts();
@@ -517,6 +614,7 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
   });
   const isOrganizer = Boolean(game?.canManage);
   const meInGame = game?.players?.find((p) => p.userId === user.id);
+  const gmUserId = game?.gmUserId || null;
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);
@@ -541,11 +639,41 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
     const events = ['pointerdown', 'touchstart', 'keydown'];
     const unlock = () => {
       unlockAudio();
+      setUserInteracted(true);
       events.forEach((e) => window.removeEventListener(e, unlock));
     };
+    if (typeof navigator !== 'undefined' && navigator.userActivation?.hasBeenActive) {
+      unlockAudio();
+      setUserInteracted(true);
+    }
     events.forEach((e) => window.addEventListener(e, unlock));
     return () => events.forEach((e) => window.removeEventListener(e, unlock));
   }, []);
+
+  // Connexion automatique en écoute seule à la radio GM dès qu'une interaction utilisateur a eu lieu
+  useEffect(() => {
+    if (!socket || !gmUserId || gmUserId === user.id) return;
+    if (!userInteracted) return;
+    if (rtc.joined || rtcManualHangupRef.current) return;
+    if (autoJoinedGmRef.current === gmUserId) return;
+    autoJoinedGmRef.current = gmUserId;
+    rtc.joinRtc({ listenOnly: true });
+  }, [socket, gmUserId, user.id, userInteracted, rtc.joined, rtc.joinRtc]);
+
+  const handleRtcJoinListen = () => {
+    rtcManualHangupRef.current = false;
+    return rtc.joinRtc({ listenOnly: true });
+  };
+
+  const handleRtcJoinFull = () => {
+    rtcManualHangupRef.current = false;
+    return rtc.joinRtc();
+  };
+
+  const handleRtcHangup = () => {
+    rtcManualHangupRef.current = true;
+    rtc.hangup();
+  };
 
   useEffect(() => {
     const s = io({ transports: ['websocket', 'polling'] });
@@ -571,10 +699,24 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
         onBecomeGm?.();
         return;
       }
+      const me = state.players?.find((p) => p.userId === user.id);
       if (!gameLoadedRef.current) {
         // Premier état (ou reconnexion) : on part du palier déjà atteint, sans rejouer l'animation
-        const me = state.players?.find((p) => p.userId === user.id);
         lastZoneTierRef.current = Math.max(lastZoneTierRef.current, me?.zoneTier || 0);
+      }
+      if (me && me.eliminated === false) {
+        setOverlay((prev) => (prev?.type === 'eliminated' ? null : prev));
+        if (me.zoneTier === 0 && !me.outOfZone) {
+          lastZoneTierRef.current = 0;
+          zoneActiveRef.current = false;
+          setZoneEvt((prev) => (prev ? null : prev));
+        }
+      }
+      if (me && (me.eliminated || me.extracted || me.gameRole !== 'hunted')) {
+        setShowMyQr(false);
+      }
+      if (me && (me.eliminated || me.extracted || me.gameRole !== 'hunter')) {
+        setShowScanner(false);
       }
       gameLoadedRef.current = true;
       setConnectionLost(false);
@@ -626,8 +768,20 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
       else setError(text);
     });
 
-    s.on('player:eliminated', (payload) => setOverlay({ type: 'eliminated', ...payload }));
-    s.on('player:extracted', () => setOverlay({ type: 'extracted' }));
+    s.on('player:eliminated', (payload) => {
+      const elimKind =
+        payload?.reason === 'organizer'
+          ? 'eliminated-admin'
+          : payload?.reason === 'zone'
+            ? 'eliminated-zone'
+            : 'eliminated';
+      buzz(elimKind, { critical: true });
+      setOverlay({ type: 'eliminated', ...payload });
+    });
+    s.on('player:extracted', () => {
+      buzz('extracted', { critical: true });
+      setOverlay({ type: 'extracted' });
+    });
     s.on('zone:tier', ({ tier, deadlineAt, lives, durationMs, frozen }) => {
       const prevTier = lastZoneTierRef.current;
       const wasActive = zoneActiveRef.current;
@@ -643,6 +797,7 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
     });
     s.on('zone:safe', ({ tier }) => {
       zoneActiveRef.current = false;
+      buzz('zone-safe');
       setZoneEvt((prev) => ({
         tier: Math.max(prev?.tier || 0, tier || 0),
         deadlineAt: null,
@@ -670,6 +825,7 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
         return [...filtered, beacon].slice(-50);
       });
       if (beacon.userId !== user.id) {
+        buzz('player-beacon');
         const meta = BEACON_META[beacon.kind];
         const sender = beacon.senderName || beacon.name || 'Chasseur';
         setNotice({
@@ -701,7 +857,10 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
       deletedTimer = setTimeout(() => onLeave(), 2500);
     });
     s.on('game:phase', ({ phase }) => {
-      if (phase === 'hunt') setNotice({ tone: 'info', text: 'La chasse commence !' });
+      if (phase === 'hunt' || phase === 'hunt-start') {
+        buzz('hunt-start');
+        setNotice({ tone: 'info', text: 'La chasse commence !' });
+      }
       if (phase === 'extraction') setNotice({ tone: 'info', text: 'Le point d’extraction est apparu !' });
     });
 
@@ -972,15 +1131,68 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
   const activeBeaconSig = activeBeacons.map((b) => b.id).join('|');
   const myRole = meInGame?.gameRole || null;
   const iAmIn = Boolean(meInGame && !meInGame.eliminated && !meInGame.extracted);
+  const isRally = game?.phase === 'rally';
 
   const mapPoints = useMemo(() => {
     if (!game) return [];
     const tol = game.settings?.pointToleranceMeters;
     const pts = [];
-    if (game.rallyPoint) pts.push({ ...game.rallyPoint, emoji: '🚩', color: '#00e5ff', label: 'Point de ralliement des chasseurs', toleranceMeters: tol });
-    if (game.extraction) pts.push({ ...game.extraction, emoji: '🚁', color: '#f59e0b', label: 'Point d’extraction', toleranceMeters: tol });
-    const reunion = game.reunionPoint || game.manualReunionPoint;
-    if (reunion) pts.push({ ...reunion, emoji: '🤝', color: '#a855f7', label: 'Point de retrouvailles', toleranceMeters: game.reunionPoint ? tol : 0 });
+
+    if (game.status === 'running' && isRally) {
+      const isIndividualRally = game.settings?.rallyMode === 'individual';
+      if (!meInGame && isOrganizer && isIndividualRally && game.rallyPoints) {
+        const playerMap = new Map((game.players || []).map((p) => [p.userId, p]));
+        const entries = Array.isArray(game.rallyPoints)
+          ? game.rallyPoints.map((pt, i) => [pt?.userId || String(i), pt])
+          : typeof game.rallyPoints === 'object'
+            ? Object.entries(game.rallyPoints)
+            : [];
+        for (const [uid, pt] of entries) {
+          if (!pt || !Number.isFinite(pt.lat) || !Number.isFinite(pt.lng)) continue;
+          const p = playerMap.get(pt.userId || uid);
+          const who = escapeHtmlText(p ? (p.pseudo || p.firstName) : pt.label || pt.firstName || '');
+          pts.push({
+            key: `rally-${uid}`,
+            ...pt,
+            emoji: '🚩',
+            color: '#00e5ff',
+            label: who ? `Ralliement — ${who}` : 'Point de ralliement',
+            toleranceMeters: pt.toleranceMeters ?? tol,
+          });
+        }
+      } else {
+        const rally = meInGame?.rallyPoint || game.rallyPoint || null;
+        if (rally && Number.isFinite(rally.lat) && Number.isFinite(rally.lng)) {
+          pts.push({
+            ...rally,
+            emoji: '🚩',
+            color: '#00e5ff',
+            label: isIndividualRally ? 'Mon point de ralliement' : 'Point de ralliement des chasseurs',
+            toleranceMeters: tol,
+          });
+        }
+      }
+    }
+
+    if (game.extraction && Number.isFinite(game.extraction.lat) && Number.isFinite(game.extraction.lng)) {
+      pts.push({ ...game.extraction, emoji: '🚁', color: '#f59e0b', label: 'Point d’extraction', toleranceMeters: tol });
+    }
+
+    const showReunion = game.status === 'finished' || !iAmIn;
+    const reunion = showReunion
+      ? game.reunionPoint || game.manualReunionPoint
+      : game.status === 'lobby' && isOrganizer && game.settings?.reunionMode === 'manual'
+        ? game.manualReunionPoint
+        : null;
+    if (reunion && Number.isFinite(reunion.lat) && Number.isFinite(reunion.lng)) {
+      pts.push({
+        ...reunion,
+        emoji: '🤝',
+        color: '#a855f7',
+        label: 'Point de retrouvailles',
+        toleranceMeters: showReunion && game.reunionPoint ? tol : 0,
+      });
+    }
 
     if (game.status === 'running' && myRole === 'hunter' && iAmIn) {
       for (const b of activeBeacons) {
@@ -999,7 +1211,7 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
       }
     }
     return pts;
-  }, [game, myRole, iAmIn, activeBeaconSig]);
+  }, [game, myRole, iAmIn, isRally, isOrganizer, meInGame?.rallyPoint, activeBeaconSig]);
 
   function sendHelp(reason) {
     socket?.emit('player:help', { gameId, reason });
@@ -1086,7 +1298,12 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Code refusé');
-      setNotice({ tone: 'info', text: `Capture validée : ${data.capturedName} est éliminé !` });
+      setNotice({
+        tone: 'info',
+        text: data.infected
+          ? `Capture validée : ${data.capturedName} est contaminé et devient chasseur !`
+          : `Capture validée : ${data.capturedName} est éliminé !`,
+      });
       setCaptureInput('');
       setActiveDrawer(null);
     } catch (err) {
@@ -1162,7 +1379,6 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
     .sort((a, b) => a.distanceFromViewerMeters - b.distanceFromViewerMeters)[0];
 
   const isRunning = game.status === 'running';
-  const isRally = game.phase === 'rally';
   const rallyRemainingMs = game.huntStartsAt ? Math.max(0, game.huntStartsAt - effectiveNow) : 0;
   const zoneNow = game.zoneNow;
   const zoneChangeMs = zoneNow?.nextChangeAt ? Math.max(0, zoneNow.nextChangeAt - effectiveNow) : 0;
@@ -1200,7 +1416,7 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
       return 'Non extrait';
     }
     if (p.eliminated) return p.eliminationReason === 'zone' ? 'Éliminé (zone)' : 'Éliminé';
-    return 'En jeu';
+    return p.infected ? 'Contaminé (Chasseur)' : 'En jeu';
   };
 
   const roleThemeClass =
@@ -1217,7 +1433,11 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
       return { label: spectatorActive ? 'SPECTATEUR' : 'ÉLIMINÉ', cls: spectatorActive ? 'badge-violet' : 'badge-muted' };
     }
     if (myRole === 'hunted') return { label: 'CHASSÉ', cls: 'badge-danger' };
-    if (myRole === 'hunter') return { label: 'CHASSEUR', cls: 'badge-cyan' };
+    if (myRole === 'hunter') {
+      return meInGame?.infected
+        ? { label: 'CONTAMINÉ', cls: 'badge-violet' }
+        : { label: 'CHASSEUR', cls: 'badge-cyan' };
+    }
     if (isOrganizer) return { label: 'ORGANISATEUR', cls: 'badge-violet' };
     return { label: 'EN JEU', cls: 'badge-muted' };
   })();
@@ -1261,7 +1481,12 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
       isOrganizer={isOrganizer}
       now={now}
       outcomeOf={outcomeOf}
-      onReinstate={(targetUserId) => socket?.emit('gm:reinstatePlayer', { gameId, targetUserId })}
+      onReinstate={(targetUserId, gameRole) =>
+        socket?.emit('gm:reinstatePlayer', gameRole ? { gameId, targetUserId, gameRole } : { gameId, targetUserId })
+      }
+      onSetRole={(targetUserId, gameRole) =>
+        socket?.emit('gm:setPlayerRole', { gameId, targetUserId, gameRole })
+      }
       onEliminate={(targetUserId) =>
         socket?.emit('player:setEliminated', { gameId, targetUserId, eliminated: true })
       }
@@ -1476,14 +1701,7 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
 
       {/* Flux audio GM maintenu même lorsque le tiroir d'assistance est refermé */}
       {game.gmUserId && rtc.remoteStreams[game.gmUserId] && (
-        <audio
-          autoPlay
-          ref={(el) => {
-            if (el && rtc.remoteStreams[game.gmUserId] && el.srcObject !== rtc.remoteStreams[game.gmUserId]) {
-              el.srcObject = rtc.remoteStreams[game.gmUserId];
-            }
-          }}
-        />
+        <RemoteGmAudio stream={rtc.remoteStreams[game.gmUserId]} />
       )}
 
       {/* ===================================================================
@@ -1520,16 +1738,28 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">
-              {rtc.joined && (
-                <button
-                  type="button"
-                  onClick={() => setActiveDrawer('gm')}
-                  className="badge badge-cyan min-h-[36px] cursor-pointer"
-                  title="Liaison Game Master active"
-                >
-                  <PhoneCall className="w-3 h-3" />
-                  GM
-                </button>
+              {game.gmUserId && (
+                rtc.joined ? (
+                  <button
+                    type="button"
+                    onClick={() => setActiveDrawer('gm')}
+                    className="badge badge-cyan min-h-[36px] cursor-pointer"
+                    title="Radio Game Master active"
+                  >
+                    <Radio className="w-3 h-3" />
+                    {rtc.micOpen ? 'GM (micro)' : 'GM (écoute)'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleRtcJoinListen}
+                    className="badge badge-violet min-h-[36px] cursor-pointer"
+                    title="Rejoindre la radio du Game Master en écoute seule"
+                  >
+                    <Radio className="w-3 h-3" />
+                    Écouter GM
+                  </button>
+                )
               )}
               {gpsChip}
             </div>
@@ -1608,11 +1838,13 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
       {isRunning && isRally && (
         <div className="panel-cyan px-3.5 py-2 flex items-center justify-between gap-3">
           <p className="text-xs sm:text-sm text-ink">
-            {myRole === 'hunter'
-              ? `Ralliement : rejoins le point 🚩${meInGame?.atRally ? ' (tu y es ✓)' : ''}${game.rallyPoint?.distanceMeters != null ? ` • ${game.rallyPoint.distanceMeters} m` : ''}.`
-              : myRole === 'hunted'
-                ? 'Les chasseurs se rassemblent : éloigne-toi !'
-                : 'Ralliement des chasseurs en cours.'}
+            {meInGame?.rallyPoint
+              ? `Ralliement : rejoins ton point 🚩${meInGame?.atRally ? ' (tu y es ✓)' : ''}${meInGame.rallyPoint.distanceMeters != null ? ` • ${meInGame.rallyPoint.distanceMeters} m` : ''}.`
+              : myRole === 'hunter'
+                ? `Ralliement : rejoins le point 🚩${meInGame?.atRally ? ' (tu y es ✓)' : ''}${game.rallyPoint?.distanceMeters != null ? ` • ${game.rallyPoint.distanceMeters} m` : ''}.`
+                : myRole === 'hunted'
+                  ? 'Les chasseurs se rassemblent : éloigne-toi !'
+                  : 'Ralliement des chasseurs en cours.'}
           </p>
           <span className="font-tech text-base font-bold text-cyan shrink-0">{formatCountdown(rallyRemainingMs)}</span>
         </div>
@@ -1898,7 +2130,13 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
                   <Radio className="w-3.5 h-3.5 text-cyan" /> Radio Game Master
                 </span>
               </div>
-              <GmAssistanceControls gmUserId={game.gmUserId} rtc={rtc} />
+              <GmAssistanceControls
+                gmUserId={game.gmUserId}
+                rtc={rtc}
+                onJoinListen={handleRtcJoinListen}
+                onJoinFull={handleRtcJoinFull}
+                onHangup={handleRtcHangup}
+              />
             </div>
           )}
 
@@ -2190,7 +2428,14 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
          =================================================================== */}
       {activeDrawer === 'gm' && (
         <DrawerSheet title="Contacter le Game Master" onClose={() => setActiveDrawer(null)}>
-          <GmAssistanceControls gmUserId={game.gmUserId} rtc={rtc} compact />
+          <GmAssistanceControls
+            gmUserId={game.gmUserId}
+            rtc={rtc}
+            onJoinListen={handleRtcJoinListen}
+            onJoinFull={handleRtcJoinFull}
+            onHangup={handleRtcHangup}
+            compact
+          />
 
           {meInGame && iAmIn && (
             <div className="pt-3 border-t border-violet/25 space-y-2">

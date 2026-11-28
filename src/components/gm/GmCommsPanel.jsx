@@ -1,18 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
-import { Mic, MicOff, PhoneCall, PhoneOff, Video, Volume2, VolumeX, Maximize2, X } from 'lucide-react';
+import { Mic, MicOff, PhoneCall, PhoneOff, Radio, Video, Volume2, VolumeX, Maximize2, X } from 'lucide-react';
 
 function MediaStreamPlayer({ stream, muted, videoOnly = false, className = '' }) {
   const ref = useRef(null);
   useEffect(() => {
-    if (ref.current && stream && ref.current.srcObject !== stream) {
-      ref.current.srcObject = stream;
+    const el = ref.current;
+    if (!el || !stream) return;
+    if (el.srcObject !== stream) {
+      el.srcObject = stream;
     }
-  }, [stream]);
+    // Débloque la lecture audio/vidéo WebRTC sur iOS/Android
+    el.play?.().catch(() => {});
+  }, [stream, muted]);
 
   if (videoOnly) {
     return <video ref={ref} autoPlay playsInline muted={muted} className={className} />;
   }
-  return <audio ref={ref} autoPlay muted={muted} />;
+  return <audio ref={ref} autoPlay playsInline muted={muted} />;
 }
 
 export default function GmCommsPanel({ rtc, players = [] }) {
@@ -28,43 +32,69 @@ export default function GmCommsPanel({ rtc, players = [] }) {
     <div className="card-sub p-3 space-y-3">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <span className="text-xs font-medium text-ink block">Assistance audio / vidéo (WebRTC)</span>
+          <span className="text-xs font-medium text-ink block">Radio GM & assistance (WebRTC)</span>
           <span className="text-[11px] text-muted">
-            {rtc.joined
-              ? 'Canal ouvert — coupe l’appel dès l’échange terminé'
-              : peers.length > 0
-                ? `${peers.length} participant(s) connecté(s) sur le canal`
-                : 'Appel ponctuel à la demande'}
+            {rtc.micOpen
+              ? 'Micro ouvert : les participants connectés vous entendent'
+              : rtc.joined
+                ? 'Canal ouvert — coupe l’appel dès l’échange terminé'
+                : peers.length > 0
+                  ? `${peers.length} participant(s) connecté(s) sur le canal`
+                  : 'Micro direct ou appel ponctuel à la demande'}
           </span>
         </div>
-        {rtc.joined && <span className="badge badge-cyan shrink-0">En appel</span>}
+        {rtc.micOpen ? (
+          <span className="badge badge-danger animate-pulse shrink-0">Radio ouverte</span>
+        ) : rtc.joined ? (
+          <span className="badge badge-cyan shrink-0">En appel</span>
+        ) : null}
+      </div>
+
+      {/* Mise en avant du micro GM (diffusion en direct / décompte) */}
+      <div
+        className={`rounded-xl p-2.5 border space-y-2 transition ${
+          rtc.micOpen
+            ? 'border-danger/70 bg-danger/15 shadow-[0_0_20px_rgba(255,42,95,0.22)]'
+            : 'border-cyan/35 bg-cyan/5'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="font-semibold text-ink flex items-center gap-1.5">
+            <Radio className={`w-4 h-4 shrink-0 ${rtc.micOpen ? 'text-danger animate-pulse' : 'text-cyan'}`} />
+            {rtc.micOpen ? 'Radio ouverte — En direct' : 'Parler à tous / Décompte en direct'}
+          </span>
+          {rtc.micOpen && (
+            <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-danger shrink-0">
+              <span className="w-2 h-2 rounded-full bg-danger animate-pulse" />
+              Live
+            </span>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() => rtc.toggleMic()}
+          aria-pressed={Boolean(rtc.micOpen)}
+          className={`btn-cyber w-full min-h-[48px] px-3 text-xs font-bold inline-flex items-center justify-center gap-2 ${
+            rtc.micOpen ? 'btn-danger' : 'btn-primary'
+          }`}
+        >
+          {rtc.micOpen ? <Mic className="w-4 h-4 shrink-0" /> : <MicOff className="w-4 h-4 shrink-0" />}
+          {rtc.micOpen ? 'Radio ouverte — Couper le micro GM' : 'Parler à tous / Décompte en direct'}
+        </button>
       </div>
 
       {!rtc.joined && (
         <button
           type="button"
           onClick={() => rtc.joinRtc()}
-          className="btn-cyber btn-primary w-full min-h-[44px] px-3 text-xs inline-flex items-center justify-center gap-2"
+          className="btn-cyber btn-ghost w-full min-h-[44px] px-3 text-xs inline-flex items-center justify-center gap-2"
         >
-          <PhoneCall className="w-4 h-4 shrink-0" /> Ouvrir l’assistance audio/vidéo
+          <PhoneCall className="w-4 h-4 shrink-0" /> Ouvrir l’assistance audio/vidéo (écoute)
         </button>
       )}
 
       {rtc.rtcError && (
         <p className="text-[11px] text-danger">{rtc.rtcError}</p>
-      )}
-
-      {rtc.joined && (
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => rtc.toggleMic()}
-            className={`btn-cyber flex-1 min-h-[44px] px-3 text-xs inline-flex items-center justify-center gap-2 ${rtc.micOpen ? 'btn-primary' : 'btn-ghost'}`}
-          >
-            {rtc.micOpen ? <Mic className="w-4 h-4 shrink-0" /> : <MicOff className="w-4 h-4 shrink-0" />}
-            {rtc.micOpen ? 'Micro GM ouvert' : 'Micro GM coupé'}
-          </button>
-        </div>
       )}
 
       {callActive && (

@@ -23,6 +23,7 @@ import {
   randomPointInCircle,
   recordTrackPoint,
   setPaused,
+  spreadRandomPointsInCircle,
   tickZone,
   zoneAt,
 } from './rules.js';
@@ -288,6 +289,8 @@ function newPlayer(user, gameRole, connected) {
     phone: user.phone || '',
     gameRole: gameRole === 'hunted' ? 'hunted' : 'hunter',
     captured: false,
+    captures: 0,
+    infected: false,
     connected,
     distanceMeters: 0,
     nearMissCount: 0,
@@ -298,6 +301,7 @@ function newPlayer(user, gameRole, connected) {
     extracted: false,
     livePos: null,
     pingPos: null,
+    rallyPoint: null,
     ...newTrackingState(),
   };
 }
@@ -312,8 +316,87 @@ function settingsOf(game) {
       huntedCount: game.huntedCount,
       organizerPlays: game.organizerPlays,
     });
+  } else {
+    if (!game.settings.gameMode) game.settings.gameMode = 'classic';
+    if (!game.settings.rallyMode) game.settings.rallyMode = 'shared';
+    if (!game.settings.reunionMode) game.settings.reunionMode = 'random';
   }
   return game.settings;
+}
+
+function assignCaptureCode(game, player) {
+  if (player.captureCode) return player.captureCode;
+  const used = new Set(Object.values(game.players || {}).map((x) => x.captureCode).filter(Boolean));
+  let code = randomCode(6);
+  while (used.has(code)) code = randomCode(6);
+  player.captureCode = code;
+  return code;
+}
+
+function clearNearState(game, player) {
+  player._nearState = {};
+  for (const other of Object.values(game.players || {})) {
+    if (other._nearState) delete other._nearState[player.userId];
+  }
+}
+
+function getGmLivePos(game) {
+  if (!game) return null;
+  if (game.gmLivePos && isValidLatLng(game.gmLivePos.lat, game.gmLivePos.lng)) {
+    return game.gmLivePos;
+  }
+  const mgrId = managerUserId(game);
+  const mgrPlayer = mgrId ? game.players?.[mgrId] : null;
+  if (mgrPlayer?.livePos && isValidLatLng(mgrPlayer.livePos.lat, mgrPlayer.livePos.lng)) {
+    return mgrPlayer.livePos;
+  }
+  return null;
+}
+
+function syncReunionForMode(game, prevMode, patch = {}) {
+  const mode = settingsOf(game).reunionMode;
+  if (patch.reunionMode === 'random') {
+    game.manualReunionPoint = null;
+    if (game.status === 'lobby') {
+      game.reunionPoint = null;
+    } else if (
+      game.status === 'running' &&
+      (prevMode !== 'random' || !game.reunionPoint || Object.keys(patch).length === 1) &&
+      game.zone
+    ) {
+      game.reunionPoint = randomPointInCircle(game.zone.centerLat, game.zone.centerLng, game.zone.radiusMeters * 0.8);
+    }
+  } else if (patch.reunionMode === 'manual') {
+    if (game.manualReunionPoint) {
+      game.reunionPoint = game.manualReunionPoint;
+    } else if (game.status === 'lobby') {
+      game.reunionPoint = null;
+    }
+  } else if (patch.reunionMode === 'gm' || mode === 'gm') {
+    if (patch.reunionMode === 'gm') {
+      game.manualReunionPoint = null;
+      const gmPos = getGmLivePos(game);
+      game.reunionPoint = gmPos ? { lat: gmPos.lat, lng: gmPos.lng } : null;
+    }
+  }
+}
+
+function handleGmPosition(game, latN, lngN, accuracy, now = Date.now()) {
+  game.gmLivePos = {
+    lat: latN,
+    lng: lngN,
+    accuracy: Number.isFinite(Number(accuracy)) ? Number(accuracy) : null,
+    updatedAt: now,
+  };
+  if (settingsOf(game).reunionMode !== 'gm') return false;
+  game.reunionPoint = { lat: latN, lng: lngN };
+  if ((game.status === 'running' && !game.paused) || (game.status === 'finished' && !game.revealed)) {
+    const tol = settingsOf(game).pointToleranceMeters;
+    for (const p of Object.values(game.players || {})) {
+      if (p.livePos) p.atReunion = isNear(p.livePos, game.reunionPoint, tol);
+    }
+  }
+  return true;
 }
 
 function getEffectivePingIntervalSec(game, now = Date.now()) {
@@ -396,6 +479,8 @@ function sanitizeGameForUser(game, viewerUserId) {
       avatarId: p.avatarId || findUser(p.userId)?.avatarId || 'ghost',
       gameRole: p.gameRole,
       captured: Boolean(p.captured),
+      captures: p.captures || 0,
+      infected: Boolean(p.infected),
       capturedAt: p.capturedAt || null,
       capturedByName: p.capturedBy ? game.players[p.capturedBy]?.firstName || null : null,
       eliminated: Boolean(p.eliminated),
@@ -432,14 +517,36 @@ function sanitizeGameForUser(game, viewerUserId) {
   });
 
   const zoneNow = zoneAt(game, now);
-  const seeRally = isSpectator || isEliminatedSpectator || viewerRole === 'hunter' || isFinished;
+  const seeRally =
+    game.status === 'running' &&
+    isRallyPhase(game, effectiveNow) &&
+    (isSpectator || isEliminatedSpectator || viewerRole === 'hunter');
   const seeExtraction =
     isFinished || isSpectator || isEliminatedSpectator || (viewerRole === 'hunted' && viewerPlayer && isInPlay(viewerPlayer));
-  const seeReunion = isFinished || isSpectator || viewerOut;
+  const seeReunion = isFinished || isSpectator || viewerOut || (game.status === 'lobby' && isManager);
   const canSeeBeacons = Boolean(viewerRole === 'hunter' && viewerPlayer && isInPlay(viewerPlayer));
   const activeBeacons = canSeeBeacons && Array.isArray(game._beacons)
     ? game._beacons.filter((b) => b.expiresAt > now)
     : [];
+  const myRallyPoint =
+    viewerRole === 'hunter' && s.rallyMode === 'individual'
+      ? viewerPlayer?.rallyPoint || game.rallyPoint
+      : game.rallyPoint;
+  const rallyPoints =
+    seeRally && isSpectator && s.rallyMode === 'individual'
+      ? Object.values(game.players)
+          .filter((p) => p.gameRole === 'hunter' && (p.rallyPoint || game.rallyPoint))
+          .map((p) => {
+            const pt = p.rallyPoint || game.rallyPoint;
+            return {
+              userId: p.userId,
+              firstName: p.firstName,
+              lat: pt.lat,
+              lng: pt.lng,
+              atRally: Boolean(p.atRally),
+            };
+          })
+      : undefined;
 
   return {
     id: game.id,
@@ -477,7 +584,8 @@ function sanitizeGameForUser(game, viewerUserId) {
     endsAt: game.endsAt || null,
     lastPingAt: game.lastPingAt || null,
     nextPingAt: game.nextPingAt || null,
-    rallyPoint: seeRally ? pointView(game.rallyPoint, viewerPos) : null,
+    rallyPoint: seeRally ? pointView(myRallyPoint, viewerPos) : null,
+    rallyPoints,
     extraction:
       game.extractionPoint && seeExtraction && (isFinished || effectiveNow >= game.extractionAppearsAt)
         ? { ...pointView(game.extractionPoint, viewerPos), appearsAt: game.extractionAppearsAt }
@@ -673,8 +781,9 @@ function applyPositionRules(game, p, prevPos, now = Date.now()) {
     if (step >= 1 && step <= 500) p.distanceMeters = (p.distanceMeters || 0) + step;
   }
 
-  if (p.gameRole === 'hunter' && game.rallyPoint && isRallyPhase(game, now)) {
-    const at = isNear(p.livePos, game.rallyPoint, s.pointToleranceMeters);
+  const targetRally = s.rallyMode === 'individual' ? p.rallyPoint || game.rallyPoint : game.rallyPoint;
+  if (p.gameRole === 'hunter' && targetRally && isRallyPhase(game, now)) {
+    const at = isNear(p.livePos, targetRally, s.pointToleranceMeters);
     if (at !== Boolean(p.atRally)) {
       p.atRally = at;
       changed = true;
@@ -822,6 +931,21 @@ for (const game of Object.values(store.games)) {
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, version: APP_VERSION });
+});
+
+app.get('/api/rtc-config', (_req, res) => {
+  const iceServers = [{ urls: 'stun:stun.l.google.com:19302' }];
+  const turnUrl = (process.env.TURN_URL || '').trim();
+  if (turnUrl) {
+    const turn = {
+      urls: turnUrl.includes(',') ? turnUrl.split(',').map((u) => u.trim()).filter(Boolean) : turnUrl,
+    };
+    if (process.env.TURN_USERNAME) turn.username = process.env.TURN_USERNAME;
+    if (process.env.TURN_CREDENTIAL) turn.credential = process.env.TURN_CREDENTIAL;
+    iceServers.push(turn);
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ iceServers });
 });
 
 // --- Authentification ---
@@ -1465,13 +1589,54 @@ app.post('/api/capture', (req, res) => {
   if (game.paused) return res.status(409).json({ error: 'La partie est actuellement en pause.' });
   if (!isInPlay(hunter)) return res.status(403).json({ error: 'Tu es éliminé, tu ne peux plus capturer.' });
   if (isRallyPhase(game)) return res.status(409).json({ error: 'La chasse n’a pas encore commencé (ralliement en cours).' });
+  if (target.gameRole !== 'hunted') {
+    return res.status(409).json({ error: `${target.firstName} n’est pas un chassé.`, gameId: game.id });
+  }
   if (!isInPlay(target) || target.paused) {
     return res.status(409).json({ error: `${target.firstName} n’est plus en jeu.`, gameId: game.id });
   }
 
   clearFailures(key);
-  eliminate(target, 'capture', Date.now(), hunter.userId);
+  const s = settingsOf(game);
+  const now = Date.now();
   hunter.captures = (hunter.captures || 0) + 1;
+
+  if (s.gameMode === 'zombie') {
+    target.initialGameRole = target.initialGameRole || 'hunted';
+    target.gameRole = 'hunter';
+    target.infected = true;
+    target.infectedAt = now;
+    target.infectedBy = hunter.userId;
+    delete target.captureCode;
+    target.pingPos = null;
+    clearZoneTier(target);
+    target.outOfZone = false;
+    clearNearState(game, target);
+    sendAlert({
+      game,
+      targets: [target.userId],
+      type: 'infected',
+      title: 'Contaminé !',
+      body: 'Tu es contaminé ! Tu deviens Chasseur',
+      critical: true,
+    });
+    const otherIds = Object.keys(game.players).filter((id) => id !== target.userId);
+    sendAlert({
+      game,
+      targets: otherIds,
+      type: 'capture',
+      title: 'Contamination !',
+      body: `${target.pseudo || target.firstName} a été contaminé par ${hunter.pseudo || hunter.firstName} et devient Chasseur.`,
+      critical: false,
+    });
+    checkWinConditions(game, now);
+    saveStore(store);
+    broadcastGame(game.id);
+    return res.json({ ok: true, gameId: game.id, capturedName: target.firstName, infected: true });
+  }
+
+  eliminate(target, 'capture', now, hunter.userId);
+  clearNearState(game, target);
   notifyElimination(game, target);
   sendAlert({
     game,
@@ -1490,7 +1655,7 @@ app.post('/api/capture', (req, res) => {
     body: `${target.pseudo || target.firstName} a été capturé par ${hunter.pseudo || hunter.firstName}.`,
     critical: false,
   });
-  checkWinConditions(game);
+  checkWinConditions(game, now);
   saveStore(store);
   broadcastGame(game.id);
   res.json({ ok: true, gameId: game.id, capturedName: target.firstName });
@@ -1522,6 +1687,18 @@ io.on('connection', (socket) => {
     return game;
   }
 
+  function hasOtherSocketInGame(gameId, userId, excludeSocketId) {
+    if (!gameId || !userId) return false;
+    const room = io.sockets.adapter.rooms.get(`game:${gameId}`);
+    if (!room) return false;
+    for (const sid of room) {
+      if (sid === excludeSocketId) continue;
+      const s = io.sockets.sockets.get(sid);
+      if (s?.data?.userId === userId) return true;
+    }
+    return false;
+  }
+
   // Quitter une partie pour de bon, avant qu'elle démarre. Une fois lancée, c'est refusé :
   // les rôles sont tirés et retirer un joueur fausserait la partie en cours.
   socket.on('game:leave', ({ gameId } = {}) => {
@@ -1542,6 +1719,10 @@ io.on('connection', (socket) => {
     delete game.players[userId];
     socket.leave(`game:${code}`);
     socket.data.gameId = null;
+    if (!hasOtherSocketInGame(code, userId, socket.id) && game._rtcPeers?.delete(userId)) {
+      notifyRtcPeerLeft(game, userId);
+      broadcastRtcPeers(game);
+    }
     saveStore(store);
     broadcastGame(code);
     socket.emit('game:left', { gameId: code });
@@ -1675,7 +1856,9 @@ io.on('connection', (socket) => {
   socket.on('game:updateSettings', ({ gameId, settings, name } = {}) => {
     const game = organizerGame(gameId);
     if (!game || game.status !== 'lobby') return;
-    const before = settingsOf(game).organizerPlays;
+    const prev = settingsOf(game);
+    const before = prev.organizerPlays;
+    const prevReunionMode = prev.reunionMode;
     game.settings = mergeSettings(game.settings, settings || {});
     if (typeof name === 'string' && name.trim()) game.name = name.trim().slice(0, 80);
     // Si le rôle GM a été délégué, on ne peut plus revenir à « je joue aussi ».
@@ -1692,6 +1875,7 @@ io.on('connection', (socket) => {
         delete game.players[mgrId];
       }
     }
+    syncReunionForMode(game, prevReunionMode, settings || {});
     saveStore(store);
     broadcastGame(game.id);
   });
@@ -1719,12 +1903,16 @@ io.on('connection', (socket) => {
     const game = organizerGame(gameId);
     if (!game || game.status === 'finished') return;
     if (point && isValidLatLng(Number(point.lat), Number(point.lng))) {
-      game.manualReunionPoint = { lat: Number(point.lat), lng: Number(point.lng) };
-      if (game.status === 'running' && settingsOf(game).reunionMode === 'manual') {
-        game.reunionPoint = game.manualReunionPoint;
-      }
+      const pt = { lat: Number(point.lat), lng: Number(point.lng) };
+      game.settings = settingsOf(game);
+      game.settings.reunionMode = 'manual';
+      game.manualReunionPoint = pt;
+      game.reunionPoint = pt;
     } else {
       game.manualReunionPoint = null;
+      if (game.status === 'lobby') {
+        game.reunionPoint = null;
+      }
     }
     saveStore(store);
     broadcastGame(game.id);
@@ -1803,7 +1991,6 @@ io.on('connection', (socket) => {
       .map((p) => ({ p, r: crypto.randomInt(0, 2 ** 32) }))
       .sort((a, b) => a.r - b.r)
       .map((x) => x.p);
-    const usedCodes = new Set();
     shuffled.forEach((p, i) => {
       Object.assign(
         p,
@@ -1830,10 +2017,7 @@ io.on('connection', (socket) => {
         }
       );
       if (p.gameRole === 'hunted') {
-        let c = randomCode(6);
-        while (usedCodes.has(c)) c = randomCode(6);
-        usedCodes.add(c);
-        p.captureCode = c;
+        assignCaptureCode(game, p);
       }
     });
 
@@ -1850,7 +2034,17 @@ io.on('connection', (socket) => {
     game.huntStarted = false;
     game.endsAt = game.huntStartsAt + s.durationSeconds * 1000;
     game.nextPingAt = null;
-    game.rallyPoint = randomPointInCircle(z.centerLat, z.centerLng, z.radiusMeters * 0.7);
+    const hunters = Object.values(game.players).filter((p) => p.gameRole === 'hunter');
+    if (s.rallyMode === 'individual') {
+      const pts = spreadRandomPointsInCircle(z.centerLat, z.centerLng, z.radiusMeters, hunters.length);
+      hunters.forEach((h, idx) => {
+        h.rallyPoint = pts[idx] || { lat: z.centerLat, lng: z.centerLng };
+      });
+      game.rallyPoint = pts[0] || { lat: z.centerLat, lng: z.centerLng };
+    } else {
+      for (const h of hunters) h.rallyPoint = null;
+      game.rallyPoint = randomPointInCircle(z.centerLat, z.centerLng, z.radiusMeters * 0.7);
+    }
     // Extraction : dans la zone finale, pour rester atteignable jusqu'à la fin.
     const endZone = zoneAt(game, game.endsAt - 1);
     game.extractionPoint = s.extractionEnabled
@@ -1860,10 +2054,14 @@ io.on('connection', (socket) => {
       ? Math.max(game.huntStartsAt, game.endsAt - s.extractionLeadSeconds * 1000)
       : null;
     game.extractionAnnounced = false;
-    game.reunionPoint =
-      s.reunionMode === 'manual' && game.manualReunionPoint
-        ? game.manualReunionPoint
-        : randomPointInCircle(z.centerLat, z.centerLng, z.radiusMeters * 0.8);
+    if (s.reunionMode === 'manual' && game.manualReunionPoint) {
+      game.reunionPoint = game.manualReunionPoint;
+    } else if (s.reunionMode === 'gm') {
+      const gmPos = getGmLivePos(game);
+      game.reunionPoint = gmPos ? { lat: gmPos.lat, lng: gmPos.lng } : null;
+    } else {
+      game.reunionPoint = randomPointInCircle(z.centerLat, z.centerLng, z.radiusMeters * 0.8);
+    }
 
     if (s.rallySeconds === 0) {
       game.huntStarted = true;
@@ -2038,31 +2236,125 @@ io.on('connection', (socket) => {
   socket.on('gm:updateSettings', ({ gameId, settings, name } = {}) => {
     const game = organizerGame(gameId);
     if (!game || game.status === 'finished') return;
+    const prevReunionMode = settingsOf(game).reunionMode;
     game.settings = mergeSettings(game.settings, settings || {});
     if (game.gmUserId) game.settings.organizerPlays = false;
     if (typeof name === 'string' && name.trim()) game.name = name.trim().slice(0, 80);
+    syncReunionForMode(game, prevReunionMode, settings || {});
     saveStore(store);
     broadcastGame(game.id);
   });
 
-  socket.on('gm:reinstatePlayer', ({ gameId, targetUserId } = {}) => {
+  socket.on('gm:startHuntNow', ({ gameId } = {}) => {
+    const game = organizerGame(gameId);
+    if (!game || game.status !== 'running' || !isRallyPhase(game)) return;
+    const now = Date.now();
+    const s = settingsOf(game);
+    if (game.paused) game.pausedAt = now;
+    game.huntStartsAt = now;
+    game.huntStarted = true;
+    game.endsAt = now + s.durationSeconds * 1000;
+    if (s.extractionEnabled) {
+      game.extractionAppearsAt = Math.max(now, game.endsAt - s.extractionLeadSeconds * 1000);
+    }
+    game.nextPingAt = now + s.pingIntervalSeconds * 1000;
+    io.to(`game:${game.id}`).emit('game:phase', { phase: 'hunt' });
+    sendAlert({
+      game,
+      targets: Object.keys(game.players),
+      type: 'hunt-start',
+      title: 'La chasse commence !',
+      body: 'Le Game Master a lancé la chasse.',
+      critical: true,
+    });
+    saveStore(store);
+    broadcastGame(game.id);
+  });
+
+  socket.on('gm:setPlayerRole', ({ gameId, targetUserId, gameRole } = {}) => {
     const game = organizerGame(gameId);
     const p = game?.players[String(targetUserId || '')];
-    if (!game || game.status !== 'running' || !p) return;
+    if (!game || game.status !== 'running' || !p || p.extracted) return;
+    if (gameRole !== 'hunter' && gameRole !== 'hunted') return;
+    if (p.gameRole === gameRole) return;
+
+    p.gameRole = gameRole;
+    if (gameRole === 'hunted') {
+      p.infected = false;
+      p.atRally = false;
+      assignCaptureCode(game, p);
+    } else {
+      delete p.captureCode;
+      p.pingPos = null;
+      p.atRally = false;
+      if (settingsOf(game).rallyMode === 'individual' && !p.rallyPoint) {
+        p.rallyPoint = game.zone
+          ? randomPointInCircle(game.zone.centerLat, game.zone.centerLng, game.zone.radiusMeters * 0.75)
+          : game.rallyPoint || null;
+      }
+    }
+    clearNearState(game, p);
+    sendAlert({
+      game,
+      targets: [p.userId],
+      type: 'role-changed',
+      title: 'Changement de rôle',
+      body: gameRole === 'hunter'
+        ? 'Le Game Master t’a passé Chasseur.'
+        : 'Le Game Master t’a passé Chassé.',
+      payload: { gameRole },
+      critical: true,
+    });
+    checkWinConditions(game);
+    saveStore(store);
+    broadcastGame(game.id);
+  });
+
+  socket.on('gm:reinstatePlayer', ({ gameId, targetUserId, gameRole } = {}) => {
+    const game = organizerGame(gameId);
+    const p = game?.players[String(targetUserId || '')];
+    if (!game || game.status !== 'running' || !p || p.extracted) return;
+    if (gameRole !== undefined && gameRole !== null && gameRole !== 'hunter' && gameRole !== 'hunted') return;
+
     Object.assign(p, {
       eliminated: false,
       eliminationReason: null,
+      eliminatedAt: null,
       captured: false,
+      capturedAt: null,
       capturedBy: null,
+      outOfZone: false,
       lives: Math.max(1, p.lives || 0),
     });
     clearZoneTier(p);
+    clearNearState(game, p);
+
+    if (gameRole === 'hunter' || gameRole === 'hunted') {
+      p.gameRole = gameRole;
+    }
+    if (p.gameRole === 'hunted') {
+      p.infected = false;
+      p.atRally = false;
+      assignCaptureCode(game, p);
+    } else {
+      delete p.captureCode;
+      p.pingPos = null;
+      p.atRally = false;
+      if (settingsOf(game).rallyMode === 'individual' && !p.rallyPoint) {
+        p.rallyPoint = game.zone
+          ? randomPointInCircle(game.zone.centerLat, game.zone.centerLng, game.zone.radiusMeters * 0.75)
+          : game.rallyPoint || null;
+      }
+    }
+
     sendAlert({
       game,
       targets: [p.userId],
       type: 'reinstated',
       title: 'Réintégré',
-      body: 'Vous avez été réintégré dans la partie.',
+      body: gameRole
+        ? `Vous avez été réintégré dans la partie en tant que ${gameRole === 'hunter' ? 'Chasseur' : 'Chassé'}.`
+        : 'Vous avez été réintégré dans la partie.',
       critical: true,
     });
     sendAlert({
@@ -2073,8 +2365,47 @@ io.on('connection', (socket) => {
       body: `Attention\u00a0: ${p.pseudo || p.firstName} a été réintégré.`,
       critical: false,
     });
+    checkWinConditions(game);
     saveStore(store);
     broadcastGame(game.id);
+  });
+
+  socket.on('gm:setReunionHere', ({ gameId, lat, lng, point } = {}) => {
+    const game = organizerGame(gameId);
+    if (!game || (game.status === 'finished' && game.revealed)) return;
+    const candidate = point && typeof point === 'object' ? point : { lat, lng };
+    let latN = Number(candidate?.lat);
+    let lngN = Number(candidate?.lng);
+    if (!isValidLatLng(latN, lngN)) {
+      const gmPos = getGmLivePos(game);
+      if (!gmPos) return;
+      latN = gmPos.lat;
+      lngN = gmPos.lng;
+    }
+    game.gmLivePos = { lat: latN, lng: lngN, updatedAt: Date.now() };
+    game.settings = settingsOf(game);
+    game.settings.reunionMode = 'gm';
+    game.manualReunionPoint = null;
+    game.reunionPoint = { lat: latN, lng: lngN };
+    if ((game.status === 'running' && !game.paused) || (game.status === 'finished' && !game.revealed)) {
+      const tol = game.settings.pointToleranceMeters;
+      for (const p of Object.values(game.players || {})) {
+        if (p.livePos) p.atReunion = isNear(p.livePos, game.reunionPoint, tol);
+      }
+    }
+    saveStore(store);
+    broadcastGame(game.id);
+  });
+
+  socket.on('gm:position', ({ gameId, lat, lng, accuracy } = {}) => {
+    const game = organizerGame(gameId);
+    if (!game) return;
+    const latN = Number(lat);
+    const lngN = Number(lng);
+    if (!isValidLatLng(latN, lngN)) return;
+    if (handleGmPosition(game, latN, lngN, accuracy, Date.now())) {
+      broadcastGame(game.id);
+    }
   });
 
   socket.on('gm:announce', ({ gameId, title, body } = {}) => {
@@ -2213,13 +2544,24 @@ io.on('connection', (socket) => {
     const code = String(gameId || '').toUpperCase();
     const game = store.games[code];
     const userId = socket.data.userId;
-    if (!game || !userId || !game.players[userId]) return;
+    const isGmUser = Boolean(game && userId && requireGameMaster(game, userId));
+    if (!game || !userId || (!game.players[userId] && !isGmUser)) return;
 
     const latN = Number(lat);
     const lngN = Number(lng);
     if (!isValidLatLng(latN, lngN)) return;
 
     const now = Date.now();
+    if (!game.players[userId]) {
+      if (handleGmPosition(game, latN, lngN, accuracy, now)) {
+        broadcastGame(code);
+      }
+      return;
+    }
+
+    if (isGmUser) {
+      handleGmPosition(game, latN, lngN, accuracy, now);
+    }
     const player = game.players[userId];
     const prevPos = player.livePos ? { ...player.livePos } : null;
     player.livePos = {
@@ -2329,11 +2671,13 @@ io.on('connection', (socket) => {
   socket.on('disconnect', () => {
     const { gameId, userId } = socket.data || {};
     const game = gameId ? store.games[gameId] : null;
-    if (game && userId && game.players[userId]) {
+    if (!game || !userId) return;
+    if (hasOtherSocketInGame(gameId, userId, socket.id)) return;
+    if (game.players[userId]) {
       game.players[userId].connected = false;
       broadcastGame(gameId);
     }
-    if (game && userId && game._rtcPeers?.delete(userId)) {
+    if (game._rtcPeers?.delete(userId)) {
       notifyRtcPeerLeft(game, userId);
       broadcastRtcPeers(game);
     }

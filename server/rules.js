@@ -28,14 +28,16 @@ export const DEFAULT_SETTINGS = {
   holdSeconds: 300,
   extractionEnabled: true,
   extractionLeadSeconds: 300,
-  reunionMode: 'random', // 'random' | 'manual'
+  gameMode: 'classic', // 'classic' | 'zombie'
+  rallyMode: 'shared', // 'shared' | 'individual'
+  reunionMode: 'random', // 'random' | 'manual' | 'gm'
   spectatorEnabled: false,
 };
 
 const LIMITS = {
   durationSeconds: [60, 6 * 3600],
   pingIntervalSeconds: [15, 3600],
-  nearMissRadiusMeters: [10, 1000],
+  nearMissRadiusMeters: [2, 1000],
   huntedCount: [1, 50],
   zoneToleranceMeters: [0, 500],
   pointToleranceMeters: [3, 500],
@@ -58,7 +60,13 @@ export function mergeSettings(current, patch = {}) {
   if (typeof patch.organizerPlays === 'boolean') out.organizerPlays = patch.organizerPlays;
   if (typeof patch.extractionEnabled === 'boolean') out.extractionEnabled = patch.extractionEnabled;
   if (typeof patch.spectatorEnabled === 'boolean') out.spectatorEnabled = patch.spectatorEnabled;
-  if (patch.reunionMode === 'random' || patch.reunionMode === 'manual') out.reunionMode = patch.reunionMode;
+  if (patch.gameMode === 'classic' || patch.gameMode === 'zombie') out.gameMode = patch.gameMode;
+  if (patch.rallyMode === 'shared' || patch.rallyMode === 'individual') out.rallyMode = patch.rallyMode;
+  else if (patch.rallyMode === 'common') out.rallyMode = 'shared';
+  else if (patch.rallyMode === 'separate') out.rallyMode = 'individual';
+  if (patch.reunionMode === 'random' || patch.reunionMode === 'manual' || patch.reunionMode === 'gm') {
+    out.reunionMode = patch.reunionMode;
+  }
   return out;
 }
 
@@ -76,6 +84,33 @@ export function randomPointInCircle(centerLat, centerLng, radiusMeters) {
   const dLat = (r * Math.cos(theta)) / 111_320;
   const dLng = (r * Math.sin(theta)) / (111_320 * Math.cos((centerLat * Math.PI) / 180));
   return { lat: centerLat + dLat, lng: centerLng + dLng };
+}
+
+// Tire count points aléatoires dans radiusMeters * 0.75 en maximisant leur distance minimale (best-of-k).
+export function spreadRandomPointsInCircle(centerLat, centerLng, radiusMeters, count) {
+  const n = Math.max(0, Math.floor(Number(count) || 0));
+  if (n === 0) return [];
+  const effectiveRadius = Math.max(0, Number(radiusMeters) || 0) * 0.75;
+  const points = [randomPointInCircle(centerLat, centerLng, effectiveRadius)];
+  const k = 30;
+  for (let i = 1; i < n; i++) {
+    let bestPoint = null;
+    let bestMinDist = -1;
+    for (let j = 0; j < k; j++) {
+      const candidate = randomPointInCircle(centerLat, centerLng, effectiveRadius);
+      let minDist = Infinity;
+      for (const existing of points) {
+        const d = haversineMeters(candidate.lat, candidate.lng, existing.lat, existing.lng);
+        if (d < minDist) minDist = d;
+      }
+      if (minDist > bestMinDist) {
+        bestMinDist = minDist;
+        bestPoint = candidate;
+      }
+    }
+    points.push(bestPoint);
+  }
+  return points;
 }
 
 // Zone à l'instant t. Après le ralliement : plateau, rétrécissement progressif vers le
@@ -346,9 +381,21 @@ export function distanceTo(pos, point) {
 // Conditions de fin. Renvoie null si la partie continue, sinon { winner, reason }.
 export function evaluateEnd(game, t = Date.now()) {
   if (game.paused) return null;
-  const hunted = Object.values(game.players).filter((p) => p.gameRole === 'hunted');
-  if (hunted.length === 0) return null;
-  const extracted = hunted.filter((p) => p.extracted);
+  const players = Object.values(game.players || {});
+  const hunted = players.filter((p) => p.gameRole === 'hunted');
+  const extracted = players.filter((p) => p.extracted);
+  if (hunted.length === 0) {
+    if (game.status === 'running') {
+      if (extracted.length > 0) {
+        return {
+          winner: 'hunted',
+          reason: `${extracted.map((p) => p.firstName).join(', ')} ${extracted.length > 1 ? 'ont' : 'a'} rejoint le point d'extraction !`,
+        };
+      }
+      return { winner: 'hunters', reason: 'Tous les chassés ont été attrapés' };
+    }
+    return null;
+  }
   // Un chassé en détresse est sorti du jeu : il ne compte plus parmi ceux encore en jeu.
   const stillIn = hunted.filter((p) => isInPlay(p) && !p.paused);
 

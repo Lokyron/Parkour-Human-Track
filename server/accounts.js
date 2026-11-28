@@ -461,15 +461,23 @@ export function recordGameHistory(game, accountLookup) {
     if (!acc || acc.guest) continue;
     seen.add(p.userId);
 
+    const initialRole = p.initialGameRole || p.gameRole || null;
+    const playerWon =
+      game.winner === p.gameRole ||
+      (game.winner === 'hunters' && p.gameRole === 'hunter');
+
     let outcome = 'finished';
     if (p.extracted) outcome = 'extracted';
     else if (p.captured) outcome = 'captured';
     else if (p.eliminated) outcome = 'eliminated';
-    else if (game.winner === p.gameRole) outcome = 'won';
-    else if (game.winner && game.winner !== 'draw') outcome = 'lost';
+    else if (p.infected) outcome = 'infected';
+    else if (playerWon) outcome = 'won';
+    else if (game.winner && game.winner !== 'draw' && game.winner !== 'none') outcome = 'lost';
 
     const normalizedStats = {
       ...(p.stats || {}),
+      infected: Boolean(p.infected),
+      initialGameRole: initialRole,
       capturesCount: Number(p.captures || p.stats?.capturesCount || 0),
       distanceMeters: Math.round(Number(p.distanceMeters || p.stats?.distanceM || p.stats?.distanceMeters || 0)),
       movingSeconds: Math.round(Number(p.stats?.movingSeconds || (p.stats?.movingMs || 0) / 1000)),
@@ -481,7 +489,7 @@ export function recordGameHistory(game, accountLookup) {
       game.name || game.id,
       p.userId,
       role,
-      p.gameRole || null,
+      initialRole,
       outcome,
       startedAt,
       finishedAt,

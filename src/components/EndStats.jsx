@@ -50,29 +50,30 @@ function formatSpeed(kmh) {
   return Number.isFinite(kmh) ? `${kmh.toFixed(1)} km/h` : '--';
 }
 
+function explicitCapturesOf(p) {
+  if (Number.isFinite(p?.captures)) return p.captures;
+  if (Number.isFinite(p?.capturesCount)) return p.capturesCount;
+  if (Number.isFinite(p?.stats?.capturesCount)) return p.stats.capturesCount;
+  return null;
+}
+
 function buildCapturesByUser(players) {
   const map = new Map();
-  const hasExplicit = players.some(
-    (p) => Number.isFinite(p?.captures) || Number.isFinite(p?.capturesCount) || Number.isFinite(p?.stats?.capturesCount)
-  );
-  if (hasExplicit) {
-    for (const p of players) {
-      const val = Number.isFinite(p?.captures)
-        ? p.captures
-        : Number.isFinite(p?.capturesCount)
-          ? p.capturesCount
-          : Number.isFinite(p?.stats?.capturesCount)
-            ? p.stats.capturesCount
-            : 0;
-      map.set(p.userId, val);
+  let hasAnyExplicit = false;
+  for (const p of players) {
+    const explicit = explicitCapturesOf(p);
+    if (explicit !== null) {
+      hasAnyExplicit = true;
+      map.set(p.userId, explicit);
+    } else {
+      map.set(p.userId, 0);
     }
-    return map;
   }
+  if (hasAnyExplicit) return map;
 
   // Repli si `captures` n'est pas sérialisé sur l'état de jeu : déduction via `capturedByName` si prénom unique.
   const huntersByFirstName = new Map();
   for (const p of players) {
-    map.set(p.userId, 0);
     if (p.gameRole === 'hunter' && p.firstName) {
       const list = huntersByFirstName.get(p.firstName) || [];
       list.push(p.userId);
@@ -100,13 +101,24 @@ function defaultOutcomeOf(p) {
     if (p.extracted) return 'Extrait (gagnant)';
     if (p.captured) return `Attrapé${p.capturedByName ? ` par ${p.capturedByName}` : ''}`;
     if (p.eliminated) return p.eliminationReason === 'zone' ? 'Éliminé (zone)' : 'Éliminé';
+    if (p.infected) return 'Contaminé';
     return 'Non extrait';
   }
   if (p.eliminated) return p.eliminationReason === 'zone' ? 'Éliminé (zone)' : 'Éliminé';
+  if (p.infected) return 'Contaminé';
   return 'En jeu';
 }
 
+function resolvePlayerOutcome(p, resolveOutcome) {
+  const raw = resolveOutcome(p);
+  if (p.infected && !p.eliminated && !p.extracted && raw === 'En jeu') {
+    return 'Contaminé';
+  }
+  return raw;
+}
+
 function statusBadgeClass(p) {
+  if (p.infected && !p.eliminated && !p.extracted) return 'badge-violet';
   if (p.extracted || (!p.eliminated && p.gameRole === 'hunter')) return 'badge-cyan';
   if (p.captured || p.eliminated) return 'badge-danger';
   return 'badge-muted';
@@ -237,7 +249,7 @@ export default function EndStats({ players = [], outcomeOf, tracesStatus, hidden
               const rank = idx + 1;
               const captures = capturesByUser.get(p.userId) || 0;
               const lives = livesOf(p);
-              const outcome = resolveOutcome(p);
+              const outcome = resolvePlayerOutcome(p, resolveOutcome);
               return (
                 <div
                   key={p.userId}
@@ -253,7 +265,12 @@ export default function EndStats({ players = [], outcomeOf, tracesStatus, hidden
                         <span className="truncate">{p.firstName} {p.lastName}</span>
                       </p>
                     </div>
-                    <span className={`badge shrink-0 ${statusBadgeClass(p)}`}>{outcome}</span>
+                    <div className="flex items-center gap-1 flex-wrap justify-end shrink-0">
+                      {p.infected && !/contaminé/i.test(outcome) && (
+                        <span className="badge badge-violet">Contaminé</span>
+                      )}
+                      <span className={`badge ${statusBadgeClass(p)}`}>{outcome}</span>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2 pt-1 border-t border-violet/15 text-xs">
@@ -299,6 +316,7 @@ export default function EndStats({ players = [], outcomeOf, tracesStatus, hidden
             {players.map((p) => {
               const st = p.stats || {};
               const lives = livesOf(p);
+              const outcome = resolvePlayerOutcome(p, resolveOutcome);
               return (
                 <tr key={p.userId} className="text-ink whitespace-nowrap">
                   <td className="sticky left-0 z-10 bg-panel py-2 pr-3 font-medium">
@@ -306,7 +324,11 @@ export default function EndStats({ players = [], outcomeOf, tracesStatus, hidden
                     {p.firstName} {p.lastName}
                   </td>
                   <td className="py-2 px-2">
-                    {p.gameRole === 'hunter' ? 'Chasseur' : 'Chassé'} • {resolveOutcome(p)}
+                    <span className="inline-flex items-center gap-1.5">
+                      <span>{p.gameRole === 'hunter' ? 'Chasseur' : 'Chassé'}</span>
+                      {p.infected && <span className="badge badge-violet">Contaminé</span>}
+                      {(!p.infected || !/contaminé/i.test(outcome)) && <span>• {outcome}</span>}
+                    </span>
                   </td>
                   <td className="py-2 px-2 font-tech">{capturesByUser.get(p.userId) || 0}</td>
                   <td className="py-2 px-2 font-tech">{lives !== null ? lives : '--'}</td>

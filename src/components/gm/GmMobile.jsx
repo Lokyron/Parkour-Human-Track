@@ -6,6 +6,7 @@ import {
   Clock,
   Eye,
   LifeBuoy,
+  LocateFixed,
   MapPin,
   Megaphone,
   Monitor,
@@ -14,6 +15,7 @@ import {
   Play,
   QrCode,
   Radar,
+  RefreshCw,
   RotateCcw,
   Search,
   Shrink,
@@ -53,6 +55,7 @@ export default function GmMobile({
   tracesStatus = 'idle',
   retryTraces,
   now = Date.now(),
+  gmPos = null,
   actions,
   onLeave,
   toggleViewport,
@@ -145,13 +148,41 @@ export default function GmMobile({
   }
 
   const { remainingGameMs, remainingPingMs, rallyRemainingMs, phaseLabel } = getGameTimers(game, now);
+  const resolvedGmPos = gmPos || game.gmPos || null;
+  const hasGmPos = Boolean(resolvedGmPos && Number.isFinite(resolvedGmPos.lat) && Number.isFinite(resolvedGmPos.lng));
   const canEditZone = game.status !== 'finished';
   const canPickReunion = canEditZone && game.settings?.reunionMode === 'manual';
+  const canSetReunionHere = canEditZone && (hasGmPos || game.settings?.reunionMode === 'gm');
+  const activeHunters = allPlayers.filter((p) => p.gameRole === 'hunter' && !p.eliminated && !p.extracted);
+  const readyHuntersCount = Number.isFinite(game.huntersReady)
+    ? game.huntersReady
+    : activeHunters.filter((p) => p.atRally).length;
+  const totalHuntersCount = Number.isFinite(game.huntersTotal)
+    ? game.huntersTotal
+    : activeHunters.length;
   const totalAlertCount = helpAlerts.length + techPausePlayers.length + activeUnreachable.length;
   const coloredPlayers = allPlayers.map((p, i) => ({ ...p, color: traceColor(i) }));
   const visibleTraces = game.revealed ? (traces || []).filter((t) => !hiddenTraces.has(t.userId)) : null;
   const missingAtReunion = game.reunionPoint ? allPlayers.filter((p) => p.connected && !p.atReunion) : [];
   const pingSec = game.settings?.pingIntervalSeconds || 180;
+
+  const rallyCard = game.status === 'running' && game.phase === 'rally' && (
+    <div className="panel border-cyan/50 bg-cyan/10 p-3 space-y-2">
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span className="font-semibold text-ink">Ralliement en cours</span>
+        <span className="font-tech text-cyan font-bold">
+          Chasseurs prêts : {readyHuntersCount} / {totalHuntersCount}
+        </span>
+      </div>
+      <button
+        type="button"
+        onClick={actions.startHuntNow}
+        className="btn-cyber btn-primary w-full min-h-[48px] text-xs font-bold"
+      >
+        <Play className="w-4 h-4" /> Lancer la chasse maintenant
+      </button>
+    </div>
+  );
 
   const endGameSection = game.status === 'finished' && (
     <section className="panel p-3 space-y-3">
@@ -372,6 +403,7 @@ export default function GmMobile({
 
             {game.status === 'running' && (
               <div className="space-y-2">
+                {rallyCard}
                 <button type="button" onClick={() => actions.forcePing()} className="btn-cyber btn-primary w-full min-h-[48px]">
                   <Radar className="w-4 h-4" /> Ping global immédiat
                 </button>
@@ -399,6 +431,18 @@ export default function GmMobile({
                     {pickMode === 'reunion' ? 'Touche la carte pour placer les retrouvailles...' : 'Point retrouvailles'}
                   </button>
                 )}
+                {canSetReunionHere && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPickMode(null);
+                      actions.setReunionHere(resolvedGmPos?.lat, resolvedGmPos?.lng);
+                    }}
+                    className="btn-cyber btn-ghost w-full min-h-[44px] text-xs"
+                  >
+                    <LocateFixed className="w-4 h-4 text-cyan" /> Retrouvailles sur ma position
+                  </button>
+                )}
               </div>
             )}
 
@@ -408,6 +452,7 @@ export default function GmMobile({
 
         {tab === 'players' && (
           <div className="space-y-3">
+            {rallyCard}
             <div className="relative">
               <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
               <input
@@ -447,6 +492,9 @@ export default function GmMobile({
                             {p.gameRole === 'hunted' ? 'Chassé' : 'Chasseur'}
                           </span>
                         )}
+                        {game.status === 'running' && game.phase === 'rally' && p.gameRole === 'hunter' && p.atRally && (
+                          <span className="badge badge-cyan">Prêt</span>
+                        )}
                         {!p.connected && <span className="badge badge-muted">Hors ligne</span>}
                         {p.eliminated && <span className="badge badge-muted">Éliminé</span>}
                         {p.extracted && <span className="badge badge-cyan">Extrait</span>}
@@ -483,17 +531,40 @@ export default function GmMobile({
                       )}
                       {game.status === 'running' && !p.extracted && (
                         p.eliminated ? (
-                          <button type="button" onClick={() => actions.reinstatePlayer(p.userId)} className="btn-cyber btn-primary min-h-[44px] text-xs col-span-2">
-                            <RotateCcw className="w-4 h-4" /> Réintégrer
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => actions.reinstatePlayer(p.userId, 'hunter')}
+                              className="btn-cyber btn-primary min-h-[44px] text-xs"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" /> Réintégrer Chasseur
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => actions.reinstatePlayer(p.userId, 'hunted')}
+                              className="btn-cyber btn-admin min-h-[44px] text-xs"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" /> Réintégrer Chassé
+                            </button>
+                          </>
                         ) : (
-                          <ConfirmButton
-                            onConfirm={() => actions.eliminatePlayer(p.userId)}
-                            confirmLabel="Confirmer l’élimination ?"
-                            className="btn-cyber btn-danger min-h-[44px] text-xs col-span-2"
-                          >
-                            <UserX className="w-4 h-4" /> Éliminer
-                          </ConfirmButton>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => actions.setPlayerRole(p.userId, p.gameRole === 'hunted' ? 'hunter' : 'hunted')}
+                              className="btn-cyber btn-ghost min-h-[44px] text-xs col-span-2"
+                            >
+                              <RefreshCw className="w-4 h-4 text-cyan" />
+                              {p.gameRole === 'hunted' ? 'Passer Chasseur' : 'Passer Chassé'}
+                            </button>
+                            <ConfirmButton
+                              onConfirm={() => actions.eliminatePlayer(p.userId)}
+                              confirmLabel="Confirmer l’élimination ?"
+                              className="btn-cyber btn-danger min-h-[44px] text-xs col-span-2"
+                            >
+                              <UserX className="w-4 h-4" /> Éliminer
+                            </ConfirmButton>
+                          </>
                         )
                       )}
                       {game.status === 'lobby' && (

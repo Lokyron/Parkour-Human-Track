@@ -28,6 +28,7 @@ export default function GmWorkspace({ gameId, user, onLeave }) {
     tracesStatus: gm.tracesStatus,
     retryTraces: gm.retryTraces,
     now: gm.now,
+    gmPos: gm.gmPos,
     actions: gm.actions,
     onLeave,
     toggleViewport: toggleMode,

@@ -21,3 +21,27 @@ services:
       - "${APP_PORT:-3001}:3001"
     volumes:
       - ./data:/app/data
+
+  # Service TURN optionnel pour relayer l'audio/vidéo WebRTC derrière un NAT strict.
+  # Démarrage : docker compose --profile turn up -d
+  coturn:
+    image: coturn/coturn:latest
+    container_name: parkour-human-track-coturn
+    profiles: ["turn"]
+    restart: unless-stopped
+    ports:
+      - "${TURN_PORT:-3478}:3478/tcp"
+      - "${TURN_PORT:-3478}:3478/udp"
+      - "49152-49252:49152-49252/udp"
+    command:
+      - -n
+      - --log-file=stdout
+      - --lt-cred-mech
+      - --fingerprint
+      - --no-multicast-peers
+      - --no-cli
+      - --realm=${TURN_REALM:-humantrack.local}
+      - --user=${TURN_USERNAME:-pht}:${TURN_CREDENTIAL:-changeme}
+      - --listening-port=3478
+      - --min-port=49152
+      - --max-port=49252

@@ -30,8 +30,11 @@ const CRITICAL_TYPES = new Set([
   'help',
   'game-start',
   'game-started',
+  'hunt-start',
   'game-end',
   'game-finished',
+  'infected',
+  'role-changed',
   'start',
   'end',
 ]);
@@ -46,13 +49,19 @@ const ALERT_STYLE = {
   help: { cls: 'fs-danger', border: 'border-danger/50', icon: LifeBuoy, accent: 'text-danger' },
   'game-start': { cls: 'fs-cyan', border: 'border-cyan/50', icon: Flag, accent: 'text-cyan' },
   'game-started': { cls: 'fs-cyan', border: 'border-cyan/50', icon: Flag, accent: 'text-cyan' },
+  'hunt-start': { cls: 'fs-danger', border: 'border-danger/50', icon: AlertTriangle, accent: 'text-danger' },
   'game-end': { cls: 'fs-violet', border: 'border-violet/50', icon: Flag, accent: 'text-violet' },
   'game-finished': { cls: 'fs-violet', border: 'border-violet/50', icon: Flag, accent: 'text-violet' },
+  infected: { cls: 'fs-danger', border: 'border-danger/50', icon: Skull, accent: 'text-danger' },
+  'role-changed': { cls: 'fs-violet', border: 'border-violet/50', icon: RotateCcw, accent: 'text-violet' },
   capture: { cls: 'fs-cyan', border: 'border-cyan/45', icon: AlertTriangle, accent: 'text-cyan' },
   reinstated: { cls: 'fs-cyan', border: 'border-cyan/45', icon: RotateCcw, accent: 'text-cyan' },
   'reinstated-other': { cls: 'fs-violet', border: 'border-violet/45', icon: RotateCcw, accent: 'text-violet' },
   'zone-shrink': { cls: 'fs-danger', border: 'border-danger/45', icon: Shrink, accent: 'text-danger' },
   'zone-changed': { cls: 'fs-violet', border: 'border-violet/45', icon: AlertTriangle, accent: 'text-violet' },
+  'zone-safe': { cls: 'fs-cyan', border: 'border-cyan/45', icon: Check, accent: 'text-cyan' },
+  'player-beacon': { cls: 'fs-cyan', border: 'border-cyan/45', icon: AlertTriangle, accent: 'text-cyan' },
+  'player-unreachable': { cls: 'fs-danger', border: 'border-danger/45', icon: AlertTriangle, accent: 'text-danger' },
   'gm-announce': { cls: 'fs-cyan', border: 'border-cyan/45', icon: Megaphone, accent: 'text-cyan' },
 };
 
@@ -102,16 +111,17 @@ export function AlertProvider({ children }) {
     if (alert.id && seenIdsRef.current.has(alert.id)) return;
     if (alert.id) seenIdsRef.current.add(alert.id);
 
-    if (isCriticalAlert(alert)) {
+    const critical = isCriticalAlert(alert);
+    unlockAudio();
+    buzz(alert.type || 'gm-announce', { critical });
+
+    if (critical) {
       setCriticalQueue((prev) => [...prev, alert]);
       return;
     }
 
     const key = alert.id || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const toast = { ...alert, _key: key };
-
-    unlockAudio();
-    buzz(alert.type || 'gm-announce', { critical: false });
 
     setToasts((prev) => {
       // On borne le nombre de toasts simultanés pour ne jamais masquer la carte en course.
@@ -147,8 +157,6 @@ export function AlertProvider({ children }) {
 
   useEffect(() => {
     if (!currentCritical) return;
-    unlockAudio();
-    buzz(currentCritical.type || 'gm-announce', { critical: true });
     ackBtnRef.current?.focus();
   }, [currentCritical]);
 
