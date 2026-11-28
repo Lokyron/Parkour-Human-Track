@@ -44,6 +44,7 @@ import GameMap from './GameMap.jsx';
 import SettingsPanel, { FeedbackToggle } from './SettingsPanel.jsx';
 import EndStats, { normalizeTraces, traceColor } from './EndStats.jsx';
 import QrScanner from './QrScanner.jsx';
+import JoinBriefingModal from './JoinBriefingModal.jsx';
 import { buzz, unlockAudio } from '../feedback.js';
 import { useAlerts } from './AlertProvider.jsx';
 
@@ -164,6 +165,14 @@ function formatCountdown(ms) {
   const m = Math.floor(totalSec / 60);
   const s = totalSec % 60;
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function readBriefed(gameId) {
+  try {
+    return typeof sessionStorage !== 'undefined' && sessionStorage.getItem('pht:briefing:' + gameId) === '1';
+  } catch {
+    return false;
+  }
 }
 
 function DrawerSheet({ title, onClose, children }) {
@@ -591,6 +600,7 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
   const [activeDrawer, setActiveDrawer] = useState(null); // 'gm' | 'players' | 'capture' | null
   const [showMyQr, setShowMyQr] = useState(false);
   const [showScanner, setShowScanner] = useState(false);
+  const [briefed, setBriefed] = useState(() => readBriefed(gameId));
   const [userInteracted, setUserInteracted] = useState(
     () => typeof navigator !== 'undefined' && Boolean(navigator.userActivation?.hasBeenActive)
   );
@@ -615,6 +625,10 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
   const isOrganizer = Boolean(game?.canManage);
   const meInGame = game?.players?.find((p) => p.userId === user.id);
   const gmUserId = game?.gmUserId || null;
+
+  useEffect(() => {
+    setBriefed(readBriefed(gameId));
+  }, [gameId]);
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);
@@ -2776,6 +2790,22 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
             </div>
           </div>
         </div>
+      )}
+
+      {game && game.status !== 'finished' && !isOrganizer && !briefed && (
+        <JoinBriefingModal
+          gameId={game.id}
+          gameMode={game.settings?.gameMode}
+          onAccept={() => {
+            try {
+              sessionStorage.setItem('pht:briefing:' + gameId, '1');
+            } catch {
+              // Stockage indisponible : la session courante reste débloquée
+            }
+            setBriefed(true);
+          }}
+          onBack={onLeave}
+        />
       )}
     </div>
   );

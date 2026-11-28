@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   AlertTriangle,
@@ -66,6 +66,15 @@ export default function GmDesktop({
   const [delegateTarget, setDelegateTarget] = useState(null);
   const [showInvite, setShowInvite] = useState(false);
   const [hiddenTraces, setHiddenTraces] = useState(() => new Set());
+  const [consoleTab, setConsoleTab] = useState(() => (game?.status === 'lobby' ? 'settings' : 'pilot'));
+  const prevStatusRef = useRef(game?.status ?? null);
+
+  useEffect(() => {
+    const nextStatus = game?.status ?? null;
+    if (!nextStatus || nextStatus === prevStatusRef.current) return;
+    prevStatusRef.current = nextStatus;
+    setConsoleTab(nextStatus === 'lobby' ? 'settings' : 'pilot');
+  }, [game?.status]);
 
   useEffect(() => {
     if (game?.zone?.radiusMeters) setZoneRadius(game.zone.radiusMeters);
@@ -149,6 +158,34 @@ export default function GmDesktop({
   const visibleTraces = game.revealed ? (traces || []).filter((t) => !hiddenTraces.has(t.userId)) : null;
   const missingAtReunion = game.reunionPoint ? players.filter((p) => p.connected && !p.atReunion) : [];
   const pingSec = game.settings?.pingIntervalSeconds || 180;
+  const connectedCount = players.filter((p) => p.connected).length;
+
+  const consoleBadge =
+    game.status === 'lobby'
+      ? { label: 'LOBBY', className: 'badge badge-violet' }
+      : game.status === 'finished'
+        ? { label: 'TERMINÉE', className: 'badge badge-muted' }
+        : game.phase === 'rally'
+          ? { label: 'RALLIEMENT', className: 'badge badge-cyan' }
+          : { label: 'EN CHASSE', className: 'badge badge-cyan' };
+
+  const pinnedAction =
+    game.status === 'lobby'
+      ? { label: 'Lancer la partie', icon: Play, onClick: actions.startGame }
+      : game.status === 'running' && game.phase === 'rally'
+        ? { label: 'Lancer la chasse maintenant', icon: Play, onClick: actions.startHuntNow }
+        : game.status === 'running'
+          ? { label: 'Ping global immédiat', icon: Radar, onClick: () => actions.forcePing() }
+          : game.status === 'finished' && !game.revealed
+            ? { label: 'Révéler les tracés', icon: Eye, onClick: actions.revealGame }
+            : null;
+  const PinnedIcon = pinnedAction?.icon || null;
+
+  const consoleTabs = [
+    { id: 'pilot', label: 'Pilotage' },
+    { id: 'settings', label: 'Réglages' },
+    { id: 'comms', label: 'Radio & Annonces' },
+  ];
 
   return (
     <div className="min-h-screen flex flex-col px-4 py-3 gap-3 max-w-[1600px] mx-auto">
@@ -309,7 +346,7 @@ export default function GmDesktop({
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-[1.3fr_1fr_1fr] gap-3 flex-1 min-h-0">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,0.95fr)_minmax(360px,400px)] gap-3 flex-1 min-h-0 items-stretch">
         {/* Panneau 1 : Carte haute visibilité */}
         <section className="panel p-3 flex flex-col gap-2.5 min-h-[460px] min-w-0 overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -508,187 +545,312 @@ export default function GmDesktop({
           </div>
         </section>
 
-        {/* Panneau 3 : Console de pilotage et communications */}
-        <section className="panel p-3 flex flex-col gap-3 overflow-y-auto overflow-x-hidden max-h-[78vh] min-w-0">
-          <h2 className="font-display text-xs font-semibold tracking-wider text-violet uppercase flex items-center gap-1.5">
-            <Monitor className="w-4 h-4 shrink-0" /> Console de commandement
-          </h2>
+        {/* Panneau 3 : Console de commandement (en-tête fixe, action épinglée, 3 onglets) */}
+        <aside
+          aria-label="Console de commandement"
+          className="panel flex flex-col overflow-hidden max-h-[78vh] min-h-0 min-w-0"
+        >
+          {/* En-tête fixe */}
+          <div className="shrink-0 px-3.5 pt-3.5 pb-2.5 border-b border-slate-400/15 bg-card/70 space-y-2.5 min-w-0">
+            <div className="flex items-center justify-between gap-2 min-w-0">
+              <h2 className="font-display text-xs font-semibold tracking-wider text-violet uppercase flex items-center gap-1.5 min-w-0">
+                <Monitor className="w-4 h-4 shrink-0" />
+                <span className="truncate">Console de commandement</span>
+              </h2>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {game.status === 'running' && game.paused && (
+                  <span className="badge border border-amber-500/50 bg-amber-500/15 text-amber-200">
+                    Pause
+                  </span>
+                )}
+                <span className={consoleBadge.className}>{consoleBadge.label}</span>
+              </div>
+            </div>
 
-          {game.status === 'lobby' && (
-            <div className="space-y-3 min-w-0">
-              <button type="button" onClick={actions.startGame} className="btn-cyber btn-primary w-full min-h-[44px]">
-                <Play className="w-4 h-4" /> Lancer la partie
+            <nav
+              role="tablist"
+              aria-label="Sections de la console de commandement"
+              className="grid grid-cols-3 gap-1.5 rounded-xl bg-deep/90 p-1 border border-slate-400/20"
+            >
+              {consoleTabs.map((t) => {
+                const active = consoleTab === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setConsoleTab(t.id)}
+                    className={`min-h-[36px] px-1.5 py-1 rounded-lg text-[11px] font-semibold leading-tight text-center min-w-0 transition cursor-pointer ${
+                      active
+                        ? 'bg-cyan/15 text-cyan border border-cyan/35'
+                        : 'text-muted hover:text-ink border border-transparent'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+
+          {/* Action principale épinglée */}
+          {pinnedAction && PinnedIcon && (
+            <div className="shrink-0 px-3.5 py-2.5 border-b border-slate-400/15 bg-cyan/5">
+              <button
+                type="button"
+                onClick={pinnedAction.onClick}
+                className="btn-cyber btn-primary w-full min-h-[44px] text-xs font-bold"
+              >
+                <PinnedIcon className="w-4 h-4 shrink-0" />
+                {pinnedAction.label}
               </button>
-              <SettingsPanel
-                game={game}
-                editable={true}
-                compact={true}
-                onUpdate={(patch) => actions.updateSettings(patch)}
-                onSetZone={(zone, pendingRadius) => {
-                  if (pendingRadius) setZoneRadius(pendingRadius);
-                  if (zone) actions.setZone(zone);
-                }}
-                pickMode={pickMode}
-                setPickMode={setPickMode}
-              />
             </div>
           )}
 
-          {game.status === 'running' && (
-            <div className="space-y-2.5">
-              {game.phase === 'rally' && (
-                <div className="card-sub border border-cyan/50 bg-cyan/10 p-3 space-y-2">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-semibold text-ink">Ralliement en cours</span>
-                    <span className="font-tech text-cyan font-bold">
-                      Chasseurs prêts : {readyHuntersCount} / {totalHuntersCount}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={actions.startHuntNow}
-                    className="btn-cyber btn-primary w-full min-h-[44px] text-xs font-bold"
-                  >
-                    <Play className="w-4 h-4" /> Lancer la chasse maintenant
-                  </button>
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-2">
-                <button type="button" onClick={() => actions.forcePing()} className="btn-cyber btn-primary min-h-[44px] text-xs">
-                  <Radar className="w-4 h-4" /> Ping global
-                </button>
-                <button type="button" onClick={actions.shrinkZone} className="btn-cyber btn-admin min-h-[44px] text-xs">
-                  <Shrink className="w-4 h-4" /> Réduire la zone
-                </button>
-                <button
-                  type="button"
-                  onClick={game.paused ? actions.resumeGame : actions.pauseGame}
-                  className={`btn-cyber min-h-[44px] text-xs ${game.paused ? 'btn-primary' : 'btn-ghost'}`}
-                >
-                  {game.paused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
-                  {game.paused ? 'Reprendre la partie' : 'Pause globale'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => actions.liveTune({ deltaMinutes: 5 })}
-                  className="btn-cyber btn-ghost min-h-[44px] text-xs"
-                >
-                  <Clock className="w-4 h-4 text-cyan" /> +5 min
-                </button>
-              </div>
-
-              <div className="card-sub p-2.5 space-y-2">
-                <div className="flex items-center justify-between text-[11px] text-muted">
-                  <span className="font-medium text-ink">Ajustement en direct (Live Tuning)</span>
-                  <span className="font-tech text-cyan">Ping : {pingSec} s</span>
-                </div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => actions.liveTune({ deltaMinutes: -5 })}
-                    className="btn-cyber btn-ghost min-h-[36px] text-[11px]"
-                  >
-                    -5 min
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => actions.liveTune({ pingIntervalSeconds: Math.max(15, pingSec - 30) })}
-                    className="btn-cyber btn-ghost min-h-[36px] text-[11px]"
-                  >
-                    Ping -30 s
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => actions.liveTune({ pingIntervalSeconds: Math.min(3600, pingSec + 30) })}
-                    className="btn-cyber btn-ghost min-h-[36px] text-[11px]"
-                  >
-                    Ping +30 s
-                  </button>
-                </div>
-              </div>
-
-              <div className="pt-2.5 border-t border-danger/25">
-                <ConfirmButton
-                  onConfirm={actions.finishGame}
-                  confirmLabel="Confirmer l’arrêt ?"
-                  className="btn-cyber btn-danger w-full min-h-[44px] text-xs"
-                >
-                  <Square className="w-4 h-4" /> Arrêter la partie
-                </ConfirmButton>
-              </div>
-            </div>
-          )}
-
-          {game.status === 'finished' && (
-            <div className="card-sub p-3 space-y-2.5">
-              <div className="flex items-center gap-2">
-                <Trophy className="w-4 h-4 text-cyan shrink-0" />
-                <div>
-                  <p className="text-xs font-bold text-ink">{winnerLabelOf(game)}</p>
-                  {game.winReason && <p className="text-[11px] text-muted">{game.winReason}</p>}
-                </div>
-              </div>
-              {!game.revealed && (
-                <>
-                  {game.reunionPoint && (
+          {/* Contenu scrollable de l'onglet actif */}
+          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-3.5 flex flex-col gap-3 min-w-0">
+            {consoleTab === 'pilot' && (
+              <div role="tabpanel" className="flex flex-col gap-3 flex-1 min-w-0">
+                {game.status === 'lobby' && (
+                  <div className="card-sub p-3 space-y-2 min-w-0">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-ink">En attente de lancement</span>
+                      <span className="font-tech text-cyan font-bold shrink-0">
+                        {connectedCount} connecté(s)
+                      </span>
+                    </div>
                     <p className="text-[11px] text-muted">
-                      {missingAtReunion.length > 0
-                        ? `Retrouvailles : ${missingAtReunion.length} joueur(s) encore en route.`
-                        : 'Tout le monde est arrivé au point de retrouvailles.'}
+                      {game.zone
+                        ? `Terrain prêt (rayon ${Math.round(game.zone.radiusMeters)} m).`
+                        : 'Place le centre du terrain sur la carte avant de lancer.'}
                     </p>
-                  )}
-                  <button type="button" onClick={actions.revealGame} className="btn-cyber btn-primary w-full min-h-[44px] text-xs">
-                    <Eye className="w-4 h-4" /> Révéler les tracés
-                  </button>
-                </>
-              )}
-            </div>
-          )}
-
-          <form onSubmit={handleAnnounce} className="card-sub p-3 space-y-2">
-            <div className="flex items-center gap-1.5 text-xs font-medium text-ink">
-              <Megaphone className="w-3.5 h-3.5 text-cyan" /> Annonce aux joueurs
-            </div>
-            <input
-              type="text"
-              value={announceTitle}
-              onChange={(e) => setAnnounceTitle(e.target.value)}
-              placeholder="Titre (optionnel)"
-              maxLength={80}
-              className="neon-input w-full text-xs"
-            />
-            <textarea
-              value={announceBody}
-              onChange={(e) => setAnnounceBody(e.target.value)}
-              placeholder="Message à diffuser à tous les participants..."
-              rows={2}
-              maxLength={400}
-              className="neon-input w-full text-xs"
-            />
-            <button type="submit" className="btn-cyber btn-ghost w-full min-h-[44px] text-xs">
-              Diffuser l’annonce
-            </button>
-          </form>
-
-          {Array.isArray(game.alertsSummary) && game.alertsSummary.length > 0 && (
-            <div className="card-sub p-3 space-y-2">
-              <p className="text-xs font-medium text-ink">Accusés de réception</p>
-              <div className="space-y-1.5 max-h-36 overflow-y-auto">
-                {game.alertsSummary.slice(-5).reverse().map((a) => (
-                  <div key={a.id} className="flex items-center justify-between text-[11px] text-muted">
-                    <span className="truncate pr-2">{a.title}</span>
-                    <span className="font-tech text-cyan shrink-0">
-                      {a.ackedUserIds.length}/{a.targetsCount}
-                    </span>
+                    <p className="text-[11px] text-muted">
+                      Ajuste les paramètres dans <strong className="text-ink">Réglages</strong> puis appuie sur{' '}
+                      <strong className="text-cyan">Lancer la partie</strong> ci-dessus.
+                    </p>
                   </div>
-                ))}
-              </div>
-            </div>
-          )}
+                )}
 
-          {commsSlot}
-        </section>
+                {game.status === 'running' && (
+                  <>
+                    {game.phase === 'rally' && (
+                      <div className="card-sub p-3 space-y-1.5 border border-cyan/45 bg-cyan/10 min-w-0">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-ink">Ralliement en cours</span>
+                          <span className="font-tech text-cyan font-bold shrink-0">
+                            {readyHuntersCount} / {totalHuntersCount} prêts
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-muted">
+                          Tu peux lancer la chasse dès que tout le monde est en place.
+                        </p>
+                      </div>
+                    )}
+
+                    <div className="card-sub p-3 space-y-2.5 min-w-0">
+                      <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                        Actions rapides
+                      </h3>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => actions.forcePing()}
+                          className="btn-cyber btn-ghost min-h-[44px] px-2.5 text-xs"
+                        >
+                          <Radar className="w-4 h-4 text-cyan shrink-0" /> Ping global
+                        </button>
+                        <button
+                          type="button"
+                          onClick={actions.shrinkZone}
+                          className="btn-cyber btn-ghost min-h-[44px] px-2.5 text-xs"
+                        >
+                          <Shrink className="w-4 h-4 text-violet shrink-0" /> Réduire la zone
+                        </button>
+                        <button
+                          type="button"
+                          onClick={game.paused ? actions.resumeGame : actions.pauseGame}
+                          className={`btn-cyber min-h-[44px] px-2.5 text-xs ${game.paused ? 'btn-primary' : 'btn-ghost'}`}
+                        >
+                          {game.paused ? (
+                            <Play className="w-4 h-4 shrink-0" />
+                          ) : (
+                            <Pause className="w-4 h-4 text-amber-300 shrink-0" />
+                          )}
+                          {game.paused ? 'Reprendre' : 'Pause globale'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => actions.liveTune({ deltaMinutes: 5 })}
+                          className="btn-cyber btn-ghost min-h-[44px] px-2.5 text-xs"
+                        >
+                          <Clock className="w-4 h-4 text-cyan shrink-0" /> +5 min
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="card-sub p-3 space-y-2.5 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                          Ajustement en direct
+                        </h3>
+                        <span className="font-tech text-xs text-cyan shrink-0">Ping : {pingSec} s</span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => actions.liveTune({ deltaMinutes: -5 })}
+                          className="btn-cyber btn-ghost min-h-[40px] px-2 text-xs"
+                        >
+                          -5 min
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => actions.liveTune({ pingIntervalSeconds: Math.max(15, pingSec - 30) })}
+                          className="btn-cyber btn-ghost min-h-[40px] px-2 text-xs"
+                        >
+                          Ping -30 s
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => actions.liveTune({ pingIntervalSeconds: Math.min(3600, pingSec + 30) })}
+                          className="btn-cyber btn-ghost min-h-[40px] px-2 text-xs"
+                        >
+                          Ping +30 s
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="card-sub p-3 space-y-2.5 border border-danger/35 mt-auto min-w-0">
+                      <h3 className="text-[11px] font-bold uppercase tracking-wider text-rose-300">
+                        Zone critique
+                      </h3>
+                      <ConfirmButton
+                        onConfirm={actions.finishGame}
+                        confirmLabel="Confirmer l’arrêt ?"
+                        className="btn-cyber btn-danger w-full min-h-[44px] text-xs"
+                      >
+                        <Square className="w-4 h-4 shrink-0" /> Arrêter la partie
+                      </ConfirmButton>
+                    </div>
+                  </>
+                )}
+
+                {game.status === 'finished' && (
+                  <div className="card-sub p-3 space-y-2.5 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <Trophy className="w-4 h-4 text-cyan shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-ink">{winnerLabelOf(game)}</p>
+                        {game.winReason && <p className="text-[11px] text-muted">{game.winReason}</p>}
+                      </div>
+                    </div>
+                    {!game.revealed && game.reunionPoint && (
+                      <p className="text-[11px] text-muted">
+                        {missingAtReunion.length > 0
+                          ? `Retrouvailles : ${missingAtReunion.length} joueur(s) encore en route.`
+                          : 'Tout le monde est arrivé au point de retrouvailles.'}
+                      </p>
+                    )}
+                    {game.revealed && (
+                      <p className="text-[11px] text-cyan">
+                        Les tracés et le classement détaillé sont affichés ci-dessous.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {consoleTab === 'settings' && (
+              <div role="tabpanel" className="space-y-3 min-w-0">
+                {game.status !== 'lobby' && (
+                  <div className="card-sub p-2.5 text-[11px] text-muted border border-violet/25">
+                    {game.status === 'running'
+                      ? 'Partie en cours — les réglages généraux sont en lecture seule. Utilise Pilotage pour le réglage en direct.'
+                      : 'Partie terminée — réglages en lecture seule.'}
+                  </div>
+                )}
+                <SettingsPanel
+                  game={game}
+                  editable={game.status === 'lobby'}
+                  compact={true}
+                  onUpdate={(patch) => actions.updateSettings(patch)}
+                  onSetZone={(zone, pendingRadius) => {
+                    if (pendingRadius) setZoneRadius(pendingRadius);
+                    if (zone) actions.setZone(zone);
+                  }}
+                  pickMode={pickMode}
+                  setPickMode={setPickMode}
+                />
+              </div>
+            )}
+
+            {consoleTab === 'comms' && (
+              <div role="tabpanel" className="space-y-3 min-w-0">
+                {commsSlot && <div className="min-w-0">{commsSlot}</div>}
+
+                <form onSubmit={handleAnnounce} className="card-sub p-3 space-y-2.5 min-w-0">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                    <Megaphone className="w-3.5 h-3.5 text-cyan shrink-0" /> Annonce aux joueurs
+                  </div>
+                  <div className="space-y-1 min-w-0">
+                    <label htmlFor="gm-announce-title" className="block text-[11px] font-medium text-muted">
+                      Titre (optionnel)
+                    </label>
+                    <input
+                      id="gm-announce-title"
+                      type="text"
+                      value={announceTitle}
+                      onChange={(e) => setAnnounceTitle(e.target.value)}
+                      placeholder="Ex : Traversée de route"
+                      maxLength={80}
+                      className="neon-input w-full min-w-0 box-border text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1 min-w-0">
+                    <label htmlFor="gm-announce-body" className="block text-[11px] font-medium text-muted">
+                      Message
+                    </label>
+                    <textarea
+                      id="gm-announce-body"
+                      value={announceBody}
+                      onChange={(e) => setAnnounceBody(e.target.value)}
+                      placeholder="Message à diffuser à tous les participants..."
+                      rows={2}
+                      maxLength={400}
+                      className="neon-input w-full min-w-0 box-border text-xs"
+                    />
+                  </div>
+                  <button type="submit" className="btn-cyber btn-ghost w-full min-h-[44px] text-xs">
+                    <Megaphone className="w-3.5 h-3.5 text-cyan shrink-0" /> Diffuser l’annonce
+                  </button>
+                </form>
+
+                <div className="card-sub p-3 space-y-2 min-w-0">
+                  <p className="text-xs font-semibold text-ink">Accusés de réception</p>
+                  {Array.isArray(game.alertsSummary) && game.alertsSummary.length > 0 ? (
+                    <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                      {game.alertsSummary.slice(-5).reverse().map((a) => (
+                        <div
+                          key={a.id}
+                          className="flex items-center justify-between gap-2 text-[11px] text-muted px-2 py-1.5 rounded-lg bg-white/[0.03] min-w-0"
+                        >
+                          <span className="truncate min-w-0">{a.title}</span>
+                          <span className="font-tech text-cyan font-bold shrink-0">
+                            {a.ackedUserIds.length}/{a.targetsCount}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-muted">Aucune annonce diffusée pour le moment.</p>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </aside>
       </div>
 
       {game.status === 'finished' && game.revealed && (

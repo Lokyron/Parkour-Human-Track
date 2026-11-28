@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Parkour Human Track — Maquette Console GM (PC)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Orbitron:wght@700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #05050d;
+      --panel: #0c0f1f;
+      --sub: #131830;
+      --border: rgba(168, 85, 247, 0.28);
+      --border-cyan: rgba(0, 229, 255, 0.35);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --cyan: #00e5ff;
+      --violet: #a855f7;
+      --danger: #e11d48;
+      --amber: #f59e0b;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at 15% 0%, rgba(0, 229, 255, 0.08), transparent 45%),
+        radial-gradient(circle at 85% 100%, rgba(168, 85, 247, 0.08), transparent 45%),
+        var(--bg);
+      color: var(--text);
+      font-family: 'Space Grotesk', system-ui, sans-serif;
+      font-size: 13px;
+      padding: 16px;
+    }
+    .font-display { font-family: 'Orbitron', sans-serif; }
+    .font-mono { font-family: 'JetBrains Mono', monospace; }
+
+    /* Top bar preview */
+    .gm-topbar {
+      max-width: 1440px;
+      margin: 0 auto 14px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 12px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .gm-topbar h1 { margin: 0; font-size: 16px; color: #fff; }
+    .gm-sub { font-size: 12px; color: var(--cyan); }
+
+    .state-switcher {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .pill-btn {
+      min-height: 38px;
+      padding: 6px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .pill-btn.active {
+      background: var(--cyan);
+      color: #05050d;
+      border-color: var(--cyan);
+    }
+
+    /* 3-Column GM Desktop Grid */
+    .gm-grid {
+      max-width: 1440px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 1.55fr 0.95fr 400px;
+      gap: 14px;
+      align-items: stretch;
+      height: calc(100vh - 108px);
+      min-height: 640px;
+    }
+    @media (max-width: 1180px) {
+      .gm-grid {
+        grid-template-columns: 1fr 380px;
+        height: auto;
+      }
+      .col-players { display: none; }
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    /* Simulated Map & Players Columns */
+    .map-placeholder {
+      flex: 1;
+      border-radius: 12px;
+      border: 1px solid var(--border-cyan);
+      background:
+        radial-gradient(circle at 50% 50%, rgba(0, 229, 255, 0.14) 0%, rgba(0, 229, 255, 0.04) 40%, transparent 41%),
+        linear-gradient(rgba(148, 163, 184, 0.07) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(148, 163, 184, 0.07) 1px, transparent 1px),
+        #09131f;
+      background-size: 100% 100%, 34px 34px, 34px 34px, 100% 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .player-card {
+      background: var(--sub);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* === COLONNE DROITE : NOUVELLE CONSOLE DE COMMANDEMENT === */
+    .console-col {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    .console-header {
+      padding: 14px 14px 10px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      background: rgba(19, 24, 48, 0.7);
+    }
+
+    .console-title-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .console-title-row h2 {
+      margin: 0;
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #d8b4fe;
+    }
+    .status-pill {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(0, 229, 255, 0.14);
+      border: 1px solid rgba(0, 229, 255, 0.4);
+      color: var(--cyan);
+    }
+
+    /* Segmented Tabs inside Console */
+    .console-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      background: #070914;
+      padding: 4px;
+      border-radius: 12px;
+      border: 1px solid rgba(148, 163, 184, 0.18);
+    }
+    .ctab {
+      min-height: 36px;
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .ctab.active {
+      background: rgba(0, 229, 255, 0.18);
+      color: var(--cyan);
+    }
+
+    /* Pinned Primary Action */
+    .pinned-cta-bar {
+      padding: 10px 14px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+      background: rgba(0, 229, 255, 0.04);
+    }
+
+    .btn-primary {
+      width: 100%;
+      min-height: 44px;
+      border: none;
+      border-radius: 11px;
+      background: linear-gradient(135deg, #00e5ff, #38bdf8);
+      color: #05050d;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .btn-secondary {
+      min-height: 42px;
+      padding: 0 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .btn-secondary.active {
+      background: rgba(0, 229, 255, 0.18);
+      border-color: var(--cyan);
+      color: var(--cyan);
+    }
+    .btn-danger {
+      width: 100%;
+      min-height: 44px;
+      border: none;
+      border-radius: 11px;
+      background: linear-gradient(135deg, #e11d48, #be123c);
+      color: #fff;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    /* Scrollable Tab Content (clean, never overflowing) */
+    .console-body {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .tab-pane { display: none; flex-direction: column; gap: 12px; }
+    .tab-pane.active { display: flex; }
+
+    .sub-box {
+      background: var(--sub);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      border-radius: 12px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+    }
+    .sub-box h3 {
+      margin: 0;
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #cbd5e1;
+    }
+
+    /* 1-column strict fields so inputs NEVER overflow */
+    .field-row {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      min-width: 0;
+    }
+    .field-row label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .field-inline {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      min-width: 0;
+    }
+    .input-clean {
+      width: 100%;
+      min-width: 0;
+      min-height: 40px;
+      padding: 8px 10px;
+      border-radius: 9px;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      background: #070914;
+      color: #fff;
+      font-family: inherit;
+      font-size: 13px;
+    }
+    textarea.input-clean {
+      min-height: 68px;
+      resize: vertical;
+    }
+    .choice-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+    .choice-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+
+    .ack-item {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.03);
+    }
+  </style>
+</head>
+<body>
+
+  <header class="gm-topbar">
+    <div>
+      <h1 class="font-display">CHASSE PARC DE SCEAUX <span class="gm-sub font-mono">#XK92 • GM</span></h1>
+      <span style="font-size:12px; color:var(--muted);">Maquette Console de Commandement PC (sans chevauchement ni débordement)</span>
+    </div>
+    <div class="state-switcher">
+      <button type="button" class="pill-btn active" data-state="lobby">État : Lobby</button>
+      <button type="button" class="pill-btn" data-state="rally">État : Ralliement</button>
+      <button type="button" class="pill-btn" data-state="running">État : En chasse</button>
+    </div>
+  </header>
+
+  <main class="gm-grid">
+    <!-- Colonne 1 : Carte -->
+    <section class="panel">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong class="font-display" style="font-size:12px; color:var(--cyan);">CARTE TACTIQUE</strong>
+        <span style="font-size:12px; color:var(--muted);">Zone 350 m • 6 joueurs</span>
+      </div>
+      <div class="map-placeholder">Carte Leaflet + Zone + Marqueurs (Colonne 1)</div>
+    </section>
+
+    <!-- Colonne 2 : Joueurs -->
+    <section class="panel col-players">
+      <strong class="font-display" style="font-size:12px;">JOUEURS (6)</strong>
+      <div class="player-card">
+        <div><strong>Lucas</strong><div style="font-size:11px; color:var(--muted);">GPS actif • 2 vies</div></div>
+        <span style="font-size:11px; color:#fda4af; font-weight:700;">Chassé</span>
+      </div>
+      <div class="player-card">
+        <div><strong>Emma</strong><div style="font-size:11px; color:var(--muted);">GPS actif • Prête</div></div>
+        <span style="font-size:11px; color:var(--cyan); font-weight:700;">Chasseur</span>
+      </div>
+      <div class="player-card">
+        <div><strong>Noah</strong><div style="font-size:11px; color:var(--muted);">GPS actif • En route</div></div>
+        <span style="font-size:11px; color:var(--cyan); font-weight:700;">Chasseur</span>
+      </div>
+    </section>
+
+    <!-- Colonne 3 : NOUVELLE CONSOLE DE COMMANDEMENT -->
+    <aside class="console-col" aria-label="Console de commandement">
+      <div class="console-header">
+        <div class="console-title-row">
+          <h2 class="font-display">Console de commandement</h2>
+          <span class="status-pill" id="statePill">LOBBY</span>
+        </div>
+
+        <nav class="console-tabs" role="tablist">
+          <button type="button" class="ctab active" data-ctab="pilot">Pilotage</button>
+          <button type="button" class="ctab" data-ctab="settings">Réglages</button>
+          <button type="button" class="ctab" data-ctab="comms">Radio &amp; Annonces</button>
+        </nav>
+      </div>
+
+      <!-- Action principale toujours visible selon la phase -->
+      <div class="pinned-cta-bar" id="pinnedBar">
+        <button type="button" class="btn-primary" id="pinnedBtn">▶ Lancer la partie</button>
+      </div>
+
+      <div class="console-body">
+        <!-- ONGLET 1 : PILOTAGE -->
+        <div class="tab-pane active" id="pane-pilot">
+          <div class="sub-box" id="rallyStatusBox" style="display:none; border-color:rgba(0,229,255,0.45); background:rgba(0,229,255,0.08);">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong>Ralliement en cours</strong>
+              <span class="font-mono" style="color:var(--cyan); font-weight:700;">2 / 4 prêts</span>
+            </div>
+            <span style="font-size:12px; color:var(--muted);">Tu peux lancer la chasse dès que tout le monde est en place.</span>
+          </div>
+
+          <div class="sub-box">
+            <h3>Actions rapides</h3>
+            <div class="grid-2">
+              <button type="button" class="btn-secondary">📡 Ping global</button>
+              <button type="button" class="btn-secondary">📉 Réduire zone</button>
+              <button type="button" class="btn-secondary">⏸ Pause globale</button>
+              <button type="button" class="btn-secondary">⏱ +5 min</button>
+            </div>
+          </div>
+
+          <div class="sub-box">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <h3 style="margin:0;">Ajustement en direct</h3>
+              <span class="font-mono" style="font-size:12px; color:var(--cyan);">Ping : 180 s</span>
+            </div>
+            <div class="grid-3">
+              <button type="button" class="btn-secondary">-5 min</button>
+              <button type="button" class="btn-secondary">Ping -30 s</button>
+              <button type="button" class="btn-secondary">Ping +30 s</button>
+            </div>
+          </div>
+
+          <div class="sub-box" style="border-color:rgba(225,29,72,0.35);">
+            <h3 style="color:#fda4af;">Zone critique</h3>
+            <button type="button" class="btn-danger" id="stopGameBtn">■ Arrêter la partie</button>
+          </div>
+        </div>
+
+        <!-- ONGLET 2 : RÉGLAGES (1 colonne stricte, zéro débordement) -->
+        <div class="tab-pane" id="pane-settings">
+          <div class="sub-box">
+            <h3>Mode &amp; Rôles</h3>
+            <div class="field-row">
+              <label>Mode de jeu</label>
+              <div class="choice-2">
+                <button type="button" class="btn-secondary active">Classique</button>
+                <button type="button" class="btn-secondary">Zombie</button>
+              </div>
+            </div>
+            <div class="field-inline">
+              <div class="field-row">
+                <label for="f-hunted">Chassés</label>
+                <input id="f-hunted" class="input-clean font-mono" type="number" value="1" />
+              </div>
+              <div class="field-row">
+                <label for="f-duration">Durée (min)</label>
+                <input id="f-duration" class="input-clean font-mono" type="number" value="30" />
+              </div>
+            </div>
+          </div>
+
+          <div class="sub-box">
+            <h3>Terrain &amp; Frôlement</h3>
+            <div class="field-inline">
+              <div class="field-row">
+                <label for="f-radius">Rayon (m)</label>
+                <input id="f-radius" class="input-clean font-mono" type="number" value="350" />
+              </div>
+              <div class="field-row">
+                <label for="f-nearmiss">Frôlement (m)</label>
+                <input id="f-nearmiss" class="input-clean font-mono" type="number" value="5" />
+              </div>
+            </div>
+            <button type="button" class="btn-secondary" style="width:100%;">📍 Placer le centre sur la carte</button>
+          </div>
+
+          <div class="sub-box">
+            <h3>Ralliement &amp; Retrouvailles</h3>
+            <div class="field-row">
+              <label>Ralliement chasseurs</label>
+              <div class="choice-2">
+                <button type="button" class="btn-secondary active">Point commun</button>
+                <button type="button" class="btn-secondary">Points séparés</button>
+              </div>
+            </div>
+            <div class="field-row">
+              <label>Point de retrouvailles</label>
+              <div class="choice-3">
+                <button type="button" class="btn-secondary">Aléatoire</button>
+                <button type="button" class="btn-secondary">Manuel</button>
+                <button type="button" class="btn-secondary active">Pos. GM</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ONGLET 3 : RADIO & ANNONCES -->
+        <div class="tab-pane" id="pane-comms">
+          <div class="sub-box" style="border-color:rgba(0,229,255,0.35);">
+            <h3>Radio WebRTC (Décompte en direct)</h3>
+            <div class="grid-2">
+              <button type="button" class="btn-primary" style="min-height:42px;">🎙️ Parler à tous</button>
+              <button type="button" class="btn-danger" style="min-height:42px;">📵 Raccrocher</button>
+            </div>
+            <span style="font-size:12px; color:var(--muted);">Les joueurs connectés en écoute entendent tes consignes et décomptes en direct.</span>
+          </div>
+
+          <div class="sub-box">
+            <h3>Annonce aux joueurs</h3>
+            <div class="field-row">
+              <label for="ann-title">Titre (optionnel)</label>
+              <input id="ann-title" class="input-clean" type="text" placeholder="Ex : Traversée de route" />
+            </div>
+            <div class="field-row">
+              <label for="ann-body">Message</label>
+              <textarea id="ann-body" class="input-clean" placeholder="Message à diffuser à tous les participants..."></textarea>
+            </div>
+            <button type="button" class="btn-secondary" style="width:100%;">📢 Diffuser l’annonce</button>
+          </div>
+
+          <div class="sub-box">
+            <h3>Accusés de réception</h3>
+            <div class="ack-item"><span>La chasse commence !</span><strong class="font-mono" style="color:var(--cyan);">6 / 6</strong></div>
+            <div class="ack-item"><span>Réduction de zone</span><strong class="font-mono" style="color:var(--cyan);">5 / 6</strong></div>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <script>
+    const ctabs = document.querySelectorAll('.ctab');
+    const panes = document.querySelectorAll('.tab-pane');
+    function openTab(id) {
+      ctabs.forEach(t => t.classList.toggle('active', t.dataset.ctab === id));
+      panes.forEach(p => p.classList.toggle('active', p.id === 'pane-' + id));
+    }
+    ctabs.forEach(t => t.addEventListener('click', () => openTab(t.dataset.ctab)));
+
+    const stateBtns = document.querySelectorAll('[data-state]');
+    const statePill = document.getElementById('statePill');
+    const pinnedBtn = document.getElementById('pinnedBtn');
+    const rallyBox = document.getElementById('rallyStatusBox');
+
+    stateBtns.forEach(b => b.addEventListener('click', () => {
+      stateBtns.forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      const st = b.dataset.state;
+      rallyBox.style.display = st === 'rally' ? 'flex' : 'none';
+      if (st === 'lobby') {
+        statePill.textContent = 'LOBBY';
+        pinnedBtn.textContent = '▶ Lancer la partie';
+        openTab('settings');
+      } else if (st === 'rally') {
+        statePill.textContent = 'RALLIEMENT';
+        pinnedBtn.textContent = '⚡ Lancer la chasse maintenant';
+        openTab('pilot');
+      } else {
+        statePill.textContent = 'EN CHASSE • 18:42';
+        pinnedBtn.textContent = '📡 Ping global immédiat';
+        openTab('pilot');
+      }
+    }));
+
+    const stopBtn = document.getElementById('stopGameBtn');
+    let armed = false;
+    stopBtn.addEventListener('click', () => {
+      if (!armed) {
+        armed = true;
+        stopBtn.textContent = 'Confirmer l’arrêt ?';
+        setTimeout(() => { armed = false; stopBtn.textContent = '■ Arrêter la partie'; }, 3000);
+      } else {
+        armed = false;
+        stopBtn.textContent = 'Partie arrêtée ✓';
+      }
+    });
+  </script>
+</body>
+</html>
