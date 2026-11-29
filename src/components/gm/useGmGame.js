@@ -206,6 +206,40 @@ export function winnerLabelOf(game) {
   return 'Partie terminée';
 }
 
+// Catalogue des boosts & malus posables manuellement par le Game Master en cours de partie.
+export const BOOST_ITEMS = [
+  { kind: 'ghost', label: 'Fantôme', emoji: '👻', category: 'bonus', hint: 'Invisible aux prochains pings' },
+  { kind: 'decoy', label: 'Leurre', emoji: '🎭', category: 'bonus', hint: 'Pose une fausse position' },
+  { kind: 'radar_reverse', label: 'Radar inversé', emoji: '📡', category: 'bonus', hint: 'Révèle les adversaires' },
+  { kind: 'zone_shield', label: 'Bouclier zone', emoji: '🛡️', category: 'bonus', hint: 'Protège hors zone' },
+  { kind: 'quick_scan', label: 'Scan rapide', emoji: '🔍', category: 'bonus', hint: 'Scan immédiat' },
+  { kind: 'compass', label: 'Boussole', emoji: '🧭', category: 'bonus', hint: 'Indique la direction cible' },
+  { kind: 'spotlight', label: 'Projecteur', emoji: '🔦', category: 'malus', hint: 'Expose la position en direct' },
+  { kind: 'blackout', label: 'Blackout', emoji: '🌑', category: 'malus', hint: 'Brouille la carte' },
+  { kind: 'siren', label: 'Sirène', emoji: '🚨', category: 'malus', hint: 'Déclenche une alerte sonore' },
+];
+
+export const BOOST_GROUPS = [
+  {
+    category: 'bonus',
+    label: 'Bonus',
+    headingClass: 'text-emerald-300',
+    activeClass: 'btn-primary',
+    idleClass: 'btn-ghost',
+  },
+  {
+    category: 'malus',
+    label: 'Malus',
+    headingClass: 'text-rose-300',
+    activeClass: 'btn-danger',
+    idleClass: 'btn-ghost border-danger/30 hover:border-danger/60',
+  },
+];
+
+export function getBoostItem(kind) {
+  return BOOST_ITEMS.find((b) => b.kind === kind) || null;
+}
+
 export function useGmGame({ gameId, user, onLeave }) {
   const [game, setGame] = useState(null);
   const [socket, setSocket] = useState(null);
@@ -436,6 +470,10 @@ export function useGmGame({ gameId, user, onLeave }) {
       pauseGame: () => emit('gm:pauseGame'),
       resumeGame: () => emit('gm:resumeGame'),
       liveTune: (patch = {}) => emit('gm:liveTune', patch),
+      spawnBoost: (kind, lat, lng) => {
+        if (!kind || !Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng))) return;
+        emit('gm:spawnBoost', { kind, lat: Number(lat), lng: Number(lng) });
+      },
       delegateGm: (targetUserId) => emit('game:delegateGm', { targetUserId }),
       removePlayer: (targetUserId) => emit('game:removePlayer', { targetUserId }),
     },

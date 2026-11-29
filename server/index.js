@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { Server } from 'socket.io';
 import { loadStore, saveStore, generateGameCode, haversineMeters } from './store.js';
 import {
+  BOOST_CATALOG,
+  DEFAULT_SETTINGS,
   LIVES,
   MIN_PLAYERS,
   TIMEOUT_RULE,
@@ -86,7 +88,22 @@ const UNREACHABLE_AFTER_MS = 45_000; // sous la durée du palier 1 : l'organisat
 const TRACE_FLUSH_MS = 5000;
 const TRACE_PURGE_MS = 24 * 3600 * 1000;
 const BEACON_TTL_MS = 90_000;
-const NON_CRITICAL_ALERT_TYPES = new Set(['capture', 'reinstated-other', 'zone-shrink', 'zone-changed']);
+const NON_CRITICAL_ALERT_TYPES = new Set([
+  'capture',
+  'reinstated-other',
+  'zone-shrink',
+  'zone-changed',
+  'boost-pickup',
+]);
+const EFFECT_DURATIONS_MS = {
+  radar_reverse: { field: 'radarReverseUntil', durationMs: 15_000 },
+  zone_shield: { field: 'zoneShieldUntil', durationMs: 45_000 },
+  compass: { field: 'compassUntil', durationMs: 20_000 },
+  spotlight: { field: 'spotlightUntil', durationMs: 25_000 },
+  blackout: { field: 'blackoutUntil', durationMs: 20_000 },
+  siren: { field: 'sirenUntil', durationMs: 10_000 },
+};
+const TIMED_EFFECT_FIELDS = Object.values(EFFECT_DURATIONS_MS).map((e) => e.field);
 const BOOT_AT = Date.now();
 
 const APP_VERSION = process.env.APP_VERSION || 'dev';
@@ -320,8 +337,47 @@ function settingsOf(game) {
     if (!game.settings.gameMode) game.settings.gameMode = 'classic';
     if (!game.settings.rallyMode) game.settings.rallyMode = 'shared';
     if (!game.settings.reunionMode) game.settings.reunionMode = 'random';
+    if (typeof game.settings.boostsEnabled !== 'boolean') game.settings.boostsEnabled = DEFAULT_SETTINGS.boostsEnabled;
+    if (!Number.isFinite(game.settings.boostDropCount)) game.settings.boostDropCount = DEFAULT_SETTINGS.boostDropCount;
   }
   return game.settings;
+}
+
+function makeInventoryItem(kind) {
+  const meta = BOOST_CATALOG[kind];
+  if (!meta) return null;
+  return { id: randomCode(6), kind: meta.kind, label: meta.label, desc: meta.desc };
+}
+
+function makeDrop(kind, lat, lng, now = Date.now()) {
+  const meta = BOOST_CATALOG[kind];
+  if (!meta) return null;
+  return {
+    id: randomCode(6),
+    kind: meta.kind,
+    category: meta.category,
+    lat,
+    lng,
+    createdAt: now,
+  };
+}
+
+function applyTimedEffect(player, kind, now = Date.now()) {
+  const spec = EFFECT_DURATIONS_MS[kind];
+  if (!spec) return false;
+  if (!player.activeEffects || typeof player.activeEffects !== 'object') player.activeEffects = {};
+  player.activeEffects[spec.field] = now + spec.durationMs;
+  return true;
+}
+
+function bearingDegrees(lat1, lng1, lat2, lng2) {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const phi1 = toRad(lat1);
+  const phi2 = toRad(lat2);
+  const dLambda = toRad(lng2 - lng1);
+  const y = Math.sin(dLambda) * Math.cos(phi2);
+  const x = Math.cos(phi1) * Math.sin(phi2) - Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLambda);
+  return Math.round(((Math.atan2(y, x) * 180) / Math.PI + 360) % 360);
 }
 
 function assignCaptureCode(game, player) {
@@ -454,12 +510,28 @@ function sanitizeGameForUser(game, viewerUserId) {
   const isEliminatedSpectator = Boolean(s.spectatorEnabled && viewerOut);
   const viewerPos = viewerPlayer?.livePos || null;
   const revealed = Boolean(game.revealed);
+  const viewerHasBlackout = Boolean(
+    viewerPlayer && !isFinished && viewerPlayer.activeEffects?.blackoutUntil > effectiveNow
+  );
+  const viewerHasRadarReverse = Boolean(
+    viewerPlayer &&
+    viewerRole === 'hunted' &&
+    isInPlay(viewerPlayer) &&
+    viewerPlayer.activeEffects?.radarReverseUntil > effectiveNow
+  );
 
   const players = Object.values(game.players).map((p) => {
     const isSelf = p.userId === viewerUserId;
     const visibleTarget = isInPlay(p) || isFinished || isSpectator || isEliminatedSpectator || isSelf;
+    const targetSpotlit = Boolean(isInPlay(p) && p.activeEffects?.spotlightUntil > effectiveNow);
     const canSeeLive =
-      isFinished || isSelf || isSpectator || isEliminatedSpectator || (viewerRole === 'hunter' && p.gameRole === 'hunter' && isInPlay(p));
+      isFinished ||
+      isSelf ||
+      isSpectator ||
+      isEliminatedSpectator ||
+      (viewerRole === 'hunter' && p.gameRole === 'hunter' && isInPlay(p)) ||
+      (viewerHasRadarReverse && p.gameRole === 'hunter' && isInPlay(p)) ||
+      (viewerRole === 'hunter' && Boolean(viewerPlayer) && isInPlay(viewerPlayer) && targetSpotlit);
     const livePos = canSeeLive ? p.livePos || null : null;
     const pingPos = visibleTarget ? p.pingPos || null : null;
 
@@ -524,10 +596,97 @@ function sanitizeGameForUser(game, viewerUserId) {
   const seeExtraction =
     isFinished || isSpectator || isEliminatedSpectator || (viewerRole === 'hunted' && viewerPlayer && isInPlay(viewerPlayer));
   const seeReunion = isFinished || isSpectator || viewerOut || (game.status === 'lobby' && isManager);
-  const canSeeBeacons = Boolean(viewerRole === 'hunter' && viewerPlayer && isInPlay(viewerPlayer));
+  const canSeeBeacons = Boolean(!viewerHasBlackout && viewerRole === 'hunter' && viewerPlayer && isInPlay(viewerPlayer));
   const activeBeacons = canSeeBeacons && Array.isArray(game._beacons)
-    ? game._beacons.filter((b) => b.expiresAt > now)
+    ? game._beacons.filter((b) => b.expiresAt > effectiveNow)
     : [];
+  const canSeeDropKind = isSpectator || isFinished;
+  const dropsView =
+    viewerHasBlackout || game.status !== 'running'
+      ? []
+      : (Array.isArray(game.drops) ? game.drops : []).map((d) => {
+          const meta = BOOST_CATALOG[d.kind];
+          return {
+            id: d.id,
+            lat: d.lat,
+            lng: d.lng,
+            category: d.category || meta?.category || 'bonus',
+            distanceMeters: distanceTo(viewerPos, d),
+            ...(canSeeDropKind
+              ? { kind: d.kind, label: meta?.label || d.kind, desc: meta?.desc || '' }
+              : {}),
+          };
+        });
+  const canSeeDecoys =
+    !viewerHasBlackout &&
+    game.status === 'running' &&
+    (isSpectator ||
+      isEliminatedSpectator ||
+      Boolean(viewerRole === 'hunter' && viewerPlayer && isInPlay(viewerPlayer)));
+  const activeDecoys =
+    !viewerHasBlackout && game.status === 'running' && Array.isArray(game._decoys)
+      ? game._decoys.filter((d) => d.expiresAt > effectiveNow)
+      : [];
+  const decoysView = activeDecoys
+    .filter((d) => canSeeDecoys || d.userId === viewerUserId)
+    .map((d) => ({
+      id: d.id,
+      lat: d.lat,
+      lng: d.lng,
+      pingedAt: d.createdAt,
+      expiresAt: d.expiresAt,
+      pingPos: { lat: d.lat, lng: d.lng, pingedAt: d.createdAt },
+      firstName: d.firstName,
+      pseudo: d.pseudo,
+      distanceMeters: distanceTo(viewerPos, d),
+      ...(isSpectator || d.userId === viewerUserId ? { isDecoy: true, userId: d.userId } : {}),
+    }));
+  const fx = viewerPlayer?.activeEffects || {};
+  let compassTarget = null;
+  if (
+    !viewerHasBlackout &&
+    game.status === 'running' &&
+    viewerPlayer &&
+    isInPlay(viewerPlayer) &&
+    viewerPos &&
+    fx.compassUntil > effectiveNow
+  ) {
+    let nearestHunted = null;
+    let nearestDist = Infinity;
+    for (const p of Object.values(game.players)) {
+      if (p.userId === viewerUserId) continue;
+      if (p.gameRole !== 'hunted' || !isInPlay(p) || p.paused || !p.livePos) continue;
+      const d = haversineMeters(viewerPos.lat, viewerPos.lng, p.livePos.lat, p.livePos.lng);
+      if (d < nearestDist) {
+        nearestDist = d;
+        nearestHunted = p;
+      }
+    }
+    if (nearestHunted) {
+      compassTarget = {
+        distanceMeters: Math.round(nearestDist),
+        bearingDeg: bearingDegrees(
+          viewerPos.lat,
+          viewerPos.lng,
+          nearestHunted.livePos.lat,
+          nearestHunted.livePos.lng
+        ),
+      };
+    }
+  }
+  const myEffects = {
+    ghostNextPing: Boolean(fx.ghostNextPing),
+    radarReverseUntil: fx.radarReverseUntil > effectiveNow ? fx.radarReverseUntil : null,
+    zoneShieldUntil: fx.zoneShieldUntil > effectiveNow ? fx.zoneShieldUntil : null,
+    compassUntil: fx.compassUntil > effectiveNow ? fx.compassUntil : null,
+    spotlightUntil: fx.spotlightUntil > effectiveNow ? fx.spotlightUntil : null,
+    blackoutUntil: fx.blackoutUntil > effectiveNow ? fx.blackoutUntil : null,
+    sirenUntil: fx.sirenUntil > effectiveNow ? fx.sirenUntil : null,
+    compassTarget,
+  };
+  const visiblePlayers = viewerHasBlackout
+    ? players.filter((p) => p.userId === viewerUserId)
+    : players;
   const myRallyPoint =
     viewerRole === 'hunter' && s.rallyMode === 'individual'
       ? viewerPlayer?.rallyPoint || game.rallyPoint
@@ -594,11 +753,15 @@ function sanitizeGameForUser(game, viewerUserId) {
     reunionPoint: seeReunion ? pointView(game.reunionPoint || game.manualReunionPoint, viewerPos) : null,
     manualReunionPoint: isManager ? game.manualReunionPoint || null : null,
     beacons: activeBeacons,
+    drops: dropsView,
+    decoys: decoysView,
+    myInventory: Array.isArray(viewerPlayer?.inventory) ? viewerPlayer.inventory : [],
+    myEffects,
     myCaptureCode:
       viewerPlayer?.gameRole === 'hunted' && isInPlay(viewerPlayer) && game.status === 'running'
         ? viewerPlayer.captureCode || null
         : null,
-    players,
+    players: visiblePlayers,
   };
 }
 
@@ -685,13 +848,21 @@ function sendAlert({ game, targets, type, title, body, payload = null, critical 
   });
 }
 
-function triggerHuntedPing(game, now = Date.now()) {
+function pingHuntedPlayers(game, now = Date.now()) {
   for (const player of Object.values(game.players)) {
     if (player.gameRole === 'hunted' && isInPlay(player) && !player.paused && player.livePos) {
+      if (player.activeEffects?.ghostNextPing) {
+        delete player.activeEffects.ghostNextPing;
+        continue;
+      }
       player.pingPos = { lat: player.livePos.lat, lng: player.livePos.lng, pingedAt: now };
     }
   }
   game.lastPingAt = now;
+}
+
+function triggerHuntedPing(game, now = Date.now()) {
+  pingHuntedPlayers(game, now);
   game.nextPingAt = now + getEffectivePingIntervalSec(game, now) * 1000;
   saveStore(store);
 }
@@ -701,6 +872,8 @@ function finishGame(game, winner, reason) {
   game.paused = false;
   game.pausedAt = null;
   game._beacons = [];
+  game._decoys = [];
+  game.drops = [];
   game.winner = winner;
   game.winReason = reason;
   game.nextPingAt = null;
@@ -710,6 +883,8 @@ function finishGame(game, winner, reason) {
     p.zoneDeadlineAt = null;
     p.zoneFrozen = false;
     p.techPause = null;
+    p.activeEffects = {};
+    p.inventory = [];
     // atReunion est calculé pendant la partie : on repart de zéro pour que le regroupement soit réel.
     p.atReunion = false;
   }
@@ -802,6 +977,54 @@ function applyPositionRules(game, p, prevPos, now = Date.now()) {
     emitToUser(game.id, p.userId, 'player:extracted', {});
   }
 
+  // Ramassage des caisses Bonus / Malus.
+  if (Array.isArray(game.drops) && game.drops.length > 0 && isInPlay(p) && !p.paused && p.livePos) {
+    if (!Array.isArray(p.inventory)) p.inventory = [];
+    if (!p.activeEffects || typeof p.activeEffects !== 'object') p.activeEffects = {};
+    const dropTol = Math.max(15, s.pointToleranceMeters || 20);
+    const remaining = [];
+    for (const drop of game.drops) {
+      if (!isNear(p.livePos, drop, dropTol)) {
+        remaining.push(drop);
+        continue;
+      }
+      const meta = BOOST_CATALOG[drop.kind];
+      if (!meta) continue;
+      if (meta.category === 'malus') {
+        applyTimedEffect(p, meta.kind, now);
+        changed = true;
+        sendAlert({
+          game,
+          targets: [p.userId],
+          type: 'boost-malus',
+          title: `Malus : ${meta.label}`,
+          body: meta.desc,
+          payload: { kind: meta.kind, label: meta.label, desc: meta.desc },
+          critical: true,
+        });
+      } else if (meta.category === 'bonus') {
+        if (p.inventory.length >= 3) {
+          remaining.push(drop);
+          continue;
+        }
+        p.inventory.push(makeInventoryItem(meta.kind));
+        changed = true;
+        sendAlert({
+          game,
+          targets: [p.userId],
+          type: 'boost-pickup',
+          title: `Bonus : ${meta.label}`,
+          body: meta.desc,
+          payload: { kind: meta.kind, label: meta.label, desc: meta.desc },
+          critical: false,
+        });
+      }
+    }
+    if (remaining.length !== game.drops.length) {
+      game.drops = remaining;
+    }
+  }
+
   // Frôlements chasseurs / chassés (statistique de fin de partie).
   if (p.livePos && isInPlay(p)) {
     const threshold = s.nearMissRadiusMeters;
@@ -847,9 +1070,24 @@ setInterval(() => {
     if (game.paused) continue;
     let changed = false;
 
+    if (Array.isArray(game._decoys) && game._decoys.length > 0) {
+      const prevLen = game._decoys.length;
+      game._decoys = game._decoys.filter((d) => d.expiresAt > now);
+      if (game._decoys.length !== prevLen) changed = true;
+    }
+
     // La zone bouge même si les joueurs ne bougent pas : paliers de sortie de zone.
     for (const p of Object.values(game.players)) {
       if (dispatchZoneEvents(game, p, tickZone(game, p, now))) changed = true;
+
+      if (p.activeEffects && typeof p.activeEffects === 'object') {
+        for (const field of TIMED_EFFECT_FIELDS) {
+          if (p.activeEffects[field] && p.activeEffects[field] <= now) {
+            delete p.activeEffects[field];
+            changed = true;
+          }
+        }
+      }
 
       // Injoignable : une seule notification par épisode, à l'organisateur seul.
       if (
@@ -2019,6 +2257,8 @@ io.on('connection', (socket) => {
       if (p.gameRole === 'hunted') {
         assignCaptureCode(game, p);
       }
+      p.inventory = [];
+      p.activeEffects = {};
     });
 
     const now = Date.now();
@@ -2027,6 +2267,22 @@ io.on('connection', (socket) => {
     game.paused = false;
     game.pausedAt = null;
     game._beacons = [];
+    game._decoys = [];
+    game.drops = [];
+    if (s.boostsEnabled) {
+      for (const p of Object.values(game.players)) {
+        const starterKind = p.gameRole === 'hunted' ? 'ghost' : 'quick_scan';
+        p.inventory = [makeInventoryItem(starterKind)];
+      }
+      if (s.boostDropCount > 0) {
+        const boostKinds = Object.keys(BOOST_CATALOG);
+        const pts = spreadRandomPointsInCircle(z.centerLat, z.centerLng, z.radiusMeters, s.boostDropCount);
+        game.drops = pts.map((pt) => {
+          const kind = boostKinds[crypto.randomInt(0, boostKinds.length)];
+          return makeDrop(kind, pt.lat, pt.lng, now);
+        });
+      }
+    }
     game.winner = null;
     game.winReason = null;
     game.startedAt = now;
@@ -2117,10 +2373,20 @@ io.on('connection', (socket) => {
     if (game.nextPingAt) game.nextPingAt += pauseMs;
     if (game.extractionAppearsAt) game.extractionAppearsAt += pauseMs;
     if (game.lastPingAt) game.lastPingAt += pauseMs;
+    if (Array.isArray(game._decoys)) {
+      for (const d of game._decoys) {
+        if (d.expiresAt) d.expiresAt += pauseMs;
+      }
+    }
 
     for (const p of Object.values(game.players)) {
       if (p.zoneDeadlineAt) p.zoneDeadlineAt += pauseMs;
       if (p.lastSeenAt && p.lastSeenAt <= pausedAt) p.lastSeenAt += pauseMs;
+      if (p.activeEffects && typeof p.activeEffects === 'object') {
+        for (const field of TIMED_EFFECT_FIELDS) {
+          if (Number.isFinite(p.activeEffects[field])) p.activeEffects[field] += pauseMs;
+        }
+      }
       p._zoneTickAt = now;
     }
 
@@ -2508,6 +2774,86 @@ io.on('connection', (socket) => {
     if (typeof callback === 'function') callback({ ok: true, beacon });
   });
 
+  socket.on('gm:spawnBoost', ({ gameId, kind, lat, lng } = {}, callback) => {
+    const game = organizerGame(gameId);
+    const meta = BOOST_CATALOG[String(kind || '')];
+    const latN = lat === null || lat === '' ? NaN : Number(lat);
+    const lngN = lng === null || lng === '' ? NaN : Number(lng);
+    if (!game || game.status !== 'running' || !meta || !isValidLatLng(latN, lngN)) {
+      if (typeof callback === 'function') callback({ ok: false });
+      return;
+    }
+    if (!Array.isArray(game.drops)) game.drops = [];
+    const drop = makeDrop(meta.kind, latN, lngN, Date.now());
+    game.drops.push(drop);
+    saveStore(store);
+    broadcastGame(game.id);
+    if (typeof callback === 'function') callback({ ok: true, drop });
+  });
+
+  socket.on('player:useBoost', ({ gameId, boostId } = {}, callback) => {
+    const code = String(gameId || '').toUpperCase();
+    const game = store.games[code];
+    const p = game?.players?.[socket.data.userId];
+    if (!game || game.status !== 'running' || game.paused || !p || !isInPlay(p) || p.paused) {
+      if (typeof callback === 'function') callback({ ok: false });
+      return;
+    }
+    if (!Array.isArray(p.inventory)) {
+      if (typeof callback === 'function') callback({ ok: false });
+      return;
+    }
+    const idx = p.inventory.findIndex((item) => item && item.id === String(boostId || ''));
+    if (idx === -1) {
+      if (typeof callback === 'function') callback({ ok: false });
+      return;
+    }
+    const candidate = p.inventory[idx];
+    const meta = BOOST_CATALOG[candidate?.kind];
+    if (!meta) {
+      if (typeof callback === 'function') callback({ ok: false });
+      return;
+    }
+    const now = Date.now();
+    if (meta.kind === 'decoy' && !p.livePos && !p.pingPos) {
+      if (typeof callback === 'function') callback({ ok: false, error: 'Position GPS requise pour poser un leurre.' });
+      return;
+    }
+
+    p.inventory.splice(idx, 1);
+    if (!p.activeEffects || typeof p.activeEffects !== 'object') p.activeEffects = {};
+
+    if (meta.kind === 'ghost') {
+      p.activeEffects.ghostNextPing = true;
+    } else if (meta.kind === 'decoy') {
+      const decoyPos = p.livePos || p.pingPos;
+      if (!Array.isArray(game._decoys)) game._decoys = [];
+      game._decoys = game._decoys.filter((d) => d.expiresAt > now);
+      game._decoys.push({
+        id: randomCode(6),
+        userId: p.userId,
+        firstName: p.firstName,
+        pseudo: p.pseudo || p.firstName,
+        lat: decoyPos.lat,
+        lng: decoyPos.lng,
+        createdAt: now,
+        expiresAt: now + 60_000,
+      });
+    } else if (meta.kind === 'quick_scan') {
+      pingHuntedPlayers(game, now);
+      io.to(`game:${game.id}`).emit('game:ping', { pingedAt: now });
+    } else {
+      applyTimedEffect(p, meta.kind, now);
+      if (meta.kind === 'zone_shield') {
+        dispatchZoneEvents(game, p, tickZone(game, p, now));
+      }
+    }
+
+    saveStore(store);
+    broadcastGame(game.id);
+    if (typeof callback === 'function') callback({ ok: true, kind: meta.kind });
+  });
+
   socket.on('player:techPause', ({ gameId, reason } = {}) => {
     const code = String(gameId || '').toUpperCase();
     const game = store.games[code];
@@ -2595,6 +2941,7 @@ io.on('connection', (socket) => {
       if (room) {
         const mgrId = managerUserId(game);
         const specEnabled = Boolean(settingsOf(game).spectatorEnabled);
+        const isSpotlit = Boolean(player.activeEffects?.spotlightUntil > now);
         for (const sid of room) {
           const sock = io.sockets.sockets.get(sid);
           if (!sock) continue;
@@ -2602,7 +2949,10 @@ io.on('connection', (socket) => {
           const isSpectatingOrganizer = viewerId === mgrId && !game.players[mgrId];
           const viewerPlayer = game.players[viewerId];
           const isOutSpectator = Boolean(specEnabled && viewerPlayer && !isInPlay(viewerPlayer));
-          if (viewerId === userId || isSpectatingOrganizer || isOutSpectator) {
+          const isHunterViewerInPlay = Boolean(viewerPlayer?.gameRole === 'hunter' && isInPlay(viewerPlayer));
+          const isHunterSeeingSpotlight = Boolean(isSpotlit && isHunterViewerInPlay);
+          const hasActiveCompass = Boolean(isHunterViewerInPlay && viewerPlayer.activeEffects?.compassUntil > now);
+          if (viewerId === userId || isSpectatingOrganizer || isOutSpectator || isHunterSeeingSpotlight || hasActiveCompass) {
             sock.emit('game:state', sanitizeGameForUser(game, viewerId));
           }
         }

@@ -36,6 +36,10 @@ const PATTERNS = {
   ping: [80],
   help: [150, 100, 150],
   sos: [120, 80, 120, 80, 320, 80, 320],
+  'boost-pickup': [90, 50, 140],
+  'boost-use': [120, 50, 120, 50, 180],
+  'boost-malus': [260, 80, 340],
+  siren: [220, 80, 220, 80, 220],
 };
 
 // Bips de retour : [fréquence Hz, durée ms] répétés. Plus c'est grave et long, plus c'est sérieux.
@@ -65,6 +69,10 @@ const TONES = {
   ping: [[1040, 70]],
   help: [[600, 140], [600, 140]],
   sos: [[660, 130], [660, 130], [880, 220], [660, 130]],
+  'boost-pickup': [[740, 90], [980, 130]],
+  'boost-use': [[660, 90], [880, 90], [1180, 160]],
+  'boost-malus': [[480, 180], [310, 280]],
+  siren: [[960, 180], [680, 180], [960, 180], [680, 180]],
 };
 
 export function isEnabled() {

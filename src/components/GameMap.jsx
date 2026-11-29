@@ -94,7 +94,81 @@ function createPointIcon({ emoji, color }) {
   });
 }
 
+const BONUS_DROP_KINDS = new Set(['ghost', 'decoy', 'radar_reverse', 'zone_shield', 'quick_scan', 'compass']);
+const MALUS_DROP_KINDS = new Set(['spotlight', 'blackout', 'siren']);
+
+const DROP_FALLBACK_LABELS = {
+  ghost: 'Fantôme',
+  decoy: 'Leurre',
+  radar_reverse: 'Radar inversé',
+  zone_shield: 'Bouclier zone',
+  quick_scan: 'Scan rapide',
+  compass: 'Boussole',
+  spotlight: 'Projecteur',
+  blackout: 'Blackout',
+  siren: 'Sirène',
+};
+
+function resolveDropMeta(drop) {
+  const cat = drop?.category;
+  const kind = drop?.kind;
+  let tone = 'mystery';
+  if (cat === 'mystery' || kind === 'mystery') {
+    tone = 'mystery';
+  } else if (cat === 'malus' || (!cat && MALUS_DROP_KINDS.has(kind))) {
+    tone = 'malus';
+  } else if (cat === 'bonus' || cat === 'boost' || (!cat && BONUS_DROP_KINDS.has(kind))) {
+    tone = 'bonus';
+  }
+
+  if (tone === 'bonus') {
+    return {
+      emoji: '🎁',
+      color: '#22c55e',
+      glow: 'rgba(34, 197, 94, 0.55)',
+      badgeText: 'BONUS',
+      badgeColor: '#4ade80',
+      defaultLabel: DROP_FALLBACK_LABELS[kind] || 'Boost',
+    };
+  }
+  if (tone === 'malus') {
+    return {
+      emoji: '💀',
+      color: '#ff2a5f',
+      glow: 'rgba(255, 42, 95, 0.55)',
+      badgeText: 'MALUS',
+      badgeColor: '#fb7185',
+      defaultLabel: DROP_FALLBACK_LABELS[kind] || 'Malus',
+    };
+  }
+  return {
+    emoji: '📦',
+    color: '#a855f7',
+    glow: 'rgba(168, 85, 247, 0.55)',
+    badgeText: 'MYSTÈRE',
+    badgeColor: '#c084fc',
+    defaultLabel: 'Caisse mystère',
+  };
+}
+
+function createDropIcon(meta) {
+  return L.divIcon({
+    className: '',
+    iconSize: [34, 34],
+    iconAnchor: [17, 17],
+    popupAnchor: [0, -16],
+    html: `
+      <div class="pht-marker-wrap" style="width:34px;height:34px;">
+        <div style="width:32px;height:32px;border-radius:10px;background:rgba(5,5,13,0.92);border:2px solid ${meta.color};display:flex;align-items:center;justify-content:center;font-size:17px;box-shadow:0 0 14px ${meta.glow};">
+          <span aria-hidden="true">${meta.emoji}</span>
+        </div>
+      </div>
+    `,
+  });
+}
+
 // points : [{ key, lat, lng, emoji, color, label, toleranceMeters }]
+// drops : [{ id, kind, category, label, lat, lng }] caisses boosts/malus sur la carte
 // selfTrace : [[lat, lng], ...] tracé du joueur lui-même pendant la partie
 // alerts : [{ userId, firstName, kind: 'help' | 'unreachable', reason, at, lat, lng, distanceMeters }] (organisateur)
 // traces : [{ userId, name, color, points: [[lat, lng], ...] }] tracés révélés en fin de partie
@@ -104,6 +178,7 @@ export default function GameMap({
   zone,
   zoneNow,
   points = [],
+  drops = [],
   lastPingAt = null,
   selfTrace = null,
   selfColor = '#00e5ff',
@@ -336,6 +411,27 @@ export default function GameMap({
       bounds.push([pt.lat, pt.lng]);
     }
 
+    // 1 ter. Caisses Boosts & Malus à ramasser sur place
+    for (const d of drops || []) {
+      if (!d || !Number.isFinite(d.lat) || !Number.isFinite(d.lng)) continue;
+      const meta = resolveDropMeta(d);
+      const label = escapeHtml(d.label || meta.defaultLabel);
+      const marker = L.marker([d.lat, d.lng], {
+        icon: createDropIcon(meta),
+        zIndexOffset: 350,
+        title: d.label || meta.defaultLabel,
+      });
+      marker.bindPopup(
+        `<div style="font-size:12px;line-height:1.45;">
+          <span style="font-size:10px;font-weight:700;letter-spacing:0.05em;color:${meta.badgeColor};">${meta.badgeText}</span><br/>
+          <strong style="color:#fff;">${meta.emoji} ${label}</strong><br/>
+          <span style="color:#94a3b8;">À ramasser sur place</span>
+        </div>`
+      );
+      marker.addTo(group);
+      bounds.push([d.lat, d.lng]);
+    }
+
     // 2. Joueurs
     for (const p of players) {
       const isSelf = p.userId === currentUserId;
@@ -461,7 +557,7 @@ export default function GameMap({
         map.panTo([myPos.lat, myPos.lng], { animate: true });
       }
     }
-  }, [players, currentUserId, zone, zoneNow, points, alerts]);
+  }, [players, currentUserId, zone, zoneNow, points, drops, alerts]);
 
   const me = players.find((p) => p.userId === currentUserId);
   const myPos = me?.livePos || me?.pingPos;

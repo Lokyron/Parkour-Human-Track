@@ -13,6 +13,18 @@ export const LIVES = 2;
 // à l'homme n'a pas de sens : il faut au moins un chassé et deux chasseurs.
 export const MIN_PLAYERS = 3;
 
+export const BOOST_CATALOG = {
+  ghost: { kind: 'ghost', category: 'bonus', role: 'hunted', label: 'Brouilleur', desc: 'Annule ton prochain ping GPS.' },
+  decoy: { kind: 'decoy', category: 'bonus', role: 'hunted', label: 'Leurre', desc: 'Pose un faux ping de chassé ici pendant 60 s.' },
+  radar_reverse: { kind: 'radar_reverse', category: 'bonus', role: 'hunted', label: '6e Sens', desc: 'Révèle les chasseurs en direct pendant 15 s.' },
+  zone_shield: { kind: 'zone_shield', category: 'bonus', role: 'hunted', label: 'Passe-muraille', desc: 'Gèle ton chrono hors-zone pendant 45 s.' },
+  quick_scan: { kind: 'quick_scan', category: 'bonus', role: 'hunter', label: 'Scan Rapide', desc: 'Déclenche un ping immédiat sur les chassés.' },
+  compass: { kind: 'compass', category: 'bonus', role: 'hunter', label: 'Piste Chaude', desc: 'Indique distance et cap du chassé le plus proche (20 s).' },
+  spotlight: { kind: 'spotlight', category: 'malus', role: 'any', label: 'Balise Active', desc: 'Révèle ta position GPS en direct pendant 25 s.' },
+  blackout: { kind: 'blackout', category: 'malus', role: 'any', label: 'Blackout Radar', desc: 'Masque la carte et les pings pendant 20 s.' },
+  siren: { kind: 'siren', category: 'malus', role: 'any', label: 'Sirène', desc: 'Fait sonner une alerte sonore sur ton téléphone (10 s).' },
+};
+
 export const DEFAULT_SETTINGS = {
   durationSeconds: 1800,
   pingIntervalSeconds: 180,
@@ -32,6 +44,8 @@ export const DEFAULT_SETTINGS = {
   rallyMode: 'shared', // 'shared' | 'individual'
   reunionMode: 'random', // 'random' | 'manual' | 'gm'
   spectatorEnabled: false,
+  boostsEnabled: false,
+  boostDropCount: 4,
 };
 
 const LIMITS = {
@@ -47,6 +61,7 @@ const LIMITS = {
   shrinkSeconds: [10, 3600],
   holdSeconds: [0, 3600],
   extractionLeadSeconds: [30, 3600],
+  boostDropCount: [0, 20],
 };
 
 // Valide et fusionne des réglages partiels dans les réglages existants.
@@ -60,6 +75,7 @@ export function mergeSettings(current, patch = {}) {
   if (typeof patch.organizerPlays === 'boolean') out.organizerPlays = patch.organizerPlays;
   if (typeof patch.extractionEnabled === 'boolean') out.extractionEnabled = patch.extractionEnabled;
   if (typeof patch.spectatorEnabled === 'boolean') out.spectatorEnabled = patch.spectatorEnabled;
+  if (typeof patch.boostsEnabled === 'boolean') out.boostsEnabled = patch.boostsEnabled;
   if (patch.gameMode === 'classic' || patch.gameMode === 'zombie') out.gameMode = patch.gameMode;
   if (patch.rallyMode === 'shared' || patch.rallyMode === 'individual') out.rallyMode = patch.rallyMode;
   else if (patch.rallyMode === 'common') out.rallyMode = 'shared';
@@ -210,6 +226,8 @@ export function newTrackingState() {
     zoneDeadlineAt: null,
     zoneRemainingMs: null,
     zoneFrozen: false,
+    inventory: [],
+    activeEffects: {},
     stats: newStats(),
   };
 }
@@ -220,6 +238,16 @@ export function clearZoneTier(p) {
   p.zoneDeadlineAt = null;
   p.zoneRemainingMs = null;
   p.zoneFrozen = false;
+}
+
+function freezeZoneTick(p, now, last, events) {
+  if (p.outOfZone && p.zoneTier > 0 && p.zoneDeadlineAt) {
+    p.zoneDeadlineAt += now - last;
+    if (!p.zoneFrozen) {
+      p.zoneFrozen = true;
+      events.push('tier');
+    }
+  }
 }
 
 // Machine à paliers de sortie de zone, appelée chaque seconde par joueur.
@@ -240,23 +268,33 @@ export function tickZone(game, p, now = Date.now()) {
 
   // Gel faute de position fraîche : le palier reste acquis, le chrono n'avance plus.
   if (now - (p.lastSeenAt || 0) > ZONE_FREEZE_AFTER_MS) {
-    if (p.outOfZone && p.zoneTier > 0 && p.zoneDeadlineAt) {
-      p.zoneDeadlineAt += now - last;
-      if (!p.zoneFrozen) {
-        p.zoneFrozen = true;
-        events.push('tier');
-      }
-    }
+    freezeZoneTick(p, now, last, events);
     return events;
-  }
-  if (p.zoneFrozen) {
-    p.zoneFrozen = false;
-    if (p.zoneTier > 0 && p.zoneDeadlineAt) events.push('tier');
   }
 
   const tol = game.settings?.zoneToleranceMeters ?? DEFAULT_SETTINGS.zoneToleranceMeters;
   const d = haversineMeters(zone.centerLat, zone.centerLng, p.livePos.lat, p.livePos.lng);
   p.distanceToZoneEdgeMeters = Math.round(d - zone.radiusMeters);
+
+  // Bouclier Passe-muraille : gèle la sortie de zone (retour en zone autorisé, pas d'escalade ni perte de vie).
+  if (p.activeEffects?.zoneShieldUntil > now) {
+    if (p.outOfZone && d <= zone.radiusMeters) {
+      p.outOfZone = false;
+      p.zoneFrozen = false;
+      if (p.zoneTier > 0) {
+        p.zoneDeadlineAt = null;
+        events.push('safe');
+      }
+      return events;
+    }
+    freezeZoneTick(p, now, last, events);
+    return events;
+  }
+
+  if (p.zoneFrozen) {
+    p.zoneFrozen = false;
+    if (p.zoneTier > 0 && p.zoneDeadlineAt) events.push('tier');
+  }
   if (!p.stats) p.stats = newStats();
 
   if (!p.outOfZone && d > zone.radiusMeters + tol) {

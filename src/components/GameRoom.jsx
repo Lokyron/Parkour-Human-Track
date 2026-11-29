@@ -8,9 +8,11 @@ import {
   ArrowLeft,
   BatteryLow,
   Check,
+  Compass,
   Copy,
   Crosshair,
   Eye,
+  EyeOff,
   Flag,
   Heart,
   LifeBuoy,
@@ -28,12 +30,15 @@ import {
   Radar,
   Radio,
   ScanLine,
+  Shield,
   Skull,
+  Sparkles,
   Timer,
   Trophy,
   Users,
   Video,
   VideoOff,
+  Volume2,
   WifiOff,
   Wrench,
   X,
@@ -45,7 +50,7 @@ import SettingsPanel, { FeedbackToggle } from './SettingsPanel.jsx';
 import EndStats, { normalizeTraces, traceColor } from './EndStats.jsx';
 import QrScanner from './QrScanner.jsx';
 import JoinBriefingModal from './JoinBriefingModal.jsx';
-import { buzz, unlockAudio } from '../feedback.js';
+import { buzz, stopBuzz, unlockAudio } from '../feedback.js';
 import { useAlerts } from './AlertProvider.jsx';
 
 // Doit rester aligné sur MIN_PLAYERS de server/rules.js : le serveur refuse de toute façon,
@@ -93,6 +98,99 @@ const BEACON_BUTTONS = [
   { kind: 'backup', label: 'Renfort', emoji: '⚡', color: '#f59e0b' },
 ];
 const BEACON_META = Object.fromEntries(BEACON_BUTTONS.map((b) => [b.kind, b]));
+
+// Icônes de repère pour les bonus de terrain (selon kind renvoyé par le serveur)
+const BOOST_EMOJI = {
+  blackout: '🕶️',
+  radar_blackout: '🕶️',
+  blackout_radar: '🕶️',
+  compass: '🧭',
+  hot_trail: '🧭',
+  piste_chaude: '🧭',
+  zone_shield: '🛡️',
+  shield: '🛡️',
+  bouclier_zone: '🛡️',
+  siren: '🚨',
+  sirene: '🚨',
+  decoy: '🎭',
+  radar_ping: '📡',
+  radar_reverse: '👁️',
+  quick_scan: '📡',
+  spotlight: '🔦',
+  ghost: '👻',
+};
+
+const COMPASS_DIRS = [
+  { label: 'N', arrow: '↑' },
+  { label: 'NE', arrow: '↗' },
+  { label: 'E', arrow: '→' },
+  { label: 'SE', arrow: '↘' },
+  { label: 'S', arrow: '↓' },
+  { label: 'SO', arrow: '↙' },
+  { label: 'O', arrow: '←' },
+  { label: 'NO', arrow: '↖' },
+];
+
+const DIR_ARROW = {
+  N: '↑',
+  NORD: '↑',
+  NE: '↗',
+  'NORD-EST': '↗',
+  E: '→',
+  EST: '→',
+  SE: '↘',
+  'SUD-EST': '↘',
+  S: '↓',
+  SUD: '↓',
+  SO: '↙',
+  SW: '↙',
+  'SUD-OUEST': '↙',
+  O: '←',
+  W: '←',
+  OUEST: '←',
+  NO: '↖',
+  NW: '↖',
+  'NORD-OUEST': '↖',
+};
+
+function bearingBetween(a, b) {
+  const rad = (d) => (d * Math.PI) / 180;
+  const deg = (r) => (r * 180) / Math.PI;
+  const lat1 = rad(a.lat);
+  const lat2 = rad(b.lat);
+  const dLng = rad(b.lng - a.lng);
+  const y = Math.sin(dLng) * Math.cos(lat2);
+  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
+  return (deg(Math.atan2(y, x)) + 360) % 360;
+}
+
+function compassFromDegrees(deg) {
+  if (!Number.isFinite(deg)) return null;
+  const norm = ((deg % 360) + 360) % 360;
+  return COMPASS_DIRS[Math.round(norm / 45) % 8];
+}
+
+function formatCompassDirection(target, selfPos) {
+  if (!target) return '🧭';
+  const arrowProp = typeof target.arrow === 'string' ? target.arrow.trim() : '';
+  const dirProp = typeof target.direction === 'string' ? target.direction.trim() : '';
+  const degProp = [target.bearingDeg, target.bearing, target.azimuth, target.angle].find(Number.isFinite);
+  if (degProp != null) {
+    const c = compassFromDegrees(degProp);
+    if (c) return `${c.arrow} ${dirProp || c.label}`;
+  }
+  if (arrowProp && dirProp) return `${arrowProp} ${dirProp}`;
+  if (dirProp) {
+    const matched = DIR_ARROW[dirProp.toUpperCase()];
+    return matched ? `${matched} ${dirProp}` : dirProp;
+  }
+  if (arrowProp) return arrowProp;
+  if (selfPos && Number.isFinite(target.lat) && Number.isFinite(target.lng)) {
+    const c = compassFromDegrees(bearingBetween(selfPos, target));
+    if (c) return `${c.arrow} ${c.label}`;
+  }
+  return '🧭';
+}
 
 // Échappe les chaînes injectées dans les infobulles HTML de Leaflet
 function escapeHtmlText(text) {
@@ -597,7 +695,8 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
   const [hiddenTraces, setHiddenTraces] = useState(() => new Set());
   const [shownBand, setShownBand] = useState(null); // palier de proximité affiché (avec hystérésis)
   const [liveBeacons, setLiveBeacons] = useState([]); // balises tactiques temps réel des chasseurs
-  const [activeDrawer, setActiveDrawer] = useState(null); // 'gm' | 'players' | 'capture' | null
+  const [activeDrawer, setActiveDrawer] = useState(null); // 'gm' | 'players' | 'capture' | 'boosts' | null
+  const [confirmBoost, setConfirmBoost] = useState(null); // { id, kind, label, desc }
   const [showMyQr, setShowMyQr] = useState(false);
   const [showScanner, setShowScanner] = useState(false);
   const [briefed, setBriefed] = useState(() => readBriefed(gameId));
@@ -612,6 +711,7 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
   const tracesRequestedRef = useRef(-1);
   const rtcManualHangupRef = useRef(false);
   const autoJoinedGmRef = useRef(null);
+  const sirenUntilRef = useRef(0);
 
   const [delegateTarget, setDelegateTarget] = useState(null);
   const { enqueueAlert, bindSocket } = useAlerts();
@@ -637,16 +737,17 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
 
   // Fermeture des modales/tiroirs à la touche Échap
   useEffect(() => {
-    if (!showMyQr && !activeDrawer) return undefined;
+    if (!showMyQr && !activeDrawer && !confirmBoost) return undefined;
     const onKeyDown = (e) => {
       if (e.key === 'Escape') {
-        if (showMyQr) setShowMyQr(false);
+        if (confirmBoost) setConfirmBoost(null);
+        else if (showMyQr) setShowMyQr(false);
         else if (activeDrawer) setActiveDrawer(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showMyQr, activeDrawer]);
+  }, [showMyQr, activeDrawer, confirmBoost]);
 
   // Le navigateur n'autorise le son qu'après un geste : on débloque au premier contact.
   useEffect(() => {
@@ -743,6 +844,7 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
         setShowMyQr(false);
         setShowScanner(false);
         setActiveDrawer(null);
+        setConfirmBoost(null);
       } else if (Array.isArray(state.beacons)) {
         setLiveBeacons((prev) => {
           const t = Date.now();
@@ -1146,6 +1248,101 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
   const myRole = meInGame?.gameRole || null;
   const iAmIn = Boolean(meInGame && !meInGame.eliminated && !meInGame.extracted);
   const isRally = game?.phase === 'rally';
+
+  const effectiveNowState =
+    game?.paused && Number.isFinite(game.pausedAt) ? Math.min(now, game.pausedAt) : now;
+  const myInventory = Array.isArray(game?.myInventory) ? game.myInventory : [];
+  const myEffects = game?.myEffects || null;
+  const hasBoosts = game?.status === 'running' && iAmIn && myInventory.length > 0;
+
+  const blackoutRaw = myEffects?.blackout;
+  const blackoutUntil = Number.isFinite(myEffects?.blackoutUntil)
+    ? myEffects.blackoutUntil
+    : Number.isFinite(blackoutRaw?.until)
+      ? blackoutRaw.until
+      : Number.isFinite(blackoutRaw?.expiresAt)
+        ? blackoutRaw.expiresAt
+        : typeof blackoutRaw === 'number' && Number.isFinite(blackoutRaw)
+          ? blackoutRaw
+          : null;
+  const blackoutActive =
+    game?.status === 'running' &&
+    iAmIn &&
+    (blackoutUntil != null ? blackoutUntil > effectiveNowState : Boolean(blackoutRaw));
+
+  const compassTargetRaw = myEffects?.compassTarget || null;
+  const compassExpiresAt = Number.isFinite(compassTargetRaw?.until)
+    ? compassTargetRaw.until
+    : Number.isFinite(compassTargetRaw?.expiresAt)
+      ? compassTargetRaw.expiresAt
+      : Number.isFinite(myEffects?.compassUntil)
+        ? myEffects.compassUntil
+        : null;
+  const compassActive =
+    game?.status === 'running' &&
+    iAmIn &&
+    Boolean(compassTargetRaw) &&
+    (compassExpiresAt == null || compassExpiresAt > effectiveNowState);
+  const compassDistance = compassActive
+    ? Number.isFinite(compassTargetRaw?.distanceMeters)
+      ? Math.max(0, Math.round(compassTargetRaw.distanceMeters))
+      : Number.isFinite(compassTargetRaw?.distance)
+        ? Math.max(0, Math.round(compassTargetRaw.distance))
+        : meInGame?.livePos && Number.isFinite(compassTargetRaw?.lat) && Number.isFinite(compassTargetRaw?.lng)
+          ? distanceBetween(meInGame.livePos, compassTargetRaw)
+          : null
+    : null;
+  const compassDir = compassActive ? formatCompassDirection(compassTargetRaw, meInGame?.livePos) : '';
+
+  const zoneShieldUntil = Number.isFinite(myEffects?.zoneShieldUntil) ? myEffects.zoneShieldUntil : 0;
+  const zoneShieldActive = game?.status === 'running' && iAmIn && zoneShieldUntil > effectiveNowState;
+
+  const sirenUntil = Number.isFinite(myEffects?.sirenUntil) ? myEffects.sirenUntil : 0;
+  const sirenActive = game?.status === 'running' && iAmIn && sirenUntil > effectiveNowState;
+  sirenUntilRef.current = sirenUntil;
+
+  // Sirène active : vibration + bip critique toutes les 2,5 s pendant toute la durée de l'effet
+  useEffect(() => {
+    if (!sirenActive || game?.paused) return undefined;
+    buzz('siren', { critical: true });
+    const id = setInterval(() => {
+      if (Date.now() >= sirenUntilRef.current) return;
+      buzz('siren', { critical: true });
+    }, 2500);
+    return () => {
+      clearInterval(id);
+      stopBuzz();
+    };
+  }, [sirenActive, game?.paused]);
+
+  // Ferme la confirmation / le tiroir bonus si le joueur quitte la partie ou si le bonus n'est plus en stock
+  useEffect(() => {
+    if (game?.status !== 'running' || !iAmIn) {
+      setConfirmBoost(null);
+      if (activeDrawer === 'boosts') setActiveDrawer(null);
+      return;
+    }
+    if (activeDrawer === 'boosts' && myInventory.length === 0) {
+      setActiveDrawer(null);
+    }
+    if (confirmBoost && !myInventory.some((b) => b.id === confirmBoost.id)) {
+      setConfirmBoost(null);
+    }
+  }, [game?.status, iAmIn, myInventory, activeDrawer, confirmBoost]);
+
+  function handleUseBoost(boost) {
+    if (!socket || !boost?.id || !iAmIn || game?.status !== 'running') return;
+    buzz('boost-use');
+    socket.emit('player:useBoost', { gameId, boostId: boost.id }, (res) => {
+      if (res && res.ok === false) {
+        setNotice({ tone: 'error', text: res.error || 'Impossible d’activer ce bonus.' });
+      } else if (res?.message) {
+        setNotice({ tone: 'info', text: res.message });
+      }
+    });
+    setConfirmBoost(null);
+    setActiveDrawer((prev) => (prev === 'boosts' ? null : prev));
+  }
 
   const mapPoints = useMemo(() => {
     if (!game) return [];
@@ -1697,7 +1894,7 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
     <div
       className={`min-h-screen max-w-4xl mx-auto px-3 pt-3 flex flex-col ${
         isRunning
-          ? 'gap-2.5 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))]'
+          ? `gap-2.5 ${hasBoosts ? 'pb-[calc(8.75rem+env(safe-area-inset-bottom,0px))]' : 'pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))]'}`
           : 'gap-4 pb-6'
       } ${roleThemeClass}`}
     >
@@ -1869,21 +2066,94 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
          =================================================================== */}
       {isRunning && (
         <>
+          {/* Effets de bonus / malus actifs */}
+          {(sirenActive || compassActive || zoneShieldActive) && (
+            <div className="space-y-1.5">
+              {sirenActive && (
+                <div
+                  role="alert"
+                  className="rounded-xl bg-danger/25 border-2 border-danger px-3.5 py-2 text-xs sm:text-sm font-bold text-ink flex items-center justify-between gap-2 animate-pulse"
+                >
+                  <span className="flex items-center gap-2">
+                    <Volume2 className="w-4 h-4 text-danger shrink-0" />
+                    <span>Sirène active !</span>
+                  </span>
+                  <span className="font-tech text-xs text-danger shrink-0">
+                    {formatCountdown(Math.max(0, sirenUntil - effectiveNow))}
+                  </span>
+                </div>
+              )}
+
+              {compassActive && (
+                <div
+                  role="status"
+                  className="rounded-xl bg-amber-500/15 border border-amber-400/70 px-3.5 py-2 text-xs sm:text-sm font-semibold text-amber-100 flex items-center justify-between gap-2"
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <Compass className="w-4 h-4 text-amber-300 shrink-0" />
+                    <span className="truncate">
+                      Piste Chaude : ~{compassDistance != null ? compassDistance : '?'} m ({compassDir})
+                    </span>
+                  </span>
+                  {compassExpiresAt != null && (
+                    <span className="font-tech text-xs text-amber-300 shrink-0">
+                      {formatCountdown(Math.max(0, compassExpiresAt - effectiveNow))}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {zoneShieldActive && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="badge badge-cyan border-cyan/60 py-1 px-3 text-xs">
+                    <Shield className="w-3.5 h-3.5 shrink-0" />
+                    <span>Bouclier Zone actif</span>
+                    <span className="font-tech opacity-90">
+                      • {formatCountdown(Math.max(0, zoneShieldUntil - effectiveNow))}
+                    </span>
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="space-y-2">
-            <div className="h-[50vh] min-h-[340px] sm:h-[56vh]">
+            <div className="relative h-[50vh] min-h-[340px] sm:h-[56vh]">
               <GameMap
-                players={game.players}
+                players={blackoutActive ? game.players.filter((p) => p.userId === user.id) : game.players}
                 currentUserId={user.id}
                 zone={game.zone}
                 zoneNow={game.zoneNow}
-                points={mapPoints}
+                points={blackoutActive ? [] : mapPoints}
+                drops={blackoutActive ? [] : game.drops || []}
                 lastPingAt={game.lastPingAt}
                 selfTrace={meInGame && !game.revealed ? selfTrace : null}
                 selfColor={selfColor}
-                traces={mapTraces}
-                alerts={isOrganizer ? helpAlerts : null}
-                onMapClick={pickMode || simMode ? handleMapClick : null}
+                traces={blackoutActive ? null : mapTraces}
+                alerts={isOrganizer && !blackoutActive ? helpAlerts : null}
+                onMapClick={!blackoutActive && (pickMode || simMode) ? handleMapClick : null}
               />
+              {blackoutActive && (
+                <div
+                  role="alert"
+                  className="absolute inset-0 z-[1100] rounded-2xl bg-[#05050d]/95 backdrop-blur-md border-2 border-danger/70 flex flex-col items-center justify-center p-5 text-center space-y-3"
+                >
+                  <div className="w-12 h-12 rounded-2xl bg-danger/20 border border-danger/60 text-danger flex items-center justify-center animate-pulse">
+                    <EyeOff className="w-6 h-6" />
+                  </div>
+                  <p className="font-display text-base sm:text-lg font-extrabold text-danger tracking-wide">
+                    Blackout Radar — carte masquée !
+                  </p>
+                  <p className="text-xs text-muted max-w-xs">
+                    Ton radar est temporairement brouillé : la carte et les marqueurs adverses sont masqués.
+                  </p>
+                  {blackoutUntil != null && (
+                    <span className="badge badge-danger font-tech text-xs px-3 py-1">
+                      Fin dans {formatCountdown(Math.max(0, blackoutUntil - effectiveNow))}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
 
             {simMode && (
@@ -1908,6 +2178,11 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
               {myRole === 'hunter' && iAmIn && (
                 <span className="inline-flex items-center gap-1 text-cyan">
                   • {activeBeacons.length} balise{activeBeacons.length > 1 ? 's' : ''}
+                </span>
+              )}
+              {Array.isArray(game.drops) && game.drops.length > 0 && !blackoutActive && (
+                <span className="inline-flex items-center gap-1 text-amber-300">
+                  • {game.drops.length} bonus au sol
                 </span>
               )}
             </div>
@@ -1968,9 +2243,11 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
               <span className="badge badge-muted font-tech">
                 {myRole === 'hunted'
                   ? `Distance : ${meInGame.distanceMeters || 0} m`
-                  : nearestHunted
-                    ? `Chassé + proche : ${nearestHunted.distanceFromViewerMeters} m`
-                    : 'Aucun chassé pingé'}
+                  : blackoutActive
+                    ? 'Radar brouillé'
+                    : nearestHunted
+                      ? `Chassé + proche : ${nearestHunted.distanceFromViewerMeters} m`
+                      : 'Aucun chassé pingé'}
               </span>
             )}
           </div>
@@ -2163,6 +2440,7 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
                 zone={game.zone}
                 zoneNow={null}
                 points={mapPoints}
+                drops={game.drops || []}
                 lastPingAt={game.lastPingAt}
                 selfTrace={meInGame && !game.revealed ? selfTrace : null}
                 selfColor={selfColor}
@@ -2336,6 +2614,37 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
           className="fixed bottom-0 inset-x-0 z-[1500] bg-[#090b16]/95 backdrop-blur-md border-t border-violet/35"
           style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom, 0px))' }}
         >
+          {hasBoosts && (
+            <div className="max-w-4xl mx-auto px-2.5 pt-2 flex items-center gap-1.5 overflow-x-auto border-b border-amber-400/15 pb-1.5">
+              <button
+                type="button"
+                onClick={() => setActiveDrawer(activeDrawer === 'boosts' ? null : 'boosts')}
+                className={`btn-cyber min-h-[38px] px-3 py-1 text-xs shrink-0 ${
+                  activeDrawer === 'boosts'
+                    ? 'btn-primary'
+                    : 'bg-amber-500/20 border border-amber-400/60 text-amber-200 hover:border-amber-300'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span>Bonus ({myInventory.length})</span>
+              </button>
+              <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto">
+                {myInventory.map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => setConfirmBoost(b)}
+                    className="badge border border-amber-400/40 bg-amber-500/10 text-amber-100 hover:bg-amber-500/25 min-h-[34px] px-2.5 shrink-0 cursor-pointer transition"
+                    title={b.desc || b.label}
+                  >
+                    <span aria-hidden="true">{b.emoji || BOOST_EMOJI[b.kind] || '⚡'}</span>
+                    <span className="truncate max-w-[130px] normal-case">{b.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="max-w-4xl mx-auto px-2.5 pt-2 flex items-center gap-1.5">
             <div className="flex-1 flex items-center gap-1.5 min-w-0">
               {myRole === 'hunted' && iAmIn && game.myCaptureCode && (
@@ -2440,6 +2749,90 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
       {/* ===================================================================
           TIROIRS & MODALES
          =================================================================== */}
+      {activeDrawer === 'boosts' && (
+        <DrawerSheet title={`Bonus (${myInventory.length})`} onClose={() => setActiveDrawer(null)}>
+          {myInventory.length === 0 ? (
+            <p className="text-xs text-muted">Aucun bonus disponible dans ton inventaire.</p>
+          ) : (
+            <div className="space-y-2">
+              <p className="text-xs text-muted">
+                Appuie sur un bonus pour afficher le détail et confirmer son activation.
+              </p>
+              {myInventory.map((b) => (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => setConfirmBoost(b)}
+                  className="card-sub w-full text-left px-3.5 py-3 flex items-center justify-between gap-3 border border-amber-400/35 hover:border-amber-300 transition cursor-pointer"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="text-sm font-semibold text-ink flex items-center gap-1.5">
+                      <span aria-hidden="true">{b.emoji || BOOST_EMOJI[b.kind] || '⚡'}</span>
+                      <span className="truncate">{b.label}</span>
+                    </p>
+                    {b.desc && <p className="text-xs text-muted leading-snug">{b.desc}</p>}
+                  </div>
+                  <span className="badge border border-amber-400/60 bg-amber-500/20 text-amber-200 shrink-0">
+                    Utiliser
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </DrawerSheet>
+      )}
+
+      {confirmBoost &&
+        isRunning &&
+        iAmIn &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[2600] bg-deep/90 backdrop-blur-md flex items-center justify-center px-4"
+            onClick={() => setConfirmBoost(null)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="pht-boost-confirm-title"
+              className="panel panel-cyan max-w-sm w-full p-5 space-y-4 animate-fade-in"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="space-y-2">
+                <h3
+                  id="pht-boost-confirm-title"
+                  className="font-display text-base font-bold text-ink flex items-center gap-2"
+                >
+                  <Sparkles className="w-5 h-5 text-amber-300 shrink-0" />
+                  <span>Activer « {confirmBoost.label} » ?</span>
+                </h3>
+                {confirmBoost.desc && (
+                  <p className="text-xs text-cyan/95 leading-relaxed card-sub px-3 py-2">
+                    {confirmBoost.desc}
+                  </p>
+                )}
+                <p className="text-xs text-muted">Voulez-vous vraiment l’activer ?</p>
+              </div>
+              <div className="flex gap-2 justify-end">
+                <button
+                  type="button"
+                  onClick={() => setConfirmBoost(null)}
+                  className="btn-cyber btn-ghost flex-1 min-h-[46px] text-xs"
+                >
+                  Non
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleUseBoost(confirmBoost)}
+                  className="btn-cyber btn-primary flex-1 min-h-[46px] text-xs"
+                >
+                  Oui, activer
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
       {activeDrawer === 'gm' && (
         <DrawerSheet title="Contacter le Game Master" onClose={() => setActiveDrawer(null)}>
           <GmAssistanceControls

@@ -8,3 +8,8 @@ createRoot(document.getElementById('root')).render(
     <App />
   </StrictMode>
 );
+
+window.__PHT_APP_READY = true;
+if (typeof window.__PHT_SPLASH_DONE === 'function') {
+  window.__PHT_SPLASH_DONE();
+}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   AlertTriangle,
@@ -20,6 +20,7 @@ import {
   Search,
   Shrink,
   SlidersHorizontal,
+  Sparkles,
   Square,
   Timer,
   Trophy,
@@ -34,11 +35,14 @@ import EndStats, { traceColor } from '../EndStats.jsx';
 import GameMap from '../GameMap.jsx';
 import SettingsPanel from '../SettingsPanel.jsx';
 import {
+  BOOST_GROUPS,
+  BOOST_ITEMS,
   buildMapAlerts,
   buildMapPoints,
   formatAgo,
   formatCountdown,
   getActiveUnreachable,
+  getBoostItem,
   getGameTimers,
   winnerLabelOf,
 } from './useGmGame.js';
@@ -63,13 +67,15 @@ export default function GmMobile({
 }) {
   const [tab, setTab] = useState('map'); // 'map' | 'players' | 'comms' | 'settings'
   const [search, setSearch] = useState('');
-  const [pickMode, setPickMode] = useState(null); // 'zone' | 'reunion' | null
+  const [pickMode, setPickMode] = useState(null); // 'zone' | 'reunion' | 'boost' | null
+  const [selectedBoostKind, setSelectedBoostKind] = useState(BOOST_ITEMS[0].kind);
   const [pendingZoneRadius, setPendingZoneRadius] = useState(game?.zone?.radiusMeters || 350);
   const [announceTitle, setAnnounceTitle] = useState('');
   const [announceBody, setAnnounceBody] = useState('');
   const [showInvite, setShowInvite] = useState(false);
   const [delegateTarget, setDelegateTarget] = useState(null);
   const [hiddenTraces, setHiddenTraces] = useState(() => new Set());
+  const mapSectionRef = useRef(null);
 
   useEffect(() => {
     if (game?.zone?.radiusMeters) setPendingZoneRadius(game.zone.radiusMeters);
@@ -79,6 +85,8 @@ export default function GmMobile({
     if (game?.status === 'finished') {
       setPickMode(null);
     } else if (pickMode === 'reunion' && game?.settings?.reunionMode !== 'manual') {
+      setPickMode(null);
+    } else if (pickMode === 'boost' && game?.status !== 'running') {
       setPickMode(null);
     }
   }, [game?.status, game?.settings?.reunionMode, pickMode]);
@@ -136,7 +144,20 @@ export default function GmMobile({
     } else if (pickMode === 'reunion' && game.settings?.reunionMode === 'manual') {
       actions.setReunionPoint({ lat, lng });
       setPickMode(null);
+    } else if (pickMode === 'boost' && game.status === 'running' && selectedBoostKind) {
+      actions.spawnBoost(selectedBoostKind, lat, lng);
+      setPickMode(null);
     }
+  }
+
+  function handleSelectBoost(kind) {
+    if (pickMode === 'boost' && selectedBoostKind === kind) {
+      setPickMode(null);
+      return;
+    }
+    setSelectedBoostKind(kind);
+    setPickMode('boost');
+    mapSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   function handleAnnounce(e) {
@@ -165,6 +186,8 @@ export default function GmMobile({
   const visibleTraces = game.revealed ? (traces || []).filter((t) => !hiddenTraces.has(t.userId)) : null;
   const missingAtReunion = game.reunionPoint ? allPlayers.filter((p) => p.connected && !p.atReunion) : [];
   const pingSec = game.settings?.pingIntervalSeconds || 180;
+  const selectedBoost = getBoostItem(selectedBoostKind);
+  const drops = game.drops || [];
 
   const rallyCard = game.status === 'running' && game.phase === 'rally' && (
     <div className="panel border-cyan/50 bg-cyan/10 p-3 space-y-2">
@@ -380,14 +403,43 @@ export default function GmMobile({
 
       <main className="flex-1 p-3 pb-24 space-y-3">
         {tab === 'map' && (
-          <div className="space-y-3">
-            <div className="h-[50vh] rounded-xl overflow-hidden border border-violet/30">
+          <div ref={mapSectionRef} className="space-y-3">
+            {pickMode === 'boost' && selectedBoost && (
+              <div
+                role="status"
+                className="rounded-xl px-3 py-2 bg-cyan/15 border border-cyan/50 text-xs text-ink flex items-center justify-between gap-2"
+              >
+                <span className="flex items-center gap-2 min-w-0 font-medium">
+                  <span aria-hidden="true">{selectedBoost.emoji}</span>
+                  <span className="truncate">
+                    Clique sur la carte pour poser{' '}
+                    <strong className={selectedBoost.category === 'malus' ? 'text-danger' : 'text-cyan'}>
+                      {selectedBoost.label}
+                    </strong>
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPickMode(null)}
+                  className="btn-cyber btn-ghost px-2.5 min-h-[36px] text-[11px] shrink-0"
+                >
+                  Annuler
+                </button>
+              </div>
+            )}
+
+            <div
+              className={`h-[50vh] rounded-xl overflow-hidden border transition ${
+                pickMode === 'boost' ? 'border-cyan ring-2 ring-cyan/40' : 'border-violet/30'
+              }`}
+            >
               <GameMap
                 players={allPlayers}
                 currentUserId={user.id}
                 zone={game.zone}
                 zoneNow={game.zoneNow}
                 points={buildMapPoints(game)}
+                drops={drops}
                 lastPingAt={game.lastPingAt}
                 traces={visibleTraces}
                 alerts={mapAlerts}
@@ -410,6 +462,65 @@ export default function GmMobile({
                 <button type="button" onClick={actions.shrinkZone} className="btn-cyber btn-admin w-full min-h-[48px]">
                   <Shrink className="w-4 h-4" /> Réduire la zone
                 </button>
+
+                <section className="panel p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-ink flex items-center gap-1.5 min-w-0">
+                      <Sparkles className="w-4 h-4 text-cyan shrink-0" />
+                      <span className="truncate">Poser un Boost / Malus (GPS)</span>
+                    </h3>
+                    <span className="font-tech text-[11px] text-cyan shrink-0">
+                      {drops.length} actif(s)
+                    </span>
+                  </div>
+
+                  {BOOST_GROUPS.map((group) => (
+                    <div key={group.category} className="space-y-1.5">
+                      <p className={`text-[10px] font-semibold uppercase tracking-wider ${group.headingClass}`}>
+                        {group.label}
+                      </p>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {BOOST_ITEMS.filter((item) => item.category === group.category).map((item) => {
+                          const active = pickMode === 'boost' && selectedBoostKind === item.kind;
+                          return (
+                            <button
+                              key={item.kind}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => handleSelectBoost(item.kind)}
+                              title={item.hint}
+                              className={`btn-cyber min-h-[44px] px-2.5 py-1.5 text-xs justify-start min-w-0 ${
+                                active ? group.activeClass : group.idleClass
+                              }`}
+                            >
+                              <span aria-hidden="true" className="shrink-0">{item.emoji}</span>
+                              <span className="truncate">{item.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+
+                  {pickMode === 'boost' && selectedBoost ? (
+                    <div className="flex items-center justify-between gap-2 rounded-lg bg-cyan/10 border border-cyan/40 px-2.5 py-2 text-xs text-ink">
+                      <span className="truncate">
+                        Clique sur la carte pour poser <strong>{selectedBoost.label}</strong>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setPickMode(null)}
+                        className="text-cyan font-semibold shrink-0 cursor-pointer hover:underline"
+                      >
+                        Annuler
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-muted">
+                      Choisis un item puis touche la carte pour le déposer.
+                    </p>
+                  )}
+                </section>
               </div>
             )}
 

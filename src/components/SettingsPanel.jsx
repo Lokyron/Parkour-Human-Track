@@ -333,6 +333,30 @@ export default function SettingsPanel({ game, editable, compact = false, onUpdat
         )}
       </Group>
 
+      <Group compact={compact} title="Boosts & Malus">
+        <div className={`${compact ? '' : 'sm:col-span-2'} min-w-0`}>
+          <Toggle
+            label="Activer les Boosts & Malus"
+            checked={Boolean(s.boostsEnabled)}
+            disabled={ro}
+            onChange={(v) => set({ boostsEnabled: v })}
+          />
+        </div>
+        {Boolean(s.boostsEnabled) && (
+          <NumberField
+            compact={compact}
+            label="Caisses sur la carte"
+            min={0}
+            max={20}
+            step={1}
+            value={s.boostDropCount ?? 0}
+            disabled={ro}
+            onCommit={(v) => set({ boostDropCount: Math.max(0, Math.min(20, Math.round(v))) })}
+            hint="Caisses aléatoires déposées dans la zone (0 à 20)"
+          />
+        )}
+      </Group>
+
       <div className="space-y-2.5 min-w-0">
         <p className="hud-label text-violet">Point de retrouvailles (éliminés et fin de partie)</p>
         <div className="flex flex-wrap items-center gap-2 w-full min-w-0">
