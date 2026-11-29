@@ -13,20 +13,22 @@
 @import "@fontsource/jetbrains-mono/700.css";
 
 /* ------------------------------------------------------------------
-   Thème « cyberpunk » — repris de la maquette cyberpunk_proposal.html.
+   Thème adaptatif :
+   - Sombre (défaut) : Glass Slate (ardoise lumineuse, lisible)
+   - Clair (.theme-light) : Daylight Cyber (plein soleil)
    Les noms sont exposés à Tailwind : bg-deep, text-cyan, border-violet…
    ------------------------------------------------------------------ */
 @theme {
-  --color-deep: #05050d;
-  --color-panel: rgba(12, 14, 28, 0.88);
-  --color-card: rgba(18, 21, 42, 0.82);
+  --color-deep: #151b2e;
+  --color-panel: rgba(30, 39, 66, 0.88);
+  --color-card: rgba(41, 53, 88, 0.72);
   --color-cyan: #00e5ff;
   --color-blue: #3b82f6;
-  --color-violet: #a855f7;
+  --color-violet: #c084fc;
   --color-magenta: #e879f9;
   --color-danger: #ff2a5f;
-  --color-ink: #f1f5f9;
-  --color-muted: #94a3b8;
+  --color-ink: #f8fafc;
+  --color-muted: #cbd5e1;
 
   --font-display: "Orbitron", system-ui, sans-serif;
   --font-sans: "Space Grotesk", system-ui, -apple-system, sans-serif;
@@ -35,13 +37,32 @@
 
 :root {
   --cyan: #00e5ff;
-  --violet: #a855f7;
+  --violet: #c084fc;
   --magenta: #e879f9;
   --danger: #ff2a5f;
-  --muted: #94a3b8;
-  --border-violet: rgba(168, 85, 247, 0.35);
+  --muted: #cbd5e1;
+  --border-violet: rgba(192, 132, 252, 0.35);
   --border-cyan: rgba(0, 229, 255, 0.35);
   --border-danger: rgba(255, 42, 95, 0.45);
+}
+
+html.theme-light {
+  --color-deep: #eef3fa;
+  --color-panel: rgba(255, 255, 255, 0.94);
+  --color-card: #f8fafc;
+  --color-cyan: #0284c7;
+  --color-violet: #7c3aed;
+  --color-danger: #e11d48;
+  --color-ink: #0f172a;
+  --color-muted: #475569;
+
+  --cyan: #0284c7;
+  --violet: #7c3aed;
+  --danger: #e11d48;
+  --muted: #475569;
+  --border-violet: rgba(124, 58, 237, 0.28);
+  --border-cyan: rgba(2, 132, 199, 0.32);
+  --border-danger: rgba(225, 29, 72, 0.35);
 }
 
 html, body, #root {
@@ -50,16 +71,25 @@ html, body, #root {
 
 body {
   font-family: var(--font-sans);
-  color: #f1f5f9;
+  color: var(--color-ink);
   line-height: 1.45;
   overflow-x: hidden;
   padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
            env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
   background:
-    radial-gradient(circle at 12% 10%, rgba(168, 85, 247, 0.18), transparent 38%),
-    radial-gradient(circle at 88% 18%, rgba(0, 229, 255, 0.14), transparent 36%),
-    radial-gradient(circle at 50% 92%, rgba(255, 42, 95, 0.14), transparent 42%),
-    #05050d;
+    radial-gradient(circle at 12% 10%, rgba(168, 85, 247, 0.16), transparent 42%),
+    radial-gradient(circle at 88% 18%, rgba(0, 229, 255, 0.14), transparent 40%),
+    radial-gradient(circle at 50% 92%, rgba(255, 42, 95, 0.12), transparent 45%),
+    #151b2e;
+  background-attachment: fixed;
+}
+
+html.theme-light body {
+  color: #0f172a;
+  background:
+    radial-gradient(circle at 18% 0%, rgba(14, 165, 233, 0.14), transparent 45%),
+    radial-gradient(circle at 85% 95%, rgba(139, 92, 246, 0.12), transparent 45%),
+    #eef3fa;
   background-attachment: fixed;
 }
 
@@ -105,11 +135,14 @@ body::before {
   }
 
   .panel {
-    background: rgba(12, 14, 28, 0.88);
-    border: 1px solid rgba(168, 85, 247, 0.28);
+    background: var(--color-panel);
+    border: 1px solid var(--border-violet);
     border-radius: 18px;
     backdrop-filter: blur(12px);
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 12px 32px rgba(4, 9, 24, 0.35);
+  }
+  html.theme-light .panel {
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.08);
   }
 
   .panel-cyan {
@@ -118,22 +151,30 @@ body::before {
   }
 
   .card-sub {
-    background: rgba(18, 21, 42, 0.82);
+    background: var(--color-card);
     border: 1px solid rgba(168, 85, 247, 0.22);
     border-radius: 13px;
+  }
+  html.theme-light .card-sub {
+    border-color: rgba(15, 23, 42, 0.12);
   }
 
   .neon-input {
     width: 100%;
-    background: rgba(5, 6, 15, 0.92);
-    border: 1px solid rgba(148, 163, 184, 0.25);
+    background: rgba(15, 20, 38, 0.9);
+    border: 1px solid rgba(148, 163, 184, 0.32);
     border-radius: 11px;
     padding: 10px 12px;
     color: #fff;
     outline: none;
     transition: border-color 0.2s, box-shadow 0.2s;
   }
-  .neon-input::placeholder { color: #94a3b8; opacity: 1; }
+  html.theme-light .neon-input {
+    background: #ffffff;
+    border-color: rgba(15, 23, 42, 0.2);
+    color: #0f172a;
+  }
+  .neon-input::placeholder { color: var(--muted); opacity: 1; }
   .neon-input:focus {
     border-color: var(--cyan);
     box-shadow: 0 0 12px rgba(0, 229, 255, 0.25);
@@ -171,11 +212,24 @@ body::before {
     box-shadow: 0 0 18px rgba(225, 29, 72, 0.38);
   }
   .btn-ghost {
-    background: rgba(18, 21, 42, 0.9);
-    color: #e2e8f0;
-    border: 1px solid rgba(148, 163, 184, 0.25);
+    background: var(--color-card);
+    color: var(--color-ink);
+    border: 1px solid rgba(148, 163, 184, 0.3);
   }
-  .btn-ghost:hover:not(:disabled) { border-color: var(--cyan); color: #fff; }
+  .btn-ghost:hover:not(:disabled) { border-color: var(--cyan); }
+  html.theme-light .btn-primary {
+    color: #ffffff;
+  }
+  html.theme-light .btn-admin {
+    color: #ffffff;
+  }
+  html.theme-light .badge-violet { color: #6d28d9; }
+  html.theme-light .badge-danger { color: #be123c; }
+  html.theme-light .badge-muted { color: #334155; }
+  html.theme-light .hud-box {
+    background: #f8fafc;
+    border-color: rgba(15, 23, 42, 0.12);
+  }
 
   .badge {
     display: inline-flex;

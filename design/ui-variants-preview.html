@@ -1,0 +1,911 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Parkour Human Track — 4 Variantes Interface, Icônes SVG &amp; Avatars</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Orbitron:wght@700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    /* =========================================================
+       VARIANTE 1 : GLASS SLATE (Ardoise Tactique Lumineuse)
+       ========================================================= */
+    :root,
+    body.v-slate {
+      --bg: #151b2e;
+      --bg-grad: radial-gradient(circle at 20% 0%, rgba(0, 229, 255, 0.16), transparent 48%),
+                 radial-gradient(circle at 85% 95%, rgba(168, 85, 247, 0.16), transparent 50%),
+                 #151b2e;
+      --panel: rgba(30, 39, 66, 0.88);
+      --card: rgba(41, 53, 88, 0.72);
+      --border: rgba(56, 189, 248, 0.34);
+      --border-soft: rgba(148, 163, 184, 0.28);
+      --text: #f8fafc;
+      --muted: #cbd5e1;
+      --cyan: #00e5ff;
+      --cyan-ink: #04131c;
+      --violet: #c084fc;
+      --danger: #fb7185;
+      --danger-bg: #e11d48;
+      --amber: #fbbf24;
+      --green: #34d399;
+      --map-bg: #203049;
+      --map-grid: rgba(148, 163, 184, 0.14);
+      --shadow: 0 18px 45px rgba(4, 9, 24, 0.45);
+    }
+
+    /* =========================================================
+       VARIANTE 2 : DAYLIGHT CYBER (Clair Plein Soleil)
+       ========================================================= */
+    body.v-daylight {
+      --bg: #eef3fa;
+      --bg-grad: radial-gradient(circle at 18% 0%, rgba(14, 165, 233, 0.14), transparent 45%),
+                 radial-gradient(circle at 85% 95%, rgba(139, 92, 246, 0.12), transparent 45%),
+                 #eef3fa;
+      --panel: rgba(255, 255, 255, 0.94);
+      --card: #f8fafc;
+      --border: rgba(2, 132, 199, 0.32);
+      --border-soft: rgba(15, 23, 42, 0.12);
+      --text: #0f172a;
+      --muted: #475569;
+      --cyan: #0284c7;
+      --cyan-ink: #ffffff;
+      --violet: #7c3aed;
+      --danger: #e11d48;
+      --danger-bg: #e11d48;
+      --amber: #d97706;
+      --green: #059669;
+      --map-bg: #dbe6f3;
+      --map-grid: rgba(15, 23, 42, 0.08);
+      --shadow: 0 18px 40px rgba(15, 23, 42, 0.10);
+    }
+
+    /* =========================================================
+       VARIANTE 3 : NEON FROST (Néon Givré / Crépuscule)
+       ========================================================= */
+    body.v-frost {
+      --bg: #232b47;
+      --bg-grad: linear-gradient(155deg, #273258 0%, #1d233d 55%, #2b2147 100%);
+      --panel: rgba(255, 255, 255, 0.12);
+      --card: rgba(255, 255, 255, 0.09);
+      --border: rgba(103, 232, 249, 0.42);
+      --border-soft: rgba(255, 255, 255, 0.20);
+      --text: #ffffff;
+      --muted: #dbeafe;
+      --cyan: #22d3ee;
+      --cyan-ink: #061824;
+      --violet: #d8b4fe;
+      --danger: #fda4af;
+      --danger-bg: #f43f5e;
+      --amber: #fcd34d;
+      --green: #6ee7b7;
+      --map-bg: #2a3759;
+      --map-grid: rgba(255, 255, 255, 0.11);
+      --shadow: 0 20px 50px rgba(10, 14, 32, 0.42);
+    }
+
+    /* =========================================================
+       VARIANTE 4 : MANHUNT ARCADE (Fun, Urbain & Sportif)
+       ========================================================= */
+    body.v-arcade {
+      --bg: #f5f2ea;
+      --bg-grad: radial-gradient(circle at 15% 0%, rgba(255, 90, 31, 0.14), transparent 45%),
+                 radial-gradient(circle at 85% 95%, rgba(37, 99, 235, 0.12), transparent 45%),
+                 #f5f2ea;
+      --panel: #ffffff;
+      --card: #faf8f3;
+      --border: #18181b;
+      --border-soft: rgba(24, 24, 27, 0.22);
+      --text: #18181b;
+      --muted: #52525b;
+      --cyan: #ff5a1f;
+      --cyan-ink: #ffffff;
+      --violet: #2563eb;
+      --danger: #e11d48;
+      --danger-bg: #e11d48;
+      --amber: #eab308;
+      --green: #16a34a;
+      --map-bg: #e5efe1;
+      --map-grid: rgba(22, 163, 74, 0.12);
+      --shadow: 4px 4px 0px #18181b;
+    }
+    body.v-arcade .ui-card,
+    body.v-arcade .phone,
+    body.v-arcade .variant-banner,
+    body.v-arcade .fab {
+      border-width: 2px;
+      border-color: #18181b;
+    }
+    body.v-arcade .btn-main,
+    body.v-arcade .btn-sos {
+      border: 2px solid #18181b;
+      box-shadow: 2px 2px 0 #18181b;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg-grad);
+      color: var(--text);
+      font-family: 'Space Grotesk', system-ui, sans-serif;
+      font-size: 14px;
+      transition: background 0.25s ease, color 0.2s ease;
+      padding-bottom: 40px;
+    }
+
+    .font-display { font-family: 'Orbitron', sans-serif; }
+    .font-mono { font-family: 'JetBrains Mono', monospace; }
+
+    .ico {
+      width: 16px;
+      height: 16px;
+      flex-shrink: 0;
+      display: inline-block;
+      vertical-align: middle;
+    }
+    .ico-lg { width: 19px; height: 19px; }
+
+    /* Barre de sélection des 4 variantes */
+    .top-switcher {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: var(--panel);
+      backdrop-filter: blur(16px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      box-shadow: var(--shadow);
+    }
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-row h1 {
+      margin: 0;
+      font-size: 15px;
+      color: var(--cyan);
+      letter-spacing: 0.06em;
+    }
+    .variant-tabs, .screen-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .sw-btn {
+      min-height: 40px;
+      padding: 6px 13px;
+      border-radius: 10px;
+      border: 1px solid var(--border-soft);
+      background: var(--card);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .sw-btn:hover { border-color: var(--cyan); }
+    .sw-btn.active {
+      background: var(--cyan);
+      color: var(--cyan-ink);
+      border-color: var(--cyan);
+    }
+
+    .container {
+      max-width: 1180px;
+      margin: 22px auto 0;
+      padding: 0 18px;
+    }
+    .variant-banner {
+      background: var(--panel);
+      backdrop-filter: blur(16px);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 16px 20px;
+      margin-bottom: 22px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      box-shadow: var(--shadow);
+    }
+    .variant-banner h2 { margin: 0 0 4px; font-size: 17px; }
+    .variant-banner p { margin: 0; color: var(--muted); font-size: 13px; }
+
+    .screen-view { display: none; }
+    .screen-view.active { display: block; }
+
+    .phone-stage {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 28px;
+      align-items: flex-start;
+    }
+    .phone {
+      width: 390px;
+      max-width: 100%;
+      height: 770px;
+      border-radius: 38px;
+      border: 3px solid var(--border);
+      background: var(--bg-grad);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+
+    .app-header {
+      padding: 12px 16px;
+      background: var(--panel);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border-soft);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .pill {
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(0, 229, 255, 0.12);
+      color: var(--cyan);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .pill.hunted {
+      border-color: rgba(244, 63, 94, 0.45);
+      background: rgba(244, 63, 94, 0.14);
+      color: var(--danger);
+    }
+
+    .scroll-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .ui-card {
+      background: var(--panel);
+      backdrop-filter: blur(14px);
+      border: 1px solid var(--border-soft);
+      border-radius: 18px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08);
+    }
+    .ui-card.accent { border-color: var(--border); }
+    .ui-card h3 { margin: 0; font-size: 15px; display: flex; align-items: center; gap: 7px; }
+    .muted { color: var(--muted); font-size: 13px; margin: 0; }
+
+    .btn-main {
+      min-height: 46px;
+      width: 100%;
+      border: none;
+      border-radius: 12px;
+      background: var(--cyan);
+      color: var(--cyan-ink);
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 0 12px;
+    }
+    .btn-soft {
+      min-height: 44px;
+      border-radius: 12px;
+      border: 1px solid var(--border-soft);
+      background: var(--card);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 0 10px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .btn-sos {
+      min-height: 46px;
+      min-width: 54px;
+      border: none;
+      border-radius: 12px;
+      background: var(--danger-bg);
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 800;
+      padding: 0 12px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+    }
+
+    .clean-input {
+      width: 100%;
+      min-height: 44px;
+      padding: 10px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border-soft);
+      background: var(--card);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 14px;
+    }
+    .clean-input::placeholder { color: var(--muted); opacity: 0.85; }
+
+    /* Avatars SVG */
+    .avatar-chip {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      border: 1.5px solid var(--border);
+      background: var(--card);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .avatar-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+    .avatar-btn {
+      padding: 8px 4px;
+      border-radius: 12px;
+      border: 1.5px solid var(--border-soft);
+      background: var(--card);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+    }
+    .avatar-btn.selected {
+      border-color: var(--cyan);
+      background: rgba(0, 229, 255, 0.14);
+    }
+
+    /* Carte simplifiée */
+    .hud-strip {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      padding: 10px 12px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border-soft);
+    }
+    .hud-cell {
+      background: var(--card);
+      border-radius: 10px;
+      padding: 6px 8px;
+      text-align: center;
+    }
+    .hud-cell span { display: block; font-size: 11px; color: var(--muted); }
+    .hud-cell strong { font-size: 15px; }
+
+    .map-canvas {
+      flex: 1;
+      position: relative;
+      background:
+        radial-gradient(circle at 50% 48%, rgba(0, 229, 255, 0.14) 0%, rgba(0, 229, 255, 0.04) 40%, transparent 41%),
+        linear-gradient(var(--map-grid) 1px, transparent 1px),
+        linear-gradient(90deg, var(--map-grid) 1px, transparent 1px),
+        var(--map-bg);
+      background-size: 100% 100%, 34px 34px, 34px 34px, 100% 100%;
+    }
+    .map-zone {
+      position: absolute;
+      width: 220px;
+      height: 220px;
+      border-radius: 50%;
+      border: 2.5px dashed var(--violet);
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+    }
+    .map-me {
+      position: absolute;
+      top: 48%;
+      left: 52%;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--danger-bg);
+      border: 3px solid #fff;
+      box-shadow: 0 0 0 10px rgba(225, 29, 72, 0.22);
+      transform: translate(-50%, -50%);
+    }
+    .map-crate {
+      position: absolute;
+      top: 34%;
+      left: 34%;
+      width: 36px;
+      height: 36px;
+      border-radius: 11px;
+      background: var(--panel);
+      border: 2px solid var(--amber);
+      color: var(--amber);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: var(--shadow);
+    }
+    .map-fabs {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .fab {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: var(--shadow);
+    }
+
+    .bonus-bar {
+      padding: 8px 12px;
+      background: var(--panel);
+      border-top: 1px solid var(--border-soft);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .thumb-actions {
+      padding: 10px 12px 16px;
+      background: var(--panel);
+      border-top: 1px solid var(--border-soft);
+      display: grid;
+      grid-template-columns: 1.35fr 1fr 1fr auto;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .gm-board {
+      display: grid;
+      grid-template-columns: 1.5fr 1fr 360px;
+      gap: 14px;
+      height: 600px;
+    }
+    @media (max-width: 980px) {
+      .gm-board { grid-template-columns: 1fr; height: auto; }
+    }
+
+    .confirm-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(5, 8, 20, 0.72);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 30;
+    }
+    .confirm-overlay.open { display: flex; }
+  </style>
+</head>
+<body class="v-slate">
+
+  <!-- Définitions SVG d'icônes et d'avatars réutilisables -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <!-- Avatars SVG vectoriels illustrés -->
+      <g id="av-ghost" viewBox="0 0 40 40">
+        <rect width="40" height="40" rx="10" fill="#0e293b"/>
+        <path d="M20 8c-6.6 0-11 4.6-11 11.2V32l3.7-2.5L16.3 32 20 29.5 23.7 32l3.6-2.5L31 32V19.2C31 12.6 26.6 8 20 8z" fill="#38bdf8"/>
+        <circle cx="16" cy="18" r="2.2" fill="#061420"/>
+        <circle cx="24" cy="18" r="2.2" fill="#061420"/>
+      </g>
+      <g id="av-falcon" viewBox="0 0 40 40">
+        <rect width="40" height="40" rx="10" fill="#172554"/>
+        <path d="M8 24l12-14 12 14-5-1-7 7-7-7-5 1z" fill="#60a5fa"/>
+        <path d="M20 14l4 6-4 3-4-3 4-6z" fill="#facc15"/>
+      </g>
+      <g id="av-viper" viewBox="0 0 40 40">
+        <rect width="40" height="40" rx="10" fill="#052e16"/>
+        <path d="M11 28c0-8 4-16 9-16s9 8 9 16l-4-3-5 4-5-4-4 3z" fill="#34d399"/>
+        <circle cx="16.5" cy="19" r="1.8" fill="#052e16"/>
+        <circle cx="23.5" cy="19" r="1.8" fill="#052e16"/>
+      </g>
+      <g id="av-phantom" viewBox="0 0 40 40">
+        <rect width="40" height="40" rx="10" fill="#2e1065"/>
+        <circle cx="20" cy="20" r="11" fill="#a855f7"/>
+        <rect x="11" y="16" width="18" height="6" rx="3" fill="#1e1b4b"/>
+        <circle cx="16" cy="19" r="1.6" fill="#00e5ff"/>
+        <circle cx="24" cy="19" r="1.6" fill="#00e5ff"/>
+      </g>
+      <g id="av-cyber" viewBox="0 0 40 40">
+        <rect width="40" height="40" rx="10" fill="#3b0764"/>
+        <rect x="10" y="11" width="20" height="18" rx="5" fill="#f472b6"/>
+        <rect x="13" y="16" width="14" height="5" rx="2.5" fill="#0f172a"/>
+        <circle cx="17" cy="18.5" r="1.5" fill="#22d3ee"/>
+        <circle cx="23" cy="18.5" r="1.5" fill="#22d3ee"/>
+      </g>
+      <g id="av-scout" viewBox="0 0 40 40">
+        <rect width="40" height="40" rx="10" fill="#451a03"/>
+        <circle cx="20" cy="20" r="11" fill="#fbbf24"/>
+        <polygon points="20,11 24,20 20,29 16,20" fill="#1e293b"/>
+        <polygon points="20,11 24,20 20,20" fill="#ef4444"/>
+      </g>
+      <g id="av-fox" viewBox="0 0 40 40">
+        <rect width="40" height="40" rx="10" fill="#431407"/>
+        <path d="M10 11l6 5h8l6-5-1 14-9 6-9-6-1-14z" fill="#fb923c"/>
+        <circle cx="16" cy="21" r="1.8" fill="#18181b"/>
+        <circle cx="24" cy="21" r="1.8" fill="#18181b"/>
+        <circle cx="20" cy="26" r="2" fill="#18181b"/>
+      </g>
+      <g id="av-nova" viewBox="0 0 40 40">
+        <rect width="40" height="40" rx="10" fill="#4c0519"/>
+        <polygon points="22,7 12,22 20,22 18,33 28,18 20,18" fill="#fb7185"/>
+      </g>
+    </defs>
+  </svg>
+
+  <header class="top-switcher">
+    <div class="brand-row">
+      <h1 class="font-display">PARKOUR HUMAN TRACK</h1>
+      <span class="pill">4 Variantes • SVG &amp; Avatars</span>
+    </div>
+
+    <div class="variant-tabs" role="group" aria-label="Choisir une variante visuelle">
+      <button type="button" class="sw-btn active" data-variant="v-slate">1. Glass Slate</button>
+      <button type="button" class="sw-btn" data-variant="v-daylight">2. Daylight Cyber</button>
+      <button type="button" class="sw-btn" data-variant="v-frost">3. Neon Frost</button>
+      <button type="button" class="sw-btn" data-variant="v-arcade">4. Manhunt Arcade</button>
+    </div>
+
+    <div class="screen-tabs" role="tablist" aria-label="Écrans de l'application">
+      <button type="button" class="sw-btn active" data-screen="home">Accueil &amp; Avatars</button>
+      <button type="button" class="sw-btn" data-screen="game">Jeu Mobile</button>
+      <button type="button" class="sw-btn" data-screen="gm">Console GM</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="variant-banner">
+      <div>
+        <h2 id="variantTitle">Variante 1 — Glass Slate (Ardoise Tactique Lumineuse)</h2>
+        <p id="variantDesc">Icônes vectorielles SVG sur tous les boutons et avatars illustrés. Fond ardoise plus aéré que le noir actuel.</p>
+      </div>
+      <span class="pill" id="variantTag">Équilibre &amp; Fidélité</span>
+    </div>
+
+    <!-- ÉCRAN 1 : ACCUEIL & AVATARS -->
+    <section class="screen-view active" id="screen-home">
+      <div class="phone-stage">
+        <div class="phone">
+          <div class="app-header">
+            <strong class="font-display" style="font-size:14px; color:var(--cyan);">HUMAN TRACK</strong>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <div class="avatar-chip" id="headerAvatar">
+                <svg width="34" height="34" viewBox="0 0 40 40"><use href="#av-fox" /></svg>
+              </div>
+              <strong style="font-size:13px;">Théo</strong>
+            </div>
+          </div>
+
+          <div class="scroll-body">
+            <div class="ui-card accent">
+              <span class="pill" style="align-self:flex-start;">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="5" fill="currentColor"/></svg>
+                PARTIE EN COURS
+              </span>
+              <h3>Chasse Parc de Sceaux</h3>
+              <p class="muted">Rôle : Chassé • 14:20 restantes</p>
+              <button type="button" class="btn-main">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                Reprendre la partie
+              </button>
+            </div>
+
+            <div class="ui-card">
+              <h3>
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h7v7h-7z"/></svg>
+                Rejoindre rapidement
+              </h3>
+              <input class="clean-input font-mono" type="text" placeholder="Code de partie (ex : XK92)" />
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                <button type="button" class="btn-soft">
+                  <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                  Scanner QR
+                </button>
+                <button type="button" class="btn-main" style="min-height:44px;">Entrer</button>
+              </div>
+            </div>
+
+            <div class="ui-card">
+              <h3>Ton avatar joueur</h3>
+              <div class="avatar-grid" id="avatarPickerGrid">
+                <button type="button" class="avatar-btn" data-av="av-ghost"><svg width="32" height="32" viewBox="0 0 40 40"><use href="#av-ghost"/></svg>Spectre</button>
+                <button type="button" class="avatar-btn" data-av="av-falcon"><svg width="32" height="32" viewBox="0 0 40 40"><use href="#av-falcon"/></svg>Faucon</button>
+                <button type="button" class="avatar-btn" data-av="av-viper"><svg width="32" height="32" viewBox="0 0 40 40"><use href="#av-viper"/></svg>Vipère</button>
+                <button type="button" class="avatar-btn" data-av="av-phantom"><svg width="32" height="32" viewBox="0 0 40 40"><use href="#av-phantom"/></svg>Ombre</button>
+                <button type="button" class="avatar-btn" data-av="av-cyber"><svg width="32" height="32" viewBox="0 0 40 40"><use href="#av-cyber"/></svg>Cyber</button>
+                <button type="button" class="avatar-btn" data-av="av-scout"><svg width="32" height="32" viewBox="0 0 40 40"><use href="#av-scout"/></svg>Éclaireur</button>
+                <button type="button" class="avatar-btn selected" data-av="av-fox"><svg width="32" height="32" viewBox="0 0 40 40"><use href="#av-fox"/></svg>Renard</button>
+                <button type="button" class="avatar-btn" data-av="av-nova"><svg width="32" height="32" viewBox="0 0 40 40"><use href="#av-nova"/></svg>Nova</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ÉCRAN 2 : JEU MOBILE -->
+    <section class="screen-view" id="screen-game">
+      <div class="phone-stage">
+        <div class="phone">
+          <div class="app-header">
+            <span class="pill hunted" id="demoRolePill">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>
+              CHASSÉ
+            </span>
+            <span style="font-size:12px; font-weight:600; color:var(--green);">Zone OK • GPS ±5m</span>
+            <button type="button" class="btn-soft" style="min-height:34px; font-size:12px;" id="switchRoleBtn">Basculer</button>
+          </div>
+
+          <div class="hud-strip">
+            <div class="hud-cell"><span>Temps</span><strong class="font-mono">18:42</strong></div>
+            <div class="hud-cell"><span>Prochain ping</span><strong class="font-mono" style="color:var(--cyan);">00:45</strong></div>
+            <div class="hud-cell"><span>Restants</span><strong class="font-mono">3 / 6</strong></div>
+          </div>
+
+          <div class="map-canvas">
+            <div class="map-zone"></div>
+            <div class="map-crate" title="Caisse Bonus GPS">
+              <svg class="ico-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+            </div>
+            <div class="map-me" title="Ma position"></div>
+            <div class="map-fabs">
+              <button type="button" class="fab" title="Recentrer sur moi" aria-label="Recentrer sur moi">
+                <svg class="ico-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
+              </button>
+              <button type="button" class="fab" title="Cadrer la zone" aria-label="Cadrer la zone">
+                <svg class="ico-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="bonus-bar">
+            <span style="font-size:12px; font-weight:600; display:flex; align-items:center; gap:6px;">
+              <svg class="ico" style="color:var(--amber);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              Bonus (1)
+            </span>
+            <button type="button" class="btn-soft" style="min-height:36px; border-color:var(--border); color:var(--cyan);" id="openBoostConfirm">Brouilleur</button>
+          </div>
+
+          <div class="thumb-actions">
+            <button type="button" class="btn-main" style="font-size:13px;">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+              Mon QR
+            </button>
+            <button type="button" class="btn-soft">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
+              GM
+            </button>
+            <button type="button" class="btn-soft">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              Joueurs
+            </button>
+            <button type="button" class="btn-sos">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/></svg>
+              SOS
+            </button>
+          </div>
+
+          <div class="confirm-overlay" id="boostConfirmModal">
+            <div class="ui-card accent" style="width:100%; max-width:320px;">
+              <h3>Activer « Brouilleur » ?</h3>
+              <p class="muted">Annule ton prochain ping GPS. Voulez-vous vraiment l’activer ?</p>
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                <button type="button" class="btn-soft" id="cancelBoost">Non</button>
+                <button type="button" class="btn-main" id="acceptBoost">Oui, activer</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ÉCRAN 3 : CONSOLE GM -->
+    <section class="screen-view" id="screen-gm">
+      <div class="gm-board">
+        <div class="ui-card accent" style="padding:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <strong class="font-display" style="font-size:13px; color:var(--cyan);">CARTE TACTIQUE</strong>
+            <span class="muted">Zone 350 m • 6 joueurs • 2 caisses</span>
+          </div>
+          <div class="map-canvas" style="border-radius:12px; min-height:420px;">
+            <div class="map-zone"></div>
+            <div class="map-crate">
+              <svg class="ico-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+            </div>
+            <div class="map-me"></div>
+          </div>
+        </div>
+
+        <div class="ui-card" style="overflow-y:auto;">
+          <h3 class="font-display" style="font-size:13px;">JOUEURS (6)</h3>
+          <div style="padding:10px; border-radius:12px; background:var(--card); display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <div style="display:flex; align-items:center; gap:10px;">
+              <div class="avatar-chip"><svg width="34" height="34" viewBox="0 0 40 40"><use href="#av-ghost"/></svg></div>
+              <div><strong>Lucas</strong><div class="muted" style="font-size:11px;">GPS actif • 2 vies</div></div>
+            </div>
+            <span class="pill hunted">Chassé</span>
+          </div>
+          <div style="padding:10px; border-radius:12px; background:var(--card); display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <div style="display:flex; align-items:center; gap:10px;">
+              <div class="avatar-chip"><svg width="34" height="34" viewBox="0 0 40 40"><use href="#av-falcon"/></svg></div>
+              <div><strong>Emma</strong><div class="muted" style="font-size:11px;">GPS actif • Prête</div></div>
+            </div>
+            <span class="pill">Chasseur</span>
+          </div>
+          <div style="padding:10px; border-radius:12px; background:var(--card); display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <div style="display:flex; align-items:center; gap:10px;">
+              <div class="avatar-chip"><svg width="34" height="34" viewBox="0 0 40 40"><use href="#av-phantom"/></svg></div>
+              <div><strong>Noah</strong><div class="muted" style="font-size:11px;">GPS actif • En route</div></div>
+            </div>
+            <span class="pill">Chasseur</span>
+          </div>
+        </div>
+
+        <div class="ui-card accent" style="justify-content:space-between;">
+          <div style="display:flex; flex-direction:column; gap:10px;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong class="font-display" style="font-size:12px; color:var(--violet);">COMMANDEMENT</strong>
+              <span class="pill">EN CHASSE</span>
+            </div>
+            <button type="button" class="btn-main">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/><path d="M4.93 4.93a10 10 0 0 0 0 14.14"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+              Ping global immédiat
+            </button>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+              <button type="button" class="btn-soft">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+                Réduire zone
+              </button>
+              <button type="button" class="btn-soft">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+                Pause
+              </button>
+              <button type="button" class="btn-soft">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+                Poser Bonus
+              </button>
+              <button type="button" class="btn-soft">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+                Radio GM
+              </button>
+            </div>
+          </div>
+          <button type="button" class="btn-sos" style="width:100%;">
+            <svg class="ico" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+            Arrêter la partie
+          </button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const variantMeta = {
+      'v-slate': {
+        title: 'Variante 1 — Glass Slate (Ardoise Tactique Lumineuse)',
+        desc: 'Icônes SVG uniformes et avatars illustrés sur fond bleu-ardoise aéré, plus lumineux que le noir actuel.',
+        tag: 'Équilibre & Fidélité',
+      },
+      'v-daylight': {
+        title: 'Variante 2 — Daylight Cyber (Clair Plein Soleil)',
+        desc: 'Interface blanche haute lisibilité avec icônes SVG nettes et accents néon saturés pour l’extérieur.',
+        tag: 'Lisibilité Max',
+      },
+      'v-frost': {
+        title: 'Variante 3 — Neon Frost (Néon Givré / Crépuscule)',
+        desc: 'Panneaux givrés translucides sur dégradé indigo lumineux avec icônes vectorielles et avatars.',
+        tag: 'Futuriste & Doux',
+      },
+      'v-arcade': {
+        title: 'Variante 4 — Manhunt Arcade (Urbain, Sportif & Fun)',
+        desc: 'Style street-game / émission d’aventure : cartes à bordures franches, orange Parkour, bleu chasseur, icônes SVG et avatars fun.',
+        tag: 'Fun & Terrain',
+      },
+    };
+
+    const varBtns = document.querySelectorAll('[data-variant]');
+    varBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const v = btn.dataset.variant;
+        document.body.className = v;
+        varBtns.forEach((b) => b.classList.toggle('active', b === btn));
+        document.getElementById('variantTitle').textContent = variantMeta[v].title;
+        document.getElementById('variantDesc').textContent = variantMeta[v].desc;
+        document.getElementById('variantTag').textContent = variantMeta[v].tag;
+      });
+    });
+
+    const scrBtns = document.querySelectorAll('[data-screen]');
+    const scrViews = document.querySelectorAll('.screen-view');
+    scrBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const s = btn.dataset.screen;
+        scrBtns.forEach((b) => b.classList.toggle('active', b === btn));
+        scrViews.forEach((v) => v.classList.toggle('active', v.id === 'screen-' + s));
+      });
+    });
+
+    // Sélecteur d'avatar interactif dans l'Accueil
+    const avBtns = document.querySelectorAll('.avatar-btn');
+    const headerAv = document.getElementById('headerAvatar');
+    avBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        avBtns.forEach((b) => b.classList.remove('selected'));
+        btn.classList.add('selected');
+        const id = btn.dataset.av;
+        headerAv.innerHTML = `<svg width="34" height="34" viewBox="0 0 40 40"><use href="#${id}"/></svg>`;
+      });
+    });
+
+    const modal = document.getElementById('boostConfirmModal');
+    document.getElementById('openBoostConfirm').addEventListener('click', () => modal.classList.add('open'));
+    document.getElementById('cancelBoost').addEventListener('click', () => modal.classList.remove('open'));
+    document.getElementById('acceptBoost').addEventListener('click', () => modal.classList.remove('open'));
+
+    const rolePill = document.getElementById('demoRolePill');
+    let isHunter = false;
+    document.getElementById('switchRoleBtn').addEventListener('click', () => {
+      isHunter = !isHunter;
+      rolePill.innerHTML = isHunter
+        ? '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg> CHASSEUR'
+        : '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg> CHASSÉ';
+      rolePill.classList.toggle('hunted', !isHunter);
+    });
+  </script>
+</body>
+</html>

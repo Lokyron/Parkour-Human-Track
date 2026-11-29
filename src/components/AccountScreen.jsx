@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { io } from 'socket.io-client';
-import { ArrowLeft, Award, Compass, Download, Flag, History, Mail, MessageSquareWarning, Phone, Send, Trash2 } from 'lucide-react';
+import { ArrowLeft, Award, Compass, Download, Flag, History, Mail, MessageSquareWarning, Monitor, Moon, Phone, Send, Sun, Trash2 } from 'lucide-react';
 import { AvatarBadge, AvatarPicker } from './AvatarBadge.jsx';
 import MobileBottomNav from './MobileBottomNav.jsx';
+import { getThemePreference, setThemePreference } from '../theme.js';
 
 const OUTCOME_LABEL = {
   won: { label: 'Victoire', cls: 'badge-cyan' },
@@ -28,6 +29,7 @@ function formatDuration(seconds) {
 export default function AccountScreen({ user, onBack, onAccountDeleted, onUserUpdated, onOpenLegal }) {
   const [loading, setLoading] = useState(true);
   const [history, setHistory] = useState([]);
+  const [themePref, setThemePref] = useState(() => getThemePreference());
   const [stats, setStats] = useState(null);
   const [claims, setClaims] = useState([]);
   const [claimSubject, setClaimSubject] = useState('');
@@ -256,6 +258,35 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onUserUp
             <p className="text-xs text-muted">
               {user.firstName} {user.lastName}
             </p>
+          </div>
+        </div>
+
+        <div className="space-y-2 pt-2 border-t border-violet/20">
+          <p className="hud-label text-violet">Apparence de l’interface</p>
+          <div className="grid grid-cols-3 gap-2" role="group" aria-label="Choisir le thème de l’application">
+            {[
+              { id: 'auto', label: 'Auto', Icon: Monitor },
+              { id: 'dark', label: 'Sombre', Icon: Moon },
+              { id: 'light', label: 'Clair', Icon: Sun },
+            ].map((opt) => {
+              const Icon = opt.Icon;
+              const active = themePref === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setThemePref(opt.id);
+                    setThemePreference(opt.id);
+                  }}
+                  className={`btn-cyber min-h-11 text-xs ${active ? 'btn-primary' : 'btn-ghost'}`}
+                >
+                  <Icon className="w-4 h-4" />
+                  {opt.label}
+                </button>
+              );
+            })}
           </div>
         </div>
 
