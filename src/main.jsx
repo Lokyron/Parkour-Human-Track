@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import App from './App.jsx';
+import { runSplashSequence } from './splash.js';
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
@@ -9,7 +10,4 @@ createRoot(document.getElementById('root')).render(
   </StrictMode>
 );
 
-window.__PHT_APP_READY = true;
-if (typeof window.__PHT_SPLASH_DONE === 'function') {
-  window.__PHT_SPLASH_DONE();
-}
+runSplashSequence();
