@@ -24,9 +24,12 @@ export default function GmCommsPanel({ rtc, players = [] }) {
 
   const playerMap = new Map(players.map((p) => [p.userId, p]));
   const peers = rtc.peers || [];
+  const peerMap = new Map(peers.map((p) => [p.userId, p]));
   const remoteStreams = rtc.remoteStreams || {};
   const localMuted = rtc.localMuted || {};
   const callActive = Boolean(rtc.joined || peers.length > 0);
+  const targetPlayer = rtc.targetUserId ? playerMap.get(rtc.targetUserId) : null;
+  const targetName = targetPlayer ? targetPlayer.pseudo || targetPlayer.firstName : null;
 
   return (
     <div className="card-sub p-3 space-y-3">
@@ -34,23 +37,42 @@ export default function GmCommsPanel({ rtc, players = [] }) {
         <div>
           <span className="text-xs font-medium text-ink block">Radio GM & assistance (WebRTC)</span>
           <span className="text-[11px] text-muted">
-            {rtc.micOpen
-              ? 'Micro ouvert : les participants connectés vous entendent'
-              : rtc.joined
-                ? 'Canal ouvert — coupe l’appel dès l’échange terminé'
-                : peers.length > 0
-                  ? `${peers.length} participant(s) connecté(s) sur le canal`
-                  : 'Micro direct ou appel ponctuel à la demande'}
+            {rtc.micOpen && targetName
+              ? `Appel privé en cours avec ${targetName}`
+              : rtc.micOpen
+                ? 'Micro ouvert : tous les participants connectés vous entendent'
+                : targetName
+                  ? `Cible sélectionnée : ${targetName} (appel privé)`
+                  : rtc.joined
+                    ? 'Canal ouvert — coupe l’appel dès l’échange terminé'
+                    : peers.length > 0
+                      ? `${peers.length} participant(s) connecté(s) sur le canal`
+                      : 'Diffusion globale ou appel privé 1-à-1'}
           </span>
         </div>
         {rtc.micOpen ? (
-          <span className="badge badge-danger animate-pulse shrink-0">Radio ouverte</span>
+          <span className="badge badge-danger animate-pulse shrink-0">{targetName ? 'Privé' : 'Radio ouverte'}</span>
         ) : rtc.joined ? (
           <span className="badge badge-cyan shrink-0">En appel</span>
         ) : null}
       </div>
 
-      {/* Mise en avant du micro GM (diffusion en direct / décompte) */}
+      {rtc.targetUserId && (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-violet/40 bg-violet/10 px-2.5 py-2 text-xs">
+          <span className="font-semibold text-ink truncate">
+            Appel privé : {targetName || 'Joueur'}
+          </span>
+          <button
+            type="button"
+            onClick={() => rtc.setAudioTarget?.(null)}
+            className="btn-cyber btn-ghost min-h-[36px] px-2.5 text-[11px] shrink-0"
+          >
+            Revenir à tous
+          </button>
+        </div>
+      )}
+
+      {/* Mise en avant du micro GM (diffusion en direct / décompte ou privé) */}
       <div
         className={`rounded-xl p-2.5 border space-y-2 transition ${
           rtc.micOpen
@@ -61,7 +83,13 @@ export default function GmCommsPanel({ rtc, players = [] }) {
         <div className="flex items-center justify-between gap-2 text-xs">
           <span className="font-semibold text-ink flex items-center gap-1.5">
             <Radio className={`w-4 h-4 shrink-0 ${rtc.micOpen ? 'text-danger animate-pulse' : 'text-cyan'}`} />
-            {rtc.micOpen ? 'Radio ouverte — En direct' : 'Parler à tous / Décompte en direct'}
+            {rtc.micOpen
+              ? targetName
+                ? `Privé avec ${targetName} — En direct`
+                : 'Radio ouverte — En direct'
+              : targetName
+                ? `Parler à ${targetName} en privé`
+                : 'Parler à tous / Décompte en direct'}
           </span>
           {rtc.micOpen && (
             <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-danger shrink-0">
@@ -79,7 +107,11 @@ export default function GmCommsPanel({ rtc, players = [] }) {
           }`}
         >
           {rtc.micOpen ? <Mic className="w-4 h-4 shrink-0" /> : <MicOff className="w-4 h-4 shrink-0" />}
-          {rtc.micOpen ? 'Radio ouverte — Couper le micro GM' : 'Parler à tous / Décompte en direct'}
+          {rtc.micOpen
+            ? 'Couper le micro GM'
+            : targetName
+              ? `Parler en privé à ${targetName}`
+              : 'Parler à tous / Décompte en direct'}
         </button>
       </div>
 
@@ -107,35 +139,57 @@ export default function GmCommsPanel({ rtc, players = [] }) {
         </button>
       )}
 
-      {peers.length > 0 && (
+      {players.length > 0 && (
         <div className="space-y-2">
-          <p className="text-[11px] text-muted">En ligne ({peers.length})</p>
-          {peers.map((peer) => {
-            const p = playerMap.get(peer.userId);
+          <p className="text-[11px] text-muted">
+            Appeler un joueur en privé ({peers.length} en ligne)
+          </p>
+          {players.map((p) => {
+            const peer = peerMap.get(p.userId);
             const name = p?.pseudo || p?.firstName || 'Joueur';
-            const stream = remoteStreams[peer.userId];
-            const isMuted = Boolean(localMuted[peer.userId]);
-            const hasVideo = Boolean(stream && stream.getVideoTracks().length > 0 && peer.videoOpen);
+            const stream = remoteStreams[p.userId];
+            const isMuted = Boolean(localMuted[p.userId]);
+            const isTargeted = rtc.targetUserId === p.userId;
+            const hasVideo = Boolean(stream && stream.getVideoTracks().length > 0 && peer?.videoOpen);
 
             return (
-              <div key={peer.userId} className="rounded-lg bg-deep/60 border border-violet/20 p-2 space-y-2">
+              <div
+                key={p.userId}
+                className={`rounded-lg border p-2 space-y-2 ${
+                  isTargeted ? 'bg-violet/15 border-violet/50' : 'bg-deep/60 border-violet/20'
+                }`}
+              >
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="font-medium text-ink truncate">
-                    {name} {peer.micOpen ? '🎙️' : ''}
+                    {name} {peer?.micOpen ? '(Micro)' : peer ? '(En ligne)' : ''}
                   </span>
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
-                      onClick={() => rtc.toggleLocalMute(peer.userId)}
-                      className="btn-cyber btn-ghost min-h-[44px] min-w-[44px] p-0 flex items-center justify-center"
-                      title={isMuted ? 'Rétablir le son' : 'Couper le son localement'}
-                      aria-label={isMuted ? `Rétablir le son de ${name}` : `Couper le son de ${name}`}
+                      onClick={() => (isTargeted ? rtc.setAudioTarget?.(null) : rtc.callPlayer?.(p.userId))}
+                      className={`btn-cyber min-h-[44px] px-2.5 text-[11px] inline-flex items-center gap-1 ${
+                        isTargeted ? 'btn-primary' : 'btn-ghost'
+                      }`}
+                      title={isTargeted ? 'Revenir à la diffusion globale' : `Appeler ${name} en privé`}
+                      aria-label={isTargeted ? `Terminer l’appel privé avec ${name}` : `Appeler ${name} en privé`}
                     >
-                      {isMuted ? <VolumeX className="w-4 h-4 text-danger" /> : <Volume2 className="w-4 h-4 text-cyan" />}
+                      <PhoneCall className="w-3.5 h-3.5" />
+                      {isTargeted ? 'En privé' : 'Appeler'}
                     </button>
+                    {peer && (
+                      <button
+                        type="button"
+                        onClick={() => rtc.toggleLocalMute(p.userId)}
+                        className="btn-cyber btn-ghost min-h-[44px] min-w-[44px] p-0 flex items-center justify-center"
+                        title={isMuted ? 'Rétablir le son' : 'Couper le son localement'}
+                        aria-label={isMuted ? `Rétablir le son de ${name}` : `Couper le son de ${name}`}
+                      >
+                        {isMuted ? <VolumeX className="w-4 h-4 text-danger" /> : <Volume2 className="w-4 h-4 text-cyan" />}
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => rtc.requestVideo(peer.userId)}
+                      onClick={() => rtc.requestVideo(p.userId)}
                       className="btn-cyber btn-ghost min-h-[44px] min-w-[44px] p-0 flex items-center justify-center"
                       title="Demander la vidéo"
                       aria-label={`Demander la vidéo à ${name}`}

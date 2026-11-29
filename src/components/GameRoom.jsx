@@ -482,6 +482,31 @@ function GmAssistanceControls({
 
       {rtc.rtcError && <p className="text-xs text-danger">{rtc.rtcError}</p>}
 
+      {rtc.incomingCall && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-cyan/15 border border-cyan/50 rounded-xl px-3 py-2.5">
+          <span className="font-semibold text-ink">Le Game Master vous appelle en privé.</span>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                rtc.dismissIncomingCall?.();
+                await rtc.toggleMic(true);
+              }}
+              className="btn-cyber btn-primary px-3 min-h-[44px] text-xs"
+            >
+              Répondre (Micro)
+            </button>
+            <button
+              type="button"
+              onClick={() => rtc.dismissIncomingCall?.()}
+              className="btn-cyber btn-ghost px-3 min-h-[44px] text-xs"
+            >
+              Fermer
+            </button>
+          </div>
+        </div>
+      )}
+
       {rtc.videoRequestPending && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-violet/15 border border-violet/40 rounded-xl px-3 py-2.5">
           <span>Le Game Master demande à voir ta caméra.</span>

@@ -2090,6 +2090,12 @@ io.on('connection', (socket) => {
     emitToUser(game.id, targetUserId, 'rtc:videoRequested', { fromUserId: socket.data.userId });
   });
 
+  socket.on('rtc:callPlayer', ({ gameId, targetUserId } = {}) => {
+    const game = organizerGame(gameId);
+    if (!game || !game.players[String(targetUserId || '')]) return;
+    emitToUser(game.id, targetUserId, 'rtc:incomingCall', { fromUserId: socket.data.userId });
+  });
+
   // Tous les réglages restent modifiables jusqu'au lancement.
   socket.on('game:updateSettings', ({ gameId, settings, name } = {}) => {
     const game = organizerGame(gameId);

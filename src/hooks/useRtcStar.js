@@ -80,6 +80,8 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
   const [peers, setPeers] = useState([]);
   const [micOpen, setMicOpen] = useState(false);
   const [videoOpen, setVideoOpen] = useState(false);
+  const [targetUserId, setTargetUserId] = useState(null);
+  const [incomingCall, setIncomingCall] = useState(false);
   const [videoRequestPending, setVideoRequestPending] = useState(false);
   const [remoteStreams, setRemoteStreams] = useState({});
   const [localMuted, setLocalMuted] = useState({});
@@ -528,6 +530,10 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
       setVideoRequestPending(true);
     }
 
+    function onIncomingCall() {
+      setIncomingCall(true);
+    }
+
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
     socket.on('rtc:peers', onPeers);
@@ -536,6 +542,7 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
     socket.on('rtc:answer', onAnswer);
     socket.on('rtc:ice', onIce);
     socket.on('rtc:videoRequested', onVideoRequested);
+    socket.on('rtc:incomingCall', onIncomingCall);
 
     return () => {
       socket.off('connect', onConnect);
@@ -546,6 +553,7 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
       socket.off('rtc:answer', onAnswer);
       socket.off('rtc:ice', onIce);
       socket.off('rtc:videoRequested', onVideoRequested);
+      socket.off('rtc:incomingCall', onIncomingCall);
     };
   }, [socket, cleanupPeer, connectToGmIfReady, flushPendingCandidates, getOrCreatePc, syncRtcStatus]);
 
@@ -723,12 +731,67 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
     [connectToGmIfReady, ensureLocalStream, stopLocalVideo, syncRtcStatus]
   );
 
-  const requestVideo = useCallback((targetUserId) => {
-    socketRef.current?.emit('rtc:requestVideo', { gameId: gameIdRef.current, targetUserId });
+  const targetUserIdRef = useRef(null);
+
+  const applyAudioRouting = useCallback((nextTargetId) => {
+    const audioTrack = localAudioTrackRef.current;
+    for (const [peerId, pc] of pcsRef.current.entries()) {
+      const shouldSend = nextTargetId === null || peerId === nextTargetId;
+      const desiredTrack = shouldSend ? audioTrack : null;
+      const sender =
+        pc.getSenders?.().find((s) => s.track?.kind === 'audio') ||
+        pc.getTransceivers?.().find((t) => t.receiver?.track?.kind === 'audio' || t.sender?.track?.kind === 'audio')
+          ?.sender;
+      if (sender && typeof sender.replaceTrack === 'function') {
+        sender.replaceTrack(desiredTrack).catch(() => {});
+      }
+    }
   }, []);
 
-  const toggleLocalMute = useCallback((targetUserId) => {
-    setLocalMuted((prev) => ({ ...prev, [targetUserId]: !prev[targetUserId] }));
+  const setAudioTarget = useCallback(
+    (nextTargetId) => {
+      const normalized = nextTargetId ? String(nextTargetId) : null;
+      targetUserIdRef.current = normalized;
+      setTargetUserId(normalized);
+      applyAudioRouting(normalized);
+    },
+    [applyAudioRouting]
+  );
+
+  const callPlayer = useCallback(
+    async (playerId) => {
+      if (!playerId) return;
+      const normalized = String(playerId);
+      setAudioTarget(normalized);
+      if (!joinedRef.current || !localAudioTrackRef.current) {
+        const ok = await joinRtc({ listenOnly: false });
+        if (!ok) return;
+      }
+      applyAudioRouting(normalized);
+      if (localAudioTrackRef.current) {
+        localAudioTrackRef.current.enabled = true;
+      }
+      micOpenRef.current = true;
+      setMicOpen(true);
+      socketRef.current?.emit('rtc:state', {
+        gameId: gameIdRef.current,
+        micOpen: true,
+        videoOpen: videoOpenRef.current,
+      });
+      socketRef.current?.emit('rtc:callPlayer', {
+        gameId: gameIdRef.current,
+        targetUserId: normalized,
+      });
+    },
+    [applyAudioRouting, joinRtc, setAudioTarget]
+  );
+
+  const requestVideo = useCallback((targetId) => {
+    socketRef.current?.emit('rtc:requestVideo', { gameId: gameIdRef.current, targetUserId: targetId });
+  }, []);
+
+  const toggleLocalMute = useCallback((targetId) => {
+    setLocalMuted((prev) => ({ ...prev, [targetId]: !prev[targetId] }));
   }, []);
 
   return {
@@ -738,6 +801,9 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
     peers: peers.filter((p) => p.userId !== userId),
     micOpen,
     videoOpen,
+    targetUserId,
+    incomingCall,
+    dismissIncomingCall: () => setIncomingCall(false),
     videoRequestPending,
     dismissVideoRequest: () => setVideoRequestPending(false),
     remoteStreams,
@@ -748,6 +814,8 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
     hangup: leaveRtc,
     toggleMic,
     toggleVideo,
+    setAudioTarget,
+    callPlayer,
     requestVideo,
     toggleLocalMute,
   };
