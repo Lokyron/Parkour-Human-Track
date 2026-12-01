@@ -30,7 +30,6 @@ export function runSplashSequence() {
   const pct = document.getElementById('pht-sp-pct');
   const stepEl = document.getElementById('pht-sp-step');
   const headline = document.getElementById('pht-sp-headline');
-  const skipBtn = document.getElementById('pht-sp-skip');
   let closed = false;
 
   function closeSplash() {
@@ -40,13 +39,6 @@ export function runSplashSequence() {
     setTimeout(() => {
       if (splash.parentNode) splash.parentNode.removeChild(splash);
     }, 380);
-  }
-
-  if (skipBtn) {
-    setTimeout(() => {
-      if (!closed) skipBtn.classList.add('visible');
-    }, 1000);
-    skipBtn.addEventListener('click', closeSplash);
   }
 
   const start = performance.now();
