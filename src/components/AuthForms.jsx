@@ -269,7 +269,7 @@ export default function AuthForms({
   const strengthHint = mode === 'register' || mode === 'reset' ? checkPasswordClient(password) : null;
 
   return (
-    <div className="min-h-screen flex flex-col justify-center px-4 py-8 max-w-md mx-auto">
+    <div className="min-h-screen flex flex-col justify-center px-4 py-8 max-w-md mx-auto animate-screen-in">
       {onBack && (
         <button
           type="button"

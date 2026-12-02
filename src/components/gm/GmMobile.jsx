@@ -252,7 +252,7 @@ export default function GmMobile({
   );
 
   return (
-    <div className="min-h-screen flex flex-col max-w-md mx-auto">
+    <div className="min-h-screen flex flex-col max-w-md mx-auto animate-screen-in">
       <header className="px-3 py-2.5 border-b border-violet/30 bg-panel/90 space-y-2">
         <div className="flex items-center justify-between gap-1.5">
           <button
@@ -563,7 +563,7 @@ export default function GmMobile({
         )}
 
         {tab === 'players' && (
-          <div className="space-y-3">
+          <div className="space-y-3 animate-panel-in">
             {rallyCard}
             <div className="relative">
               <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
@@ -700,7 +700,7 @@ export default function GmMobile({
         )}
 
         {tab === 'comms' && (
-          <div className="space-y-3">
+          <div className="space-y-3 animate-panel-in">
             {helpAlerts.map((a) => (
               <div key={a.userId} className="panel border-danger/60 bg-danger/10 p-3 space-y-2">
                 <div className="flex items-center gap-2 text-xs font-semibold text-danger">
@@ -833,7 +833,7 @@ export default function GmMobile({
         )}
 
         {tab === 'settings' && (
-          <div className="space-y-3">
+          <div className="space-y-3 animate-panel-in">
             {game.status === 'running' && (
               <section className="panel p-3 space-y-3">
                 <div className="flex items-center justify-between gap-2">
@@ -940,7 +940,7 @@ export default function GmMobile({
 
       {showInvite && (
         <div
-          className="fixed inset-0 z-[2100] bg-deep/95 backdrop-blur-md flex flex-col items-center justify-center px-4 py-8 text-center"
+          className="fixed inset-0 z-[2100] bg-deep/95 backdrop-blur-md flex flex-col items-center justify-center px-4 py-8 text-center animate-backdrop-in"
           onClick={() => setShowInvite(false)}
         >
           <button
@@ -953,7 +953,7 @@ export default function GmMobile({
           </button>
           <p className="font-display text-lg font-semibold text-ink mb-1">{game.name}</p>
           <p className="text-sm text-muted mb-5">Scanne le QR code pour rejoindre la partie</p>
-          <div className="bg-white p-4 rounded-2xl" onClick={(e) => e.stopPropagation()}>
+          <div className="bg-white p-4 rounded-2xl animate-modal-in" onClick={(e) => e.stopPropagation()}>
             <QRCodeSVG
               value={`${typeof window !== 'undefined' ? window.location.origin : ''}/?join=${game.id}`}
               size={240}
@@ -964,8 +964,8 @@ export default function GmMobile({
       )}
 
       {delegateTarget && (
-        <div className="fixed inset-0 z-[2100] bg-deep/90 backdrop-blur-md flex items-center justify-center px-4" onClick={() => setDelegateTarget(null)}>
-          <div className="panel max-w-sm w-full p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-[2100] bg-deep/90 backdrop-blur-md flex items-center justify-center px-4 animate-backdrop-in" onClick={() => setDelegateTarget(null)}>
+          <div className="panel max-w-sm w-full p-5 space-y-4 animate-modal-in" onClick={(e) => e.stopPropagation()}>
             <h3 className="font-display text-base font-bold text-ink">Déléguer le rôle de Game Master</h3>
             <p className="text-xs text-muted leading-relaxed">
               Transférer la gestion à <strong className="text-ink">{delegateTarget.pseudo || delegateTarget.firstName}</strong> est <strong className="text-danger">définitif et irréversible</strong>.

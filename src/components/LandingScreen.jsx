@@ -33,7 +33,7 @@ export default function LandingScreen({ onSelectMode, onOpenLegal }) {
     <div className="relative min-h-screen flex flex-col">
       <AnimatedBg />
 
-      <div className="relative z-10 w-full max-w-[1320px] mx-auto px-4 sm:px-7 py-5 pb-12 min-h-screen flex flex-col justify-between gap-10">
+      <div className="relative z-10 w-full max-w-[1320px] mx-auto px-4 sm:px-7 py-5 pb-12 min-h-screen flex flex-col justify-between gap-10 animate-screen-in">
         <header className="panel px-4 py-3 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <HumanTrackLogo size={40} />

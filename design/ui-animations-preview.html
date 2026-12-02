@@ -1,0 +1,797 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Parkour Human Track — Aperçu des animations UI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Orbitron:wght@600;800&family=Space+Grotesk:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <style>
+    :root {
+      --color-deep: #151b2e;
+      --color-panel: rgba(30, 39, 66, 0.88);
+      --color-card: rgba(41, 53, 88, 0.72);
+      --cyan: #00e5ff;
+      --blue: #3b82f6;
+      --violet: #c084fc;
+      --magenta: #e879f9;
+      --danger: #ff2a5f;
+      --ink: #f8fafc;
+      --muted: #cbd5e1;
+      --border-violet: rgba(192, 132, 252, 0.35);
+      --border-cyan: rgba(0, 229, 255, 0.35);
+      --border-danger: rgba(255, 42, 95, 0.45);
+      --font-display: "Orbitron", system-ui, sans-serif;
+      --font-sans: "Space Grotesk", system-ui, -apple-system, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      min-height: 100%;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      color: var(--ink);
+      line-height: 1.45;
+      background:
+        radial-gradient(circle at 12% 10%, rgba(168, 85, 247, 0.16), transparent 42%),
+        radial-gradient(circle at 88% 18%, rgba(0, 229, 255, 0.14), transparent 40%),
+        radial-gradient(circle at 50% 92%, rgba(255, 42, 95, 0.12), transparent 45%),
+        #151b2e;
+      background-attachment: fixed;
+      padding: 28px 18px 56px;
+      overflow-x: hidden;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(168, 85, 247, 0.045) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0, 229, 255, 0.045) 1px, transparent 1px);
+      background-size: 34px 34px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .page-wrap {
+      position: relative;
+      z-index: 1;
+      max-width: 1180px;
+      margin: 0 auto;
+    }
+
+    /* ------------------------------------------------------------------
+       Animations exactes issues de src/index.css
+       ------------------------------------------------------------------ */
+    @keyframes screenIn {
+      from { opacity: 0; transform: translateY(10px) scale(0.992); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .animate-screen-in { animation: screenIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+    @keyframes panelIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-panel-in { animation: panelIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+    @keyframes modalIn {
+      from { opacity: 0; transform: translateY(8px) scale(0.97); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .animate-modal-in { animation: modalIn 0.21s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+    @keyframes backdropIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    .animate-backdrop-in { animation: backdropIn 0.18s ease-out both; }
+
+    @keyframes slideDown {
+      from { opacity: 0; transform: translateY(-4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-slide-down { animation: slideDown 0.18s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+    @keyframes tabSlideRight {
+      from { opacity: 0; transform: translateX(18px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+    .animate-tab-slide-right { animation: tabSlideRight 0.26s cubic-bezier(0.34, 1.42, 0.64, 1) both; }
+
+    @keyframes tabSlideLeft {
+      from { opacity: 0; transform: translateX(-18px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+    .animate-tab-slide-left { animation: tabSlideLeft 0.26s cubic-bezier(0.34, 1.42, 0.64, 1) both; }
+
+    .stagger-1 { animation-delay: 35ms; }
+    .stagger-2 { animation-delay: 70ms; }
+    .stagger-3 { animation-delay: 105ms; }
+
+    @media (prefers-reduced-motion: reduce) {
+      .animate-screen-in, .animate-panel-in, .animate-modal-in,
+      .animate-backdrop-in, .animate-slide-down,
+      .animate-tab-slide-right, .animate-tab-slide-left {
+        animation: none !important;
+      }
+    }
+
+    /* ------------------------------------------------------------------
+       Composants Glass Slate
+       ------------------------------------------------------------------ */
+    .font-display { font-family: var(--font-display); letter-spacing: 0.04em; }
+    .font-tech { font-family: var(--font-mono); }
+
+    .brand-title {
+      font-family: var(--font-display);
+      font-weight: 800;
+      background: linear-gradient(90deg, var(--cyan), var(--violet), var(--danger));
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .panel {
+      background: var(--color-panel);
+      border: 1px solid var(--border-violet);
+      border-radius: 18px;
+      backdrop-filter: blur(12px);
+      box-shadow: 0 12px 32px rgba(4, 9, 24, 0.35);
+    }
+
+    .panel-cyan {
+      border-color: var(--border-cyan);
+      box-shadow: 0 0 30px rgba(0, 229, 255, 0.14);
+    }
+
+    .card-sub {
+      background: var(--color-card);
+      border: 1px solid rgba(168, 85, 247, 0.22);
+      border-radius: 13px;
+    }
+
+    .neon-input {
+      width: 100%;
+      background: rgba(15, 20, 38, 0.9);
+      border: 1px solid rgba(148, 163, 184, 0.32);
+      border-radius: 11px;
+      padding: 10px 12px;
+      color: #fff;
+      font-family: inherit;
+      font-size: 0.88rem;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .neon-input::placeholder { color: #94a3b8; }
+    .neon-input:focus {
+      border-color: var(--cyan);
+      box-shadow: 0 0 12px rgba(0, 229, 255, 0.25);
+    }
+
+    .btn-cyber {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      border: none;
+      border-radius: 11px;
+      padding: 9px 14px;
+      font-family: inherit;
+      font-size: 0.85rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.15s ease, box-shadow 0.2s ease, opacity 0.2s;
+    }
+    .btn-cyber:hover:not(:disabled) { transform: translateY(-1px); }
+    .btn-cyber:active:not(:disabled) { transform: scale(0.97); }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--cyan), #3b82f6);
+      color: #040610;
+      box-shadow: 0 0 18px rgba(0, 229, 255, 0.32);
+    }
+    .btn-admin {
+      background: linear-gradient(135deg, var(--violet), var(--magenta));
+      color: #070512;
+      box-shadow: 0 0 18px rgba(168, 85, 247, 0.32);
+    }
+    .btn-danger {
+      background: linear-gradient(135deg, #e11d48, #be123c);
+      color: #ffffff;
+      box-shadow: 0 0 18px rgba(225, 29, 72, 0.38);
+    }
+    .btn-ghost {
+      background: var(--color-card);
+      color: var(--ink);
+      border: 1px solid rgba(148, 163, 184, 0.3);
+    }
+    .btn-ghost:hover { border-color: var(--cyan); }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .badge-cyan { background: rgba(0, 229, 255, 0.14); color: var(--cyan); border: 1px solid var(--border-cyan); }
+    .badge-violet { background: rgba(168, 85, 247, 0.16); color: #d8b4fe; border: 1px solid var(--border-violet); }
+    .badge-danger { background: rgba(255, 42, 95, 0.16); color: #fda4af; border: 1px solid var(--border-danger); }
+
+    /* ------------------------------------------------------------------
+       Mise en page de la vitrine
+       ------------------------------------------------------------------ */
+    .hero {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .hero h1 {
+      font-size: clamp(1.35rem, 2.8vw, 2rem);
+      line-height: 1.15;
+    }
+    .hero p {
+      color: var(--muted);
+      font-size: 0.92rem;
+      margin-top: 6px;
+      max-width: 660px;
+    }
+    .spec-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .spec-pill {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: rgba(15, 20, 38, 0.78);
+      border: 1px solid rgba(192, 132, 252, 0.28);
+      color: #e2e8f0;
+    }
+
+    .demos-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+      align-items: start;
+    }
+    @media (max-width: 900px) {
+      .demos-grid { grid-template-columns: 1fr; }
+    }
+
+    .demo-card {
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .demo-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .demo-title {
+      font-size: 1rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .demo-sub {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+    .demo-stage {
+      background: rgba(12, 17, 32, 0.65);
+      border: 1px dashed rgba(148, 163, 184, 0.22);
+      border-radius: 14px;
+      padding: 14px;
+      min-height: 250px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    /* Demo 1 : QG -> Mon compte */
+    .mini-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+    }
+    .mini-stats {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .stat-tile {
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .stat-label {
+      font-size: 0.68rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #94a3b8;
+    }
+    .stat-val {
+      font-family: var(--font-mono);
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: var(--cyan);
+    }
+
+    /* Demo 2 : Onglets Console */
+    .seg-tabs {
+      position: relative;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      padding: 4px;
+      border-radius: 12px;
+      background: rgba(15, 20, 38, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+    }
+    .seg-pill {
+      position: absolute;
+      top: 4px;
+      bottom: 4px;
+      left: 4px;
+      width: calc(50% - 4px);
+      border-radius: 9px;
+      background: rgba(0, 229, 255, 0.18);
+      border: 1px solid rgba(0, 229, 255, 0.4);
+      box-shadow: 0 0 12px rgba(0, 229, 255, 0.18);
+      transition: transform 0.3s cubic-bezier(0.34, 1.42, 0.64, 1);
+      pointer-events: none;
+    }
+    .tab-btn {
+      position: relative;
+      z-index: 1;
+      border: none;
+      border-radius: 9px;
+      padding: 8px 10px;
+      font-family: inherit;
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+      color: var(--muted);
+      background: transparent;
+      transition: color 0.18s;
+    }
+    .tab-btn.active {
+      color: #00e5ff;
+    }
+
+    /* Demo 3 : Déploiement inline */
+    .game-row {
+      padding: 12px 14px;
+    }
+    .game-row-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .icon-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 42, 95, 0.35);
+      background: rgba(255, 42, 95, 0.12);
+      color: #fda4af;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.15s, background 0.15s;
+    }
+    .icon-btn:hover { background: rgba(255, 42, 95, 0.24); transform: translateY(-1px); }
+    .icon-btn:active { transform: scale(0.95); }
+
+    .inline-confirm {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid rgba(255, 42, 95, 0.25);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    /* Demo 4 : Modale */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: rgba(6, 9, 19, 0.72);
+      backdrop-filter: blur(6px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+    }
+    .modal-dialog {
+      width: 100%;
+      max-width: 420px;
+      padding: 20px;
+    }
+  </style>
+</head>
+<body>
+  <div class="page-wrap">
+    <header class="hero">
+      <div>
+        <span class="badge badge-cyan font-tech">src/index.css • Glass Slate</span>
+        <h1 class="brand-title" style="margin-top: 8px;">APERÇU DES ANIMATIONS UI</h1>
+        <p>
+          Démonstrations interactives utilisant exactement les <code>@keyframes</code>, durées,
+          courbes <code>cubic-bezier(0.22, 1, 0.36, 1)</code> et délais <code>stagger</code> de l’application.
+        </p>
+      </div>
+      <div class="spec-pills">
+        <span class="spec-pill">screenIn 240ms</span>
+        <span class="spec-pill">panelIn 200ms</span>
+        <span class="spec-pill">modalIn 210ms</span>
+        <span class="spec-pill">backdropIn 180ms</span>
+        <span class="spec-pill">slideDown 180ms</span>
+        <span class="spec-pill">stagger 35/70/105ms</span>
+      </div>
+    </header>
+
+    <main class="demos-grid">
+      <!-- 1. Transition d'écran QG -> Mon compte -->
+      <section class="panel demo-card">
+        <div class="demo-head">
+          <div>
+            <div class="demo-title">
+              <span>1. Transition d’écran « QG → Mon compte »</span>
+            </div>
+            <p class="demo-sub">
+              <code>.animate-screen-in</code> (240ms) + 3 cartes <code>.animate-panel-in .stagger-1..3</code>
+            </p>
+          </div>
+          <span class="badge badge-violet font-tech">240ms + stagger</span>
+        </div>
+
+        <div class="demo-stage" id="screen-stage"></div>
+
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button class="btn-cyber btn-primary" id="btn-toggle-screen" type="button">
+            Ouvrir Mon compte
+          </button>
+          <button class="btn-cyber btn-ghost" id="btn-replay-screen" type="button">
+            Rejouer l’ouverture
+          </button>
+        </div>
+      </section>
+
+      <!-- 2. Changement d'onglets Console -->
+      <section class="panel demo-card">
+        <div class="demo-head">
+          <div>
+            <div class="demo-title">
+              <span>2. Changement d’onglets Console</span>
+            </div>
+            <p class="demo-sub">
+              <code>.animate-tab-slide-right</code> / <code>.animate-tab-slide-left</code> (260ms, <code>cubic-bezier(0.34, 1.42, 0.64, 1)</code>) selon la direction
+            </p>
+          </div>
+          <span class="badge badge-cyan font-tech">260ms • rebond</span>
+        </div>
+
+        <div class="demo-stage" style="overflow-x: hidden;">
+          <div class="seg-tabs" role="tablist">
+            <div class="seg-pill" id="seg-pill" aria-hidden="true"></div>
+            <button class="tab-btn active" data-tab="create" type="button">Créer une partie</button>
+            <button class="tab-btn" data-tab="join" type="button">Rejoindre</button>
+          </div>
+          <div id="tab-content" style="flex: 1; display: flex; flex-direction: column; justify-content: center;"></div>
+        </div>
+      </section>
+
+      <!-- 3. Déploiement inline -->
+      <section class="panel demo-card">
+        <div class="demo-head">
+          <div>
+            <div class="demo-title">
+              <span>3. Déploiement inline</span>
+            </div>
+            <p class="demo-sub">
+              <code>.animate-slide-down</code> (180ms) au clic sur la poubelle
+            </p>
+          </div>
+          <span class="badge badge-danger font-tech">180ms</span>
+        </div>
+
+        <div class="demo-stage" style="justify-content: center;">
+          <div class="card-sub game-row" id="delete-card">
+            <div class="game-row-top">
+              <div>
+                <div style="font-weight: 700; font-size: 0.95rem;">Opération Néon — Lyon</div>
+                <div class="font-tech" style="font-size: 0.75rem; color: #94a3b8; margin-top: 2px;">
+                  CODE: PHT-409 • 6 joueurs • 45 min
+                </div>
+              </div>
+              <button
+                class="icon-btn"
+                id="btn-trash"
+                type="button"
+                title="Supprimer la partie"
+                aria-expanded="false"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="3 6 5 6 21 6"></polyline>
+                  <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                  <path d="M10 11v6"></path>
+                  <path d="M14 11v6"></path>
+                  <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+                </svg>
+              </button>
+            </div>
+            <div id="inline-confirm-slot"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. Modale -->
+      <section class="panel demo-card">
+        <div class="demo-head">
+          <div>
+            <div class="demo-title">
+              <span>4. Modale</span>
+            </div>
+            <p class="demo-sub">
+              <code>.animate-backdrop-in</code> (180ms) + <code>.animate-modal-in</code> (210ms)
+            </p>
+          </div>
+          <span class="badge badge-violet font-tech">180ms / 210ms</span>
+        </div>
+
+        <div class="demo-stage" style="align-items: center; justify-content: center; text-align: center;">
+          <div style="max-width: 300px;">
+            <p style="font-size: 0.85rem; color: var(--muted); margin-bottom: 14px;">
+              Ouvre une boîte de dialogue Glass Slate avec fondu du voile et mise à l’échelle douce.
+            </p>
+            <button class="btn-cyber btn-admin" id="btn-open-modal" type="button">
+              Ouvrir une modale
+            </button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Conteneur modale -->
+  <div id="modal-root"></div>
+
+  <script>
+    // Utilitaire : force le rejeu d'animations CSS en remplaçant le contenu du nœud
+    function renderAnimated(container, html) {
+      container.innerHTML = "";
+      void container.offsetWidth;
+      container.innerHTML = html;
+    }
+
+    // ------------------------------------------------------------------
+    // 1. Transition d'écran « QG -> Mon compte »
+    // ------------------------------------------------------------------
+    const screenStage = document.getElementById("screen-stage");
+    const btnToggleScreen = document.getElementById("btn-toggle-screen");
+    const btnReplayScreen = document.getElementById("btn-replay-screen");
+    let currentScreen = "qg";
+
+    function renderScreen(screen) {
+      currentScreen = screen;
+      if (screen === "qg") {
+        btnToggleScreen.textContent = "Ouvrir Mon compte";
+        renderAnimated(screenStage, `
+          <div class="animate-screen-in">
+            <div class="mini-topbar">
+              <div>
+                <span class="badge badge-cyan font-tech">QG TACTIQUE</span>
+                <div style="font-weight: 700; margin-top: 4px;">Agent Shadow_07</div>
+              </div>
+              <span class="font-tech" style="font-size: 0.75rem; color: #94a3b8;">EN LIGNE</span>
+            </div>
+            <div class="card-sub" style="padding: 12px; margin-top: 10px;">
+              <div style="font-size: 0.85rem; font-weight: 600;">Prêt pour le déploiement</div>
+              <div style="font-size: 0.78rem; color: var(--muted); margin-top: 4px;">
+                Cliquez sur « Ouvrir Mon compte » pour observer <code>animate-screen-in</code> suivi des 3 cartes échelonnées.
+              </div>
+            </div>
+          </div>
+        `);
+      } else {
+        btnToggleScreen.textContent = "Retour au QG";
+        renderAnimated(screenStage, `
+          <div class="animate-screen-in">
+            <div class="mini-topbar">
+              <div>
+                <span class="badge badge-violet font-tech">MON COMPTE</span>
+                <div style="font-weight: 700; margin-top: 4px;">Shadow_07 • Niv. 14</div>
+              </div>
+              <span class="font-tech" style="font-size: 0.75rem; color: var(--violet);">PRO</span>
+            </div>
+            <div class="mini-stats">
+              <div class="card-sub stat-tile animate-panel-in stagger-1">
+                <span class="stat-label">Parties</span>
+                <span class="stat-val">28</span>
+              </div>
+              <div class="card-sub stat-tile animate-panel-in stagger-2">
+                <span class="stat-label">Captures</span>
+                <span class="stat-val" style="color: var(--violet);">64</span>
+              </div>
+              <div class="card-sub stat-tile animate-panel-in stagger-3">
+                <span class="stat-label">Survie</span>
+                <span class="stat-val" style="color: var(--danger);">82%</span>
+              </div>
+            </div>
+          </div>
+        `);
+      }
+    }
+
+    btnToggleScreen.addEventListener("click", () => {
+      renderScreen(currentScreen === "qg" ? "account" : "qg");
+    });
+    btnReplayScreen.addEventListener("click", () => {
+      renderScreen("account");
+    });
+    renderScreen("qg");
+
+    // ------------------------------------------------------------------
+    // 2. Changement d'onglets Console
+    // ------------------------------------------------------------------
+    const tabButtons = document.querySelectorAll(".tab-btn");
+    const tabContent = document.getElementById("tab-content");
+    const segPill = document.getElementById("seg-pill");
+
+    function renderTab(tab) {
+      tabButtons.forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+      if (segPill) {
+        segPill.style.transform = tab === "join" ? "translateX(100%)" : "translateX(0)";
+      }
+      if (tab === "create") {
+        renderAnimated(tabContent, `
+          <div class="card-sub animate-tab-slide-left" style="padding: 14px; display: flex; flex-direction: column; gap: 10px;">
+            <div style="font-weight: 700; font-size: 0.9rem;">Nouvelle mission</div>
+            <input class="neon-input" type="text" value="Traque Nocturne #12" aria-label="Nom de la partie" />
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+              <span class="font-tech" style="font-size: 0.75rem; color: var(--muted);">Durée : 45 min • 2 vies</span>
+              <button class="btn-cyber btn-primary" type="button">Lancer le salon</button>
+            </div>
+          </div>
+        `);
+      } else {
+        renderAnimated(tabContent, `
+          <div class="card-sub animate-tab-slide-right" style="padding: 14px; display: flex; flex-direction: column; gap: 10px;">
+            <div style="font-weight: 700; font-size: 0.9rem;">Rejoindre par code</div>
+            <input class="neon-input font-tech" type="text" placeholder="Ex : PHT-409" aria-label="Code salon" />
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+              <span class="font-tech" style="font-size: 0.75rem; color: var(--muted);">Ou scanner un QR code</span>
+              <button class="btn-cyber btn-admin" type="button">Rejoindre</button>
+            </div>
+          </div>
+        `);
+      }
+    }
+
+    tabButtons.forEach((btn) => {
+      btn.addEventListener("click", () => renderTab(btn.dataset.tab));
+    });
+    renderTab("create");
+
+    // ------------------------------------------------------------------
+    // 3. Déploiement inline (animate-slide-down)
+    // ------------------------------------------------------------------
+    const btnTrash = document.getElementById("btn-trash");
+    const confirmSlot = document.getElementById("inline-confirm-slot");
+    let confirmOpen = false;
+
+    function setConfirmOpen(open) {
+      confirmOpen = open;
+      btnTrash.setAttribute("aria-expanded", String(open));
+      if (!open) {
+        confirmSlot.innerHTML = "";
+        return;
+      }
+      renderAnimated(confirmSlot, `
+        <div class="inline-confirm animate-slide-down">
+          <span style="font-size: 0.8rem; color: #fda4af; font-weight: 600;">
+            Supprimer définitivement cette partie ?
+          </span>
+          <div style="display: flex; gap: 8px;">
+            <button class="btn-cyber btn-ghost" id="btn-cancel-del" type="button" style="padding: 6px 10px; font-size: 0.78rem;">
+              Annuler
+            </button>
+            <button class="btn-cyber btn-danger" id="btn-confirm-del" type="button" style="padding: 6px 10px; font-size: 0.78rem;">
+              Supprimer
+            </button>
+          </div>
+        </div>
+      `);
+      document.getElementById("btn-cancel-del").addEventListener("click", () => setConfirmOpen(false));
+      document.getElementById("btn-confirm-del").addEventListener("click", () => setConfirmOpen(false));
+    }
+
+    btnTrash.addEventListener("click", () => setConfirmOpen(!confirmOpen));
+
+    // ------------------------------------------------------------------
+    // 4. Modale (animate-backdrop-in + animate-modal-in)
+    // ------------------------------------------------------------------
+    const btnOpenModal = document.getElementById("btn-open-modal");
+    const modalRoot = document.getElementById("modal-root");
+
+    function closeModal() {
+      modalRoot.innerHTML = "";
+    }
+
+    function openModal() {
+      modalRoot.innerHTML = `
+        <div class="modal-backdrop animate-backdrop-in" id="modal-backdrop" role="dialog" aria-modal="true">
+          <div class="panel panel-cyan modal-dialog animate-modal-in">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+              <span class="badge badge-cyan font-tech">CONFIRMATION</span>
+              <button class="btn-cyber btn-ghost" id="modal-close-x" type="button" style="padding: 4px 10px;">✕</button>
+            </div>
+            <h2 class="font-display" style="font-size: 1.05rem; margin-top: 12px;">
+              DÉPLOIEMENT DE LA ZONE
+            </h2>
+            <p style="font-size: 0.86rem; color: var(--muted); margin-top: 8px;">
+              Le voile utilise <code>animate-backdrop-in</code> (180ms) et cette carte
+              <code>animate-modal-in</code> (210ms, <code>cubic-bezier(0.22, 1, 0.36, 1)</code>).
+            </p>
+            <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px;">
+              <button class="btn-cyber btn-ghost" id="modal-cancel" type="button">Fermer</button>
+              <button class="btn-cyber btn-primary" id="modal-ok" type="button">Valider</button>
+            </div>
+          </div>
+        </div>
+      `;
+      document.getElementById("modal-backdrop").addEventListener("click", (e) => {
+        if (e.target.id === "modal-backdrop") closeModal();
+      });
+      document.getElementById("modal-close-x").addEventListener("click", closeModal);
+      document.getElementById("modal-cancel").addEventListener("click", closeModal);
+      document.getElementById("modal-ok").addEventListener("click", closeModal);
+    }
+
+    btnOpenModal.addEventListener("click", openModal);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && modalRoot.innerHTML !== "") closeModal();
+    });
+  </script>
+</body>
+</html>

@@ -45,6 +45,8 @@ import {
   winnerLabelOf,
 } from './useGmGame.js';
 
+const CONSOLE_TAB_ORDER = ['pilot', 'settings', 'comms'];
+
 export default function GmDesktop({
   game,
   user,
@@ -73,6 +75,14 @@ export default function GmDesktop({
   const [hiddenTraces, setHiddenTraces] = useState(() => new Set());
   const [consoleTab, setConsoleTab] = useState(() => (game?.status === 'lobby' ? 'settings' : 'pilot'));
   const prevStatusRef = useRef(game?.status ?? null);
+  const tabIdx = Math.max(0, CONSOLE_TAB_ORDER.indexOf(consoleTab));
+  const prevTabIdxRef = useRef(tabIdx);
+  const tabSlideClass =
+    tabIdx >= prevTabIdxRef.current ? 'animate-tab-slide-right' : 'animate-tab-slide-left';
+
+  useEffect(() => {
+    prevTabIdxRef.current = tabIdx;
+  }, [tabIdx]);
 
   useEffect(() => {
     const nextStatus = game?.status ?? null;
@@ -197,7 +207,7 @@ export default function GmDesktop({
   ];
 
   return (
-    <div className="min-h-screen flex flex-col px-4 py-3 gap-3 max-w-[1600px] mx-auto">
+    <div className="min-h-screen flex flex-col px-4 py-3 gap-3 max-w-[1600px] mx-auto animate-screen-in">
       <header className="panel px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <button type="button" onClick={onLeave} className="btn-cyber btn-ghost px-3 min-h-[44px] text-xs">
@@ -609,8 +619,13 @@ export default function GmDesktop({
             <nav
               role="tablist"
               aria-label="Sections de la console de commandement"
-              className="grid grid-cols-3 gap-1.5 rounded-xl bg-deep/90 p-1 border border-slate-400/20"
+              className="relative grid grid-cols-3 p-1 rounded-xl bg-deep/90 border border-slate-400/20"
             >
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc((100%-8px)/3)] rounded-[9px] bg-cyan/20 border border-cyan/40 shadow-[0_0_12px_rgba(0,229,255,0.18)] transition-transform duration-300 ease-[cubic-bezier(0.34,1.42,0.64,1)] motion-reduce:transition-none"
+                style={{ transform: `translateX(${tabIdx * 100}%)` }}
+              />
               {consoleTabs.map((t) => {
                 const active = consoleTab === t.id;
                 return (
@@ -620,10 +635,8 @@ export default function GmDesktop({
                     role="tab"
                     aria-selected={active}
                     onClick={() => setConsoleTab(t.id)}
-                    className={`min-h-[36px] px-1.5 py-1 rounded-lg text-[11px] font-semibold leading-tight text-center min-w-0 transition cursor-pointer ${
-                      active
-                        ? 'bg-cyan/15 text-cyan border border-cyan/35'
-                        : 'text-muted hover:text-ink border border-transparent'
+                    className={`relative z-10 min-h-[36px] px-1.5 py-1 rounded-lg text-[11px] font-semibold leading-tight text-center min-w-0 bg-transparent transition-colors cursor-pointer ${
+                      active ? 'text-cyan' : 'text-muted hover:text-ink'
                     }`}
                   >
                     {t.label}
@@ -650,7 +663,7 @@ export default function GmDesktop({
           {/* Contenu scrollable de l'onglet actif */}
           <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-3.5 flex flex-col gap-3 min-w-0">
             {consoleTab === 'pilot' && (
-              <div role="tabpanel" className="flex flex-col gap-3 flex-1 min-w-0">
+              <div role="tabpanel" className={`flex flex-col gap-3 flex-1 min-w-0 ${tabSlideClass}`}>
                 {game.status === 'lobby' && (
                   <div className="card-sub p-3 space-y-2 min-w-0">
                     <div className="flex items-center justify-between gap-2 text-xs">
@@ -861,7 +874,7 @@ export default function GmDesktop({
             )}
 
             {consoleTab === 'settings' && (
-              <div role="tabpanel" className="space-y-3 min-w-0">
+              <div role="tabpanel" className={`space-y-3 min-w-0 ${tabSlideClass}`}>
                 {game.status !== 'lobby' && (
                   <div className="card-sub p-2.5 text-[11px] text-muted border border-violet/25">
                     {game.status === 'running'
@@ -885,7 +898,7 @@ export default function GmDesktop({
             )}
 
             {consoleTab === 'comms' && (
-              <div role="tabpanel" className="space-y-3 min-w-0">
+              <div role="tabpanel" className={`space-y-3 min-w-0 ${tabSlideClass}`}>
                 {commsSlot && <div className="min-w-0">{commsSlot}</div>}
 
                 <form onSubmit={handleAnnounce} className="card-sub p-3 space-y-2.5 min-w-0">
@@ -974,7 +987,7 @@ export default function GmDesktop({
 
       {showInvite && (
         <div
-          className="fixed inset-0 z-[2100] bg-deep/95 backdrop-blur-md flex flex-col items-center justify-center px-4 py-8 text-center"
+          className="fixed inset-0 z-[2100] bg-deep/95 backdrop-blur-md flex flex-col items-center justify-center px-4 py-8 text-center animate-backdrop-in"
           onClick={() => setShowInvite(false)}
         >
           <button
@@ -987,7 +1000,7 @@ export default function GmDesktop({
           </button>
           <p className="font-display text-lg font-semibold text-ink mb-1">{game.name}</p>
           <p className="text-sm text-muted mb-5">Scanne le QR code pour rejoindre la partie</p>
-          <div className="bg-white p-4 rounded-2xl" onClick={(e) => e.stopPropagation()}>
+          <div className="bg-white p-4 rounded-2xl animate-modal-in" onClick={(e) => e.stopPropagation()}>
             <QRCodeSVG
               value={`${typeof window !== 'undefined' ? window.location.origin : ''}/?join=${game.id}`}
               size={280}
@@ -998,8 +1011,8 @@ export default function GmDesktop({
       )}
 
       {delegateTarget && (
-        <div className="fixed inset-0 z-[2100] bg-deep/90 backdrop-blur-md flex items-center justify-center px-4" onClick={() => setDelegateTarget(null)}>
-          <div className="panel max-w-sm w-full p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-[2100] bg-deep/90 backdrop-blur-md flex items-center justify-center px-4 animate-backdrop-in" onClick={() => setDelegateTarget(null)}>
+          <div className="panel max-w-sm w-full p-5 space-y-4 animate-modal-in" onClick={(e) => e.stopPropagation()}>
             <h3 className="font-display text-base font-bold text-ink">Déléguer le rôle de Game Master</h3>
             <p className="text-xs text-muted leading-relaxed">
               Transférer la gestion à <strong className="text-ink">{delegateTarget.pseudo || delegateTarget.firstName}</strong> est <strong className="text-danger">définitif et irréversible</strong>.

@@ -241,7 +241,7 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onUserUp
   }
 
   return (
-    <div className="min-h-screen px-4 py-6 pb-24 md:pb-8 max-w-2xl mx-auto space-y-5">
+    <div className="min-h-screen px-4 py-6 pb-24 md:pb-8 max-w-2xl mx-auto space-y-5 animate-screen-in">
       <button
         type="button"
         onClick={onBack}
@@ -250,7 +250,7 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onUserUp
         <ArrowLeft className="w-4 h-4" /> Retour au tableau de bord
       </button>
 
-      <section className="panel p-5 space-y-4">
+      <section className="panel p-5 space-y-4 animate-panel-in stagger-1">
         <div className="flex items-center gap-3">
           <AvatarBadge avatarId={user.avatarId} size="lg" />
           <div>
@@ -442,7 +442,7 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onUserUp
       </section>
 
       {stats && (
-        <section className="space-y-3" aria-label="Statistiques personnelles">
+        <section className="space-y-3 animate-panel-in stagger-2" aria-label="Statistiques personnelles">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="hud-box">
               <div className="hud-label">Parties</div>
@@ -478,7 +478,7 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onUserUp
         </section>
       )}
 
-      <section className="panel p-5 space-y-3">
+      <section className="panel p-5 space-y-3 animate-panel-in stagger-3">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2">
             <History className="w-4 h-4 text-cyan" />

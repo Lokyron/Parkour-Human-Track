@@ -178,9 +178,9 @@ export default function JoinBriefingModal({ gameId, gameMode = 'classic', onAcce
       role="dialog"
       aria-modal="true"
       aria-labelledby="briefing-step-title"
-      className="fixed inset-0 z-[2600] bg-deep/95 backdrop-blur-md flex flex-col items-center justify-center sm:p-4 animate-fade-in"
+      className="fixed inset-0 z-[2600] bg-deep/95 backdrop-blur-md flex flex-col items-center justify-center sm:p-4 animate-backdrop-in"
     >
-      <div className="panel w-full max-w-lg flex-1 sm:flex-initial sm:max-h-[90vh] min-h-0 flex flex-col overflow-hidden rounded-none sm:rounded-[18px] border-0 sm:border sm:border-violet/30">
+      <div className="panel w-full max-w-lg flex-1 sm:flex-initial sm:max-h-[90vh] min-h-0 flex flex-col overflow-hidden rounded-none sm:rounded-[18px] border-0 sm:border sm:border-violet/30 animate-modal-in">
         {/* Barre supérieure : Retour + Progression 2 segments + Passer */}
         <header
           className="shrink-0 px-4 sm:px-5 pb-2.5 flex items-center gap-3"
@@ -227,49 +227,51 @@ export default function JoinBriefingModal({ gameId, gameMode = 'classic', onAcce
 
         {/* Contenu défilant */}
         <div ref={bodyRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-5 pt-2 pb-5">
-          {step === 1 ? (
-            <>
-              <p className="text-xs font-bold uppercase tracking-[0.08em] text-cyan mb-1.5">
-                {gameId ? `Partie #${gameId} • Briefing rapide` : 'Briefing rapide'}
-              </p>
-              <h1
-                id="briefing-step-title"
-                className="font-display text-2xl font-extrabold leading-tight text-white mb-1.5"
-              >
-                LES RÈGLES DU JEU.
-              </h1>
-              <p className="text-[13px] text-muted mb-4">
-                Déjà joué ? Touche <strong className="text-ink font-semibold">Passer</strong> en haut à droite pour
-                aller directement à la sécurité.
-              </p>
-            </>
-          ) : (
-            <>
-              <p className="text-xs font-bold uppercase tracking-[0.08em] text-amber-400 mb-1.5">
-                Sécurité obligatoire
-              </p>
-              <h1
-                id="briefing-step-title"
-                className="font-display text-2xl font-extrabold leading-tight text-white mb-1.5"
-              >
-                SUR LE TERRAIN, JE M’ENGAGE.
-              </h1>
-              <p className="text-[13px] text-muted mb-4">
-                Aucun écran ni aucune poursuite ne vaut un accident. Lis ces 6 règles avant d’entrer.
-              </p>
-            </>
-          )}
+          <div key={step} className={step === 1 ? 'animate-tab-slide-left' : 'animate-tab-slide-right'}>
+            {step === 1 ? (
+              <>
+                <p className="text-xs font-bold uppercase tracking-[0.08em] text-cyan mb-1.5">
+                  {gameId ? `Partie #${gameId} • Briefing rapide` : 'Briefing rapide'}
+                </p>
+                <h1
+                  id="briefing-step-title"
+                  className="font-display text-2xl font-extrabold leading-tight text-white mb-1.5"
+                >
+                  LES RÈGLES DU JEU.
+                </h1>
+                <p className="text-[13px] text-muted mb-4">
+                  Déjà joué ? Touche <strong className="text-ink font-semibold">Passer</strong> en haut à droite pour
+                  aller directement à la sécurité.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-xs font-bold uppercase tracking-[0.08em] text-amber-400 mb-1.5">
+                  Sécurité obligatoire
+                </p>
+                <h1
+                  id="briefing-step-title"
+                  className="font-display text-2xl font-extrabold leading-tight text-white mb-1.5"
+                >
+                  SUR LE TERRAIN, JE M’ENGAGE.
+                </h1>
+                <p className="text-[13px] text-muted mb-4">
+                  Aucun écran ni aucune poursuite ne vaut un accident. Lis ces 6 règles avant d’entrer.
+                </p>
+              </>
+            )}
 
-          <div className="flex flex-col gap-2.5">
-            {rules.map((rule) => (
-              <RuleCard
-                key={rule.id}
-                Icon={rule.Icon}
-                tone={rule.tone}
-                title={rule.title}
-                text={rule.text}
-              />
-            ))}
+            <div className="flex flex-col gap-2.5">
+              {rules.map((rule) => (
+                <RuleCard
+                  key={rule.id}
+                  Icon={rule.Icon}
+                  tone={rule.tone}
+                  title={rule.title}
+                  text={rule.text}
+                />
+              ))}
+            </div>
           </div>
         </div>
 

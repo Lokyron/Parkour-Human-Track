@@ -4,7 +4,7 @@ export default function LegalScreen({ tab = 'legal', onSwitchTab, onBack }) {
   const isPrivacy = tab === 'privacy';
 
   return (
-    <div className="min-h-screen px-4 py-6 max-w-3xl mx-auto space-y-5">
+    <div className="min-h-screen px-4 py-6 max-w-3xl mx-auto space-y-5 animate-screen-in">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <button
           type="button"
@@ -33,7 +33,7 @@ export default function LegalScreen({ tab = 'legal', onSwitchTab, onBack }) {
       </div>
 
       {!isPrivacy ? (
-        <article className="panel p-6 space-y-5 text-xs sm:text-sm text-muted leading-relaxed">
+        <article key={tab} className="panel p-6 space-y-5 text-xs sm:text-sm text-muted leading-relaxed animate-panel-in">
           <header className="space-y-1 border-b border-violet/25 pb-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h1 className="font-display text-xl font-bold text-ink">Mentions légales</h1>
@@ -89,7 +89,7 @@ export default function LegalScreen({ tab = 'legal', onSwitchTab, onBack }) {
           </section>
         </article>
       ) : (
-        <article className="panel p-6 space-y-5 text-xs sm:text-sm text-muted leading-relaxed">
+        <article key={tab} className="panel p-6 space-y-5 text-xs sm:text-sm text-muted leading-relaxed animate-panel-in">
           <header className="space-y-1 border-b border-violet/25 pb-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h1 className="font-display text-xl font-bold text-ink">Politique de confidentialité (RGPD)</h1>

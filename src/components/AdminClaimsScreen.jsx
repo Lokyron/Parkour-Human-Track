@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { io } from 'socket.io-client';
 import {
@@ -32,8 +32,18 @@ const GAME_STATUS = {
   finished: { label: 'Terminée', cls: 'badge-violet' },
 };
 
+const TAB_ORDER = ['live', 'claims', 'users', 'security'];
+
 export default function AdminClaimsScreen({ user, onUserUpdated, onBack, onLogout }) {
   const [tab, setTab] = useState('live'); // 'live' | 'claims' | 'users' | 'security'
+  const prevTabIndexRef = useRef(0);
+  const currentTabIndex = TAB_ORDER.indexOf(tab);
+  const tabSlideClass =
+    currentTabIndex >= prevTabIndexRef.current ? 'animate-tab-slide-right' : 'animate-tab-slide-left';
+
+  useEffect(() => {
+    prevTabIndexRef.current = currentTabIndex;
+  }, [currentTabIndex]);
   const [stats, setStats] = useState(null);
   const [claims, setClaims] = useState([]);
   const [usersList, setUsersList] = useState([]);
@@ -244,7 +254,7 @@ export default function AdminClaimsScreen({ user, onUserUpdated, onBack, onLogou
   });
 
   return (
-    <div className="min-h-screen px-4 py-6 max-w-5xl mx-auto space-y-5">
+    <div className="min-h-screen px-4 py-6 max-w-5xl mx-auto space-y-5 animate-screen-in">
       {onBack && (
         <button
           type="button"
@@ -324,7 +334,7 @@ export default function AdminClaimsScreen({ user, onUserUpdated, onBack, onLogou
       )}
 
       {tab === 'live' && (
-        <div className="space-y-5">
+        <div key="live" className={`space-y-5 ${tabSlideClass}`}>
           <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="hud-box">
               <div className="hud-label">Parties en cours</div>
@@ -381,7 +391,7 @@ export default function AdminClaimsScreen({ user, onUserUpdated, onBack, onLogou
       )}
 
       {tab === 'claims' && (
-        <div className="grid grid-cols-1 lg:grid-cols-[0.9fr_1.3fr] gap-4">
+        <div key="claims" className={`grid grid-cols-1 lg:grid-cols-[0.9fr_1.3fr] gap-4 ${tabSlideClass}`}>
           <section className="panel p-3 space-y-2 max-h-[70vh] overflow-y-auto">
             <h2 className="font-display text-xs font-semibold tracking-wider text-muted uppercase px-1">
               Conversations ({claims.length})
@@ -492,7 +502,7 @@ export default function AdminClaimsScreen({ user, onUserUpdated, onBack, onLogou
       )}
 
       {tab === 'users' && (
-        <div className="space-y-4">
+        <div key="users" className={`space-y-4 ${tabSlideClass}`}>
           <div className="relative">
             <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
@@ -552,7 +562,7 @@ export default function AdminClaimsScreen({ user, onUserUpdated, onBack, onLogou
       )}
 
       {tab === 'security' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div key="security" className={`grid grid-cols-1 lg:grid-cols-2 gap-4 ${tabSlideClass}`}>
           <section className="panel p-5 space-y-4">
             <div className="flex items-center gap-3">
               <AvatarBadge avatarId={user?.avatarId} size="lg" />
@@ -679,10 +689,10 @@ export default function AdminClaimsScreen({ user, onUserUpdated, onBack, onLogou
 
       {deleteTarget && (
         <div
-          className="fixed inset-0 z-[2100] bg-deep/90 backdrop-blur-md flex items-center justify-center px-4"
+          className="fixed inset-0 z-[2100] bg-deep/90 backdrop-blur-md flex items-center justify-center px-4 animate-backdrop-in"
           onClick={() => setDeleteTarget(null)}
         >
-          <div className="panel max-w-sm w-full p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
+          <div className="panel max-w-sm w-full p-5 space-y-4 animate-modal-in" onClick={(e) => e.stopPropagation()}>
             <h3 className="font-display text-base font-bold text-danger">
               Supprimer le compte utilisateur
             </h3>

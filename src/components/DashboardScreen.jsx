@@ -241,7 +241,7 @@ export default function DashboardScreen({
   }
 
   return (
-    <div className="min-h-screen max-w-2xl lg:max-w-[1440px] mx-auto px-4 lg:px-6 py-6 pb-24 md:pb-8 space-y-6 lg:space-y-4 animate-fade-in">
+    <div className="min-h-screen max-w-2xl lg:max-w-[1440px] mx-auto px-4 lg:px-6 py-6 pb-24 md:pb-8 space-y-6 lg:space-y-4 animate-screen-in">
       <header className="panel flex items-center justify-between gap-3 px-4 lg:px-5 py-3">
         <div className="flex items-center gap-3">
           <AvatarBadge
@@ -644,7 +644,7 @@ export default function DashboardScreen({
                     </div>
 
                     {confirming && (
-                      <div className="border-t border-danger/40 bg-danger/10 px-4 py-3 space-y-2.5 rounded-b-xl">
+                      <div className="border-t border-danger/40 bg-danger/10 px-4 py-3 space-y-2.5 rounded-b-xl animate-slide-down">
                         <p className="text-xs text-danger">
                           <strong>{g.name}</strong> et son tracé GPS seront définitivement supprimés.
                           Cette action est irréversible.
@@ -703,18 +703,31 @@ export default function DashboardScreen({
               </span>
             </div>
             <div
-              className={`grid ${isOrganizer ? 'grid-cols-2' : 'grid-cols-1'} gap-1.5 bg-deep p-1 rounded-xl border border-slate-400/20`}
+              className={
+                isOrganizer
+                  ? 'relative grid grid-cols-2 p-1 rounded-xl bg-deep/90 border border-slate-400/20'
+                  : 'grid grid-cols-1 gap-1.5 bg-deep p-1 rounded-xl border border-slate-400/20'
+              }
               role="tablist"
             >
+              {isOrganizer && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-[9px] bg-cyan/20 border border-cyan/40 shadow-[0_0_12px_rgba(0,229,255,0.18)] transition-transform duration-300 ease-[cubic-bezier(0.34,1.42,0.64,1)] motion-reduce:transition-none"
+                  style={{
+                    transform: effectiveConsoleTab === 'join' ? 'translateX(100%)' : 'translateX(0)',
+                  }}
+                />
+              )}
               {isOrganizer && (
                 <button
                   type="button"
                   role="tab"
                   aria-selected={effectiveConsoleTab === 'create'}
                   onClick={() => setConsoleTab('create')}
-                  className={`min-h-[36px] rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                  className={`relative z-10 min-h-[36px] rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 bg-transparent transition-colors cursor-pointer ${
                     effectiveConsoleTab === 'create'
-                      ? 'bg-cyan/15 text-cyan'
+                      ? 'text-cyan'
                       : 'text-muted hover:text-ink'
                   }`}
                 >
@@ -727,10 +740,18 @@ export default function DashboardScreen({
                 role="tab"
                 aria-selected={effectiveConsoleTab === 'join'}
                 onClick={() => setConsoleTab('join')}
-                className={`min-h-[36px] rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                  effectiveConsoleTab === 'join'
-                    ? 'bg-cyan/15 text-cyan'
-                    : 'text-muted hover:text-ink'
+                className={`min-h-[36px] rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                  isOrganizer
+                    ? `relative z-10 bg-transparent transition-colors ${
+                        effectiveConsoleTab === 'join'
+                          ? 'text-cyan'
+                          : 'text-muted hover:text-ink'
+                      }`
+                    : `transition ${
+                        effectiveConsoleTab === 'join'
+                          ? 'bg-cyan/15 text-cyan'
+                          : 'text-muted hover:text-ink'
+                      }`
                 }`}
               >
                 <LogIn className="w-3.5 h-3.5" />
@@ -740,7 +761,7 @@ export default function DashboardScreen({
           </div>
 
           {effectiveConsoleTab === 'create' && isOrganizer ? (
-            <form onSubmit={handleCreateGame} className="flex flex-col flex-1">
+            <form key={effectiveConsoleTab} onSubmit={handleCreateGame} className="flex flex-col flex-1 animate-tab-slide-left">
               <div className="p-4 space-y-3.5 flex-1">
                 <div>
                   <label htmlFor="desktop-game-name" className="hud-label block mb-1.5">
@@ -831,7 +852,7 @@ export default function DashboardScreen({
               </div>
             </form>
           ) : (
-            <div className="p-4 space-y-4">
+            <div key={effectiveConsoleTab} className="p-4 space-y-4 animate-tab-slide-right">
               <form onSubmit={handleJoinByCode} className="space-y-2">
                 <label htmlFor="desktop-join-code" className="hud-label block">
                   Code de la partie
