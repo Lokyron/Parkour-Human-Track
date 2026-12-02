@@ -231,6 +231,14 @@ body::before {
     border-color: rgba(15, 23, 42, 0.12);
   }
 
+  .pht-bottom-bar {
+    background: rgba(9, 11, 22, 0.95);
+  }
+  html.theme-light .pht-bottom-bar {
+    background: rgba(255, 255, 255, 0.96);
+    box-shadow: 0 -6px 24px rgba(15, 23, 42, 0.08);
+  }
+
   .badge {
     display: inline-flex;
     align-items: center;
@@ -402,6 +410,10 @@ body::before {
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     text-align: center; padding: 28px 20px;
     background: rgba(4, 5, 13, 0.92);
+    color: #f8fafc;
+    --color-ink: #f8fafc;
+    --color-muted: #cbd5e1;
+    --color-card: rgba(41, 53, 88, 0.72);
     backdrop-filter: blur(14px);
     animation: fadeIn 0.22s ease;
   }
@@ -718,6 +730,66 @@ body::before {
   background: linear-gradient(135deg, rgba(255, 42, 95, 0.28), rgba(168, 85, 247, 0.22), rgba(255, 107, 43, 0.2));
   border: 1px solid rgba(255, 80, 140, 0.6);
   box-shadow: 0 0 22px rgba(255, 42, 95, 0.25);
+}
+
+html.theme-light .theme-hunter {
+  background:
+    radial-gradient(circle at 20% 0%, rgba(2, 132, 199, 0.14), transparent 55%),
+    radial-gradient(circle at 90% 90%, rgba(56, 189, 248, 0.12), transparent 50%);
+}
+html.theme-light .theme-hunter .panel,
+html.theme-light .theme-hunter .hud-box {
+  background: rgba(248, 252, 255, 0.94);
+  border-color: rgba(2, 132, 199, 0.35);
+  box-shadow: 0 8px 24px rgba(2, 132, 199, 0.1);
+}
+html.theme-light .theme-hunter .hud-val {
+  color: #0369a1;
+  text-shadow: none;
+}
+html.theme-light .theme-hunter .btn-primary {
+  background: linear-gradient(135deg, #0284c7, #0ea5e9);
+  color: #ffffff;
+  box-shadow: 0 6px 18px rgba(2, 132, 199, 0.28);
+}
+
+html.theme-light .theme-hunted {
+  background:
+    radial-gradient(circle at 15% 0%, rgba(225, 29, 72, 0.13), transparent 52%),
+    radial-gradient(circle at 85% 25%, rgba(124, 58, 237, 0.1), transparent 50%),
+    radial-gradient(circle at 50% 100%, rgba(234, 88, 12, 0.1), transparent 55%);
+}
+html.theme-light .theme-hunted .panel,
+html.theme-light .theme-hunted .hud-box {
+  background: rgba(255, 249, 251, 0.94);
+  border-color: rgba(225, 29, 72, 0.32);
+  box-shadow: 0 8px 24px rgba(225, 29, 72, 0.09);
+}
+html.theme-light .theme-hunted .hud-val {
+  background: linear-gradient(90deg, #be123c, #db2777, #ea580c);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+html.theme-light .theme-hunted .btn-primary {
+  background: linear-gradient(135deg, #e11d48, #db2777);
+  color: #ffffff;
+  box-shadow: 0 6px 18px rgba(225, 29, 72, 0.28);
+}
+
+/* Contraste des bandeaux ambre/émeraude en mode clair (plein soleil) */
+html.theme-light .text-amber-100,
+html.theme-light .text-amber-200 {
+  color: #78350f;
+}
+html.theme-light .text-amber-300,
+html.theme-light .text-amber-400 {
+  color: #b45309;
+}
+html.theme-light .fullscreen-event .text-amber-300 {
+  color: #fcd34d;
+}
+html.theme-light .text-emerald-400 {
+  color: #047857;
 }
 
 /* ------------------------------------------------------------------

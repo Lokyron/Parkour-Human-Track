@@ -312,7 +312,7 @@ function AppContent() {
     );
   }
 
-  if (!user) {
+  if (!user || (user.guest && authMode)) {
     if (!authMode) {
       return (
         <>
@@ -328,7 +328,7 @@ function AppContent() {
         {updateBanner}
         <AuthForms
           initialMode={authMode}
-          initialJoinCode={initialRoute.join}
+          initialJoinCode={user ? '' : initialRoute.join}
           initialResetToken={initialRoute.reset}
           onAuthenticated={handleAuthenticated}
           onModeChange={(next) => {
@@ -337,11 +337,11 @@ function AppContent() {
           }}
           onOpenLegal={openLegal}
           onBack={
-            initialRoute.reset
+            initialRoute.reset && !user
               ? undefined
               : () => {
                   setAuthMode(null);
-                  navigate('/');
+                  navigate(user?.guest && activeGameId ? `/partie/${activeGameId}` : '/');
                 }
           }
         />
@@ -369,7 +369,7 @@ function AppContent() {
         <>
           {banner}
           {updateBanner}
-          <GmWorkspace gameId={activeGameId} user={user} onLeave={leaveGame} />
+          <GmWorkspace key={activeGameId} gameId={activeGameId} user={user} onLeave={leaveGame} />
         </>
       );
     }
@@ -378,9 +378,12 @@ function AppContent() {
         {banner}
         {updateBanner}
         <GameRoom
+          key={activeGameId}
           gameId={activeGameId}
           user={user}
           onBecomeGm={() => setActiveGameIsGm(true)}
+          onJoinGame={enterGame}
+          onCreateAccount={() => openAuthMode('register')}
           onLeave={leaveGame}
         />
       </>

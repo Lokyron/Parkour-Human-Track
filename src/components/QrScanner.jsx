@@ -114,7 +114,7 @@ export default function QrScanner({ onResult, onClose, onManualCode }) {
                 onResultRef.current?.(parsed);
                 return;
               }
-              setHint('Ce QR ne vient pas de Parkour Human Track.');
+              setHint('Ce QR ne vient pas de Human Track.');
             }
           }
         }

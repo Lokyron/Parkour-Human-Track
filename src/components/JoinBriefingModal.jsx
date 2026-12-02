@@ -111,7 +111,7 @@ const CARD_STYLE = {
   },
   zombie: {
     card: 'border-violet/35',
-    icon: 'bg-violet/15 border-violet/45 text-[#d8b4fe]',
+    icon: 'bg-violet/15 border-violet/45 text-violet',
   },
   amber: {
     card: 'border-amber-500/25',
@@ -122,7 +122,7 @@ const CARD_STYLE = {
 function RuleCard({ Icon, tone, title, text }) {
   const style = CARD_STYLE[tone] || CARD_STYLE.cyan;
   return (
-    <div className={`bg-white/[0.04] border rounded-2xl px-3.5 py-3 flex items-start gap-3 ${style.card}`}>
+    <div className={`card-sub border rounded-2xl px-3.5 py-3 flex items-start gap-3 ${style.card}`}>
       <div
         className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${style.icon}`}
         aria-hidden="true"
@@ -130,7 +130,7 @@ function RuleCard({ Icon, tone, title, text }) {
         <Icon className="w-5 h-5" />
       </div>
       <div className="min-w-0">
-        <strong className="block text-sm font-bold text-white mb-0.5">{title}</strong>
+        <strong className="block text-sm font-bold text-ink mb-0.5">{title}</strong>
         <span className="block text-[13px] text-muted leading-snug">{text}</span>
       </div>
     </div>
@@ -189,7 +189,7 @@ export default function JoinBriefingModal({ gameId, gameMode = 'classic', onAcce
           <button
             type="button"
             onClick={handleBackClick}
-            className="w-11 h-11 min-h-[44px] min-w-[44px] rounded-full border border-slate-400/25 bg-white/5 text-ink hover:border-cyan inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+            className="w-11 h-11 min-h-[44px] min-w-[44px] rounded-full border border-slate-400/25 bg-card text-ink hover:border-cyan inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer"
             aria-label={step === 2 ? 'Revenir aux règles du jeu' : 'Retour au tableau de bord'}
           >
             <ChevronLeft className="w-5 h-5" />
@@ -235,7 +235,7 @@ export default function JoinBriefingModal({ gameId, gameMode = 'classic', onAcce
                 </p>
                 <h1
                   id="briefing-step-title"
-                  className="font-display text-2xl font-extrabold leading-tight text-white mb-1.5"
+                  className="font-display text-2xl font-extrabold leading-tight text-ink mb-1.5"
                 >
                   LES RÈGLES DU JEU.
                 </h1>
@@ -251,7 +251,7 @@ export default function JoinBriefingModal({ gameId, gameMode = 'classic', onAcce
                 </p>
                 <h1
                   id="briefing-step-title"
-                  className="font-display text-2xl font-extrabold leading-tight text-white mb-1.5"
+                  className="font-display text-2xl font-extrabold leading-tight text-ink mb-1.5"
                 >
                   SUR LE TERRAIN, JE M’ENGAGE.
                 </h1>
@@ -305,7 +305,7 @@ export default function JoinBriefingModal({ gameId, gameMode = 'classic', onAcce
             <button
               type="button"
               onClick={() => onAccept?.()}
-              className="btn-cyber w-full min-h-[50px] rounded-[14px] text-sm font-bold uppercase tracking-wider text-deep bg-gradient-to-br from-amber-500 to-amber-400 shadow-[0_8px_24px_rgba(245,158,11,0.28)]"
+              className="btn-cyber w-full min-h-[50px] rounded-[14px] text-sm font-bold uppercase tracking-wider text-slate-950 bg-gradient-to-br from-amber-500 to-amber-400 shadow-[0_8px_24px_rgba(245,158,11,0.28)]"
             >
               J’ai compris, rejoindre la partie
             </button>

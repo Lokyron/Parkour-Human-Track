@@ -4,10 +4,12 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   authenticateAccount,
+  changeUserPassword,
   closeAccountsDb,
   consumePasswordResetToken,
   createAccount,
   createPasswordResetToken,
+  ensureGlobalAdmin,
   getUserAggregateStats,
   getUserById,
   getUserHistory,
@@ -31,7 +33,7 @@ try {
   console.log('OK  robustesse mot de passe');
 
   // 2. Création de compte et unicité pseudo / email
-  const created = createAccount({
+  const created = await createAccount({
     firstName: 'Théo',
     lastName: 'Caffin',
     pseudo: 'Lokyron',
@@ -42,7 +44,7 @@ try {
   assert.ok(created.user);
   assert.equal(created.user.pseudo, 'Lokyron');
 
-  const dupEmail = createAccount({
+  const dupEmail = await createAccount({
     firstName: 'Autre',
     lastName: 'User',
     pseudo: 'AutrePseudo',
@@ -52,7 +54,7 @@ try {
   });
   assert.ok(dupEmail.error);
 
-  const dupPseudo = createAccount({
+  const dupPseudo = await createAccount({
     firstName: 'Autre',
     lastName: 'User',
     pseudo: 'lokyron',
@@ -64,20 +66,35 @@ try {
   console.log('OK  création et unicité pseudo/email');
 
   // 3. Connexion par email ou pseudo
-  assert.ok(authenticateAccount('Lokyron', 'Parkour!2026').user);
-  assert.ok(authenticateAccount('theo@example.com', 'Parkour!2026').user);
-  assert.ok(authenticateAccount('Lokyron', 'Mauvais!2026').error);
+  assert.ok((await authenticateAccount('Lokyron', 'Parkour!2026')).user);
+  assert.ok((await authenticateAccount('theo@example.com', 'Parkour!2026')).user);
+  assert.ok((await authenticateAccount('Lokyron', 'Mauvais!2026')).error);
+  assert.ok((await authenticateAccount('Lokyron', undefined)).error);
   console.log('OK  authentification email et pseudo');
 
-  // 4. Réinitialisation par jeton à usage unique
+  // 4. Réinitialisation par jeton à usage unique et changement de mot de passe
   const reset = createPasswordResetToken('theo@example.com');
   assert.ok(reset?.token);
-  const consumed = consumePasswordResetToken(reset.token, 'Nouveau!2026');
+  const consumed = await consumePasswordResetToken(reset.token, 'Nouveau!2026');
   assert.ok(consumed.user);
-  const reused = consumePasswordResetToken(reset.token, 'Encore!2026');
+  const reused = await consumePasswordResetToken(reset.token, 'Encore!2026');
   assert.ok(reused.error);
-  assert.ok(authenticateAccount('Lokyron', 'Nouveau!2026').user);
-  console.log('OK  jeton de réinitialisation à usage unique');
+  assert.ok((await authenticateAccount('Lokyron', 'Nouveau!2026')).user);
+  const changed = await changeUserPassword({
+    userId: created.user.id,
+    currentPassword: 'Nouveau!2026',
+    newPassword: 'Change!2026',
+  });
+  assert.ok(changed.user);
+  assert.ok((await authenticateAccount('Lokyron', 'Change!2026')).user);
+  const admin = await ensureGlobalAdmin({
+    email: 'admin@example.com',
+    pseudo: 'AdminTest',
+    password: 'AdminPass!2026',
+  });
+  assert.ok(admin?.isAdmin);
+  assert.ok((await authenticateAccount('AdminTest', 'AdminPass!2026')).user?.isAdmin);
+  console.log('OK  jeton de réinitialisation, changement de mot de passe et admin async');
 
   // 5. Migration depuis data.json
   const migratedCount = migrateFromStore({

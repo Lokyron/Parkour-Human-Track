@@ -15,7 +15,7 @@ const FEATURES = [
     tone: 'text-violet',
   },
   {
-    tag: '03 // Neutralisation',
+    tag: '03 // Capture',
     title: 'Capture par QR code',
     text: 'Approchez la cible et scannez son QR code personnel pour valider la capture et alerter toute la partie.',
     tone: 'text-danger',
@@ -52,7 +52,7 @@ export default function LandingScreen({ onSelectMode, onOpenLegal }) {
         <main className="max-w-3xl space-y-6">
           <div>
             <p className="font-tech text-xs tracking-[0.14em] uppercase text-cyan mb-3.5">
-              Opération géolocalisée grandeur nature
+              Jeu de traque GPS grandeur nature
             </p>
             <h1 className="font-display font-black text-4xl sm:text-5xl lg:text-[3.4rem] leading-[1.08] tracking-tight mb-4">
               TRAQUEZ.
@@ -64,7 +64,7 @@ export default function LandingScreen({ onSelectMode, onOpenLegal }) {
               </span>
             </h1>
             <p className="text-base sm:text-lg text-muted max-w-xl mb-7">
-              Transformez n’importe quel quartier, parc ou terrain en chasse à l’homme tactique en temps réel. Chasseurs connectés, cibles sous ping intermittent, zone qui se resserre et poste de commandement Game Master.
+              Transformez n’importe quel quartier, parc ou terrain en jeu de traque GPS grandeur nature, entre amis ou en grand événement. Chasseurs connectés, cibles sous ping intermittent, zone qui se resserre et poste de commandement Game Master.
             </p>
 
             <div className="flex flex-wrap gap-3.5 mb-4">
@@ -110,7 +110,7 @@ export default function LandingScreen({ onSelectMode, onOpenLegal }) {
         </section>
 
         <footer className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-violet/20 text-[11px] text-muted">
-          <span>Human Track • Jeu géolocalisé</span>
+          <span>Human Track • Jeu de traque GPS grandeur nature</span>
           <div className="flex items-center gap-4">
             <button
               type="button"

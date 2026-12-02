@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import util from 'node:util';
 import { DATA_DIR } from './store.js';
 
 // Paramètres scrypt stockés par enregistrement pour pouvoir les durcir plus tard
@@ -9,6 +10,7 @@ import { DATA_DIR } from './store.js';
 const DEFAULT_SCRYPT = { N: 32768, r: 8, p: 1, keylen: 64 };
 const SCRYPT_MAXMEM = 64 * 1024 * 1024;
 const RESET_TTL_MS = 60 * 60 * 1000;
+const scryptAsync = util.promisify(crypto.scrypt);
 
 // 200 mots de passe les plus courants (vérification insensible à la casse).
 const COMMON_PASSWORDS = new Set([
@@ -171,9 +173,9 @@ export function validatePasswordStrength(password) {
   return null;
 }
 
-function hashPassword(password, params = DEFAULT_SCRYPT) {
+async function hashPassword(password, params = DEFAULT_SCRYPT) {
   const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(password, salt, params.keylen, {
+  const derived = await scryptAsync(password, salt, params.keylen, {
     N: params.N,
     r: params.r,
     p: params.p,
@@ -186,15 +188,15 @@ function hashPassword(password, params = DEFAULT_SCRYPT) {
   };
 }
 
-function verifyPassword(password, row) {
-  if (!row?.passwordHash || !row?.passwordSalt) return false;
+async function verifyPassword(password, row) {
+  if (typeof password !== 'string' || !password || !row?.passwordHash || !row?.passwordSalt) return false;
   let params = DEFAULT_SCRYPT;
   try {
     if (row.passwordParams) params = JSON.parse(row.passwordParams);
   } catch {
     params = DEFAULT_SCRYPT;
   }
-  const derived = crypto.scryptSync(password, row.passwordSalt, params.keylen || 64, {
+  const derived = await scryptAsync(password, row.passwordSalt, params.keylen || 64, {
     N: params.N || DEFAULT_SCRYPT.N,
     r: params.r || DEFAULT_SCRYPT.r,
     p: params.p || DEFAULT_SCRYPT.p,
@@ -254,7 +256,7 @@ export const ALLOWED_AVATARS = new Set([
   'ghost', 'viper', 'falcon', 'phantom', 'cyber', 'scout', 'radar', 'nova',
 ]);
 
-export function createAccount({ firstName, lastName, pseudo, email, phone, password, avatarId = 'ghost' }) {
+export async function createAccount({ firstName, lastName, pseudo, email, phone, password, avatarId = 'ghost' }) {
   const d = ensureDb();
   const cleanFirst = String(firstName || '').trim().slice(0, 40);
   const cleanLast = String(lastName || '').trim().slice(0, 40);
@@ -284,14 +286,22 @@ export function createAccount({ firstName, lastName, pseudo, email, phone, passw
   const id = crypto.randomUUID();
   const now = Date.now();
   const cleanAvatar = ALLOWED_AVATARS.has(avatarId) ? avatarId : 'ghost';
-  const { hash, salt, params } = hashPassword(password);
+  const { hash, salt, params } = await hashPassword(password);
 
-  d.prepare(`
-    INSERT INTO users (
-      id, firstName, lastName, pseudo, email, phone, platformRole, isAdmin,
-      passwordHash, passwordSalt, passwordParams, mustResetPassword, avatarId, createdAt
-    ) VALUES (?, ?, ?, ?, ?, ?, 'organizer', 0, ?, ?, ?, 0, ?, ?)
-  `).run(id, cleanFirst, cleanLast, cleanPseudo, cleanEmail, cleanPhone, hash, salt, params, cleanAvatar, now);
+  try {
+    d.prepare(`
+      INSERT INTO users (
+        id, firstName, lastName, pseudo, email, phone, platformRole, isAdmin,
+        passwordHash, passwordSalt, passwordParams, mustResetPassword, avatarId, createdAt
+      ) VALUES (?, ?, ?, ?, ?, ?, 'organizer', 0, ?, ?, ?, 0, ?, ?)
+    `).run(id, cleanFirst, cleanLast, cleanPseudo, cleanEmail, cleanPhone, hash, salt, params, cleanAvatar, now);
+  } catch (err) {
+    if (String(err?.message || '').includes('UNIQUE constraint failed')) {
+      if (String(err.message).includes('users.email')) return { error: 'Cette adresse e-mail est déjà utilisée.' };
+      if (String(err.message).includes('users.pseudo')) return { error: 'Ce pseudo est déjà pris.' };
+    }
+    throw err;
+  }
 
   return { user: getUserById(id) };
 }
@@ -334,29 +344,29 @@ export function updateUserProfile(userId, { pseudo, firstName, lastName, phone }
   return { user: getUserById(userId) };
 }
 
-export function changeUserPassword({ userId, currentPassword, newPassword }) {
+export async function changeUserPassword({ userId, currentPassword, newPassword }) {
   const row = ensureDb().prepare('SELECT * FROM users WHERE id = ?').get(userId);
   if (!row) return { error: 'Compte introuvable.' };
-  if (!verifyPassword(currentPassword, row)) {
+  if (!(await verifyPassword(currentPassword, row))) {
     return { error: 'Mot de passe actuel incorrect.' };
   }
   const strengthError = validatePasswordStrength(newPassword);
   if (strengthError) return { error: strengthError };
 
-  const { hash, salt, params } = hashPassword(newPassword);
+  const { hash, salt, params } = await hashPassword(newPassword);
   ensureDb()
     .prepare('UPDATE users SET passwordHash = ?, passwordSalt = ?, passwordParams = ?, mustResetPassword = 0 WHERE id = ?')
     .run(hash, salt, params, userId);
   return { user: getUserById(userId) };
 }
 
-export function authenticateAccount(identifier, password) {
+export async function authenticateAccount(identifier, password) {
   const row = getUserByIdentifier(identifier);
   if (!row) return { error: 'Identifiant ou mot de passe incorrect.' };
   if (row.mustResetPassword || !row.passwordHash) {
     return { error: 'Ce compte doit réinitialiser son mot de passe avant de se connecter.' };
   }
-  if (!verifyPassword(password, row)) {
+  if (!(await verifyPassword(password, row))) {
     return { error: 'Identifiant ou mot de passe incorrect.' };
   }
   return { user: rowToUser(row) };
@@ -384,7 +394,7 @@ export function createPasswordResetForUserId(userId) {
   return { token: rawToken, user, expiresAt };
 }
 
-export function consumePasswordResetToken(rawToken, newPassword) {
+export async function consumePasswordResetToken(rawToken, newPassword) {
   const strengthError = validatePasswordStrength(newPassword);
   if (strengthError) return { error: strengthError };
 
@@ -395,14 +405,19 @@ export function consumePasswordResetToken(rawToken, newPassword) {
     return { error: 'Ce lien de réinitialisation est invalide ou expiré.' };
   }
 
-  const { hash, salt, params } = hashPassword(newPassword);
+  const { hash, salt, params } = await hashPassword(newPassword);
   const now = Date.now();
+  const claimReset = d
+    .prepare('UPDATE password_resets SET usedAt = ? WHERE tokenHash = ? AND usedAt IS NULL AND expiresAt >= ?')
+    .run(now, tokenHash, now);
+  if (!claimReset.changes) {
+    return { error: 'Ce lien de réinitialisation est invalide ou expiré.' };
+  }
   d.prepare(`
     UPDATE users
     SET passwordHash = ?, passwordSalt = ?, passwordParams = ?, mustResetPassword = 0
     WHERE id = ?
   `).run(hash, salt, params, entry.userId);
-  d.prepare('UPDATE password_resets SET usedAt = ? WHERE tokenHash = ?').run(now, tokenHash);
 
   return { user: getUserById(entry.userId) };
 }
@@ -570,7 +585,7 @@ export function getUserAggregateStats(userId) {
   return summary;
 }
 
-export function ensureGlobalAdmin({
+export async function ensureGlobalAdmin({
   email = process.env.ADMIN_EMAIL || 'admin@humantrack.local',
   pseudo = process.env.ADMIN_PSEUDO || 'Admin',
   password = process.env.ADMIN_PASSWORD || '',
@@ -579,7 +594,7 @@ export function ensureGlobalAdmin({
   const existing = d.prepare('SELECT * FROM users WHERE isAdmin = 1 LIMIT 1').get();
   if (existing) {
     if (!existing.passwordHash && password && String(password).trim()) {
-      const { hash, salt, params } = hashPassword(String(password));
+      const { hash, salt, params } = await hashPassword(String(password));
       d.prepare('UPDATE users SET passwordHash = ?, passwordSalt = ?, passwordParams = ?, mustResetPassword = 0 WHERE id = ?')
         .run(hash, salt, params, existing.id);
     }
@@ -591,7 +606,7 @@ export function ensureGlobalAdmin({
   const cleanPseudo = String(pseudo).trim();
   const id = crypto.randomUUID();
   const now = Date.now();
-  const { hash, salt, params } = hashPassword(String(password));
+  const { hash, salt, params } = await hashPassword(String(password));
 
   d.prepare(`
     INSERT INTO users (

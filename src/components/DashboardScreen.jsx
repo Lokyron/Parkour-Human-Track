@@ -263,11 +263,12 @@ export default function DashboardScreen({
           <button
             type="button"
             onClick={handleToggleTheme}
-            title="Basculer Sombre / Clair"
-            className="hidden lg:inline-flex btn-cyber btn-ghost items-center gap-1.5 text-xs min-h-[44px] px-3 cursor-pointer"
+            title={theme === 'light' ? 'Passer en mode nuit (Sombre)' : 'Passer en mode soleil (Clair)'}
+            aria-label={theme === 'light' ? 'Passer en mode sombre' : 'Passer en mode clair'}
+            className="btn-cyber btn-ghost inline-flex items-center gap-1.5 text-xs min-h-[44px] px-2.5 sm:px-3 cursor-pointer"
           >
-            {theme === 'light' ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
-            {theme === 'light' ? 'Sombre' : 'Clair'}
+            {theme === 'light' ? <Moon className="w-3.5 h-3.5 shrink-0" /> : <Sun className="w-3.5 h-3.5 shrink-0" />}
+            <span>{theme === 'light' ? 'Sombre' : 'Clair'}</span>
           </button>
           {user.isAdmin && onOpenAdminClaims && (
             <button
@@ -405,7 +406,7 @@ export default function DashboardScreen({
                     type="text"
                     value={gameName}
                     onChange={(e) => setGameName(e.target.value)}
-                    placeholder="Ex: Atelier Parkour - Promenade du Peyrou"
+                    placeholder="Ex: Chasse en ville - Centre-ville"
                     className="neon-input w-full px-3.5 py-2.5 text-sm"
                   />
                 </div>
@@ -471,9 +472,9 @@ export default function DashboardScreen({
             </section>
           )}
 
-          {/* Vue Desktop (lg:) : Statistiques QG */}
+          {/* Statistiques QG (accueil mobile + desktop) */}
           {!user.guest && stats && (
-            <section className="hidden lg:block panel p-4 space-y-3 animate-fade-in" aria-label="Statistiques du compte">
+            <section className={`${mobileTab === 'home' ? 'block' : 'hidden'} md:block panel p-4 space-y-3 animate-fade-in`} aria-label="Statistiques du compte">
               <div className="flex items-center justify-between gap-2.5 flex-wrap">
                 <span className="hud-label">Statistiques du compte — QG</span>
                 <div className="flex items-center gap-1.5 flex-wrap">
@@ -488,7 +489,7 @@ export default function DashboardScreen({
                   </span>
                 </div>
               </div>
-              <div className="grid grid-cols-4 gap-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <div className="hud-box flex flex-col gap-1 border-cyan/30">
                   <span className="hud-label">Parties jouées</span>
                   <span className="font-tech text-xl font-bold text-cyan leading-tight">
@@ -688,15 +689,15 @@ export default function DashboardScreen({
           </section>
         </div>
 
-        {/* Colonne droite (lg:) : Console d'opérations (400px) */}
+        {/* Colonne droite (lg:) : Salon (400px) */}
         <aside
           className="hidden lg:flex lg:col-start-2 lg:flex-col panel overflow-hidden animate-fade-in"
-          aria-label="Console d'opérations"
+          aria-label="Salon"
         >
           <div className="px-4 pt-3.5 pb-3 border-b border-slate-400/15 bg-deep/50 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-xs uppercase tracking-wider text-violet">
-                Console d’opérations
+                Salon
               </h2>
               <span className="font-tech text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan/15 border border-cyan/35 text-cyan uppercase">
                 {user.guest ? 'Invité' : isOrganizer ? 'Organisateur' : 'Participant'}
@@ -772,7 +773,7 @@ export default function DashboardScreen({
                     type="text"
                     value={gameName}
                     onChange={(e) => setGameName(e.target.value)}
-                    placeholder="Ex: Atelier Parkour - Promenade du Peyrou"
+                    placeholder="Ex: Chasse en ville - Centre-ville"
                     className="neon-input w-full px-3 py-2 text-sm"
                   />
                 </div>

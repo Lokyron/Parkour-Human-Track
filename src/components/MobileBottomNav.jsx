@@ -11,7 +11,7 @@ export default function MobileBottomNav({ activeTab, isOrganizer, isGuest, onSel
   return (
     <nav
       aria-label="Navigation principale"
-      className="md:hidden fixed bottom-0 inset-x-0 z-[1500] bg-[#090b16]/95 border-t border-violet/35 backdrop-blur-md grid"
+      className="md:hidden fixed bottom-0 inset-x-0 z-[1500] pht-bottom-bar border-t border-violet/35 backdrop-blur-md grid"
       style={{
         gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))`,
         paddingBottom: 'env(safe-area-inset-bottom, 4px)',

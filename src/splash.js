@@ -4,15 +4,8 @@ export function runSplashSequence() {
   const splash = document.getElementById('pht-splash');
   if (!splash) return;
 
-  let alreadyBooted = false;
-  try {
-    alreadyBooted = sessionStorage.getItem('pht:booted') === '1';
-    sessionStorage.setItem('pht:booted', '1');
-  } catch {
-    // sessionStorage indisponible (navigation privée stricte)
-  }
-
-  const totalMs = alreadyBooted ? 550 : 1400 + Math.random() * 4800;
+  // Transition rapide sans faux délai bloquant au démarrage
+  const totalMs = 150;
   const onlineOk = typeof navigator !== 'undefined' ? navigator.onLine !== false : true;
   const gpsOk = typeof navigator !== 'undefined' && 'geolocation' in navigator;
   const swOk = typeof navigator !== 'undefined' && 'serviceWorker' in navigator;
@@ -71,7 +64,7 @@ export function runSplashSequence() {
     } else {
       if (headline) headline.textContent = 'SYSTÈME OPÉRATIONNEL';
       if (stepEl) stepEl.textContent = 'Ouverture…';
-      setTimeout(closeSplash, 180);
+      setTimeout(closeSplash, 50);
     }
   }
 

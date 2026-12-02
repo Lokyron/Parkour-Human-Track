@@ -35,7 +35,6 @@ import { sendMail } from './mailer.js';
 import {
   ADMIN_SESSION_MS,
   PLAYER_SESSION_MS,
-  checkAdminPassword,
   clearFailures,
   clearSessionCookie,
   createToken,
@@ -206,7 +205,7 @@ try {
   store = loadStore();
   initAccountsDb();
   migrateFromStore(store);
-  ensureGlobalAdmin();
+  await ensureGlobalAdmin();
   purgeOldGameHistory();
 } catch {
   process.exit(1);
@@ -215,24 +214,6 @@ try {
 function findUser(id) {
   if (!id) return null;
   return getUserById(id) || store.users.find((u) => u.id === id) || null;
-}
-
-function getOrganizerUser() {
-  let admin = store.users.find((u) => u.isAdmin);
-  if (!admin) {
-    admin = {
-      id: crypto.randomUUID(),
-      firstName: 'Organisateur',
-      lastName: '',
-      email: '',
-      platformRole: 'organizer',
-      isAdmin: true,
-      createdAt: Date.now(),
-    };
-    store.users.push(admin);
-    saveStore(store);
-  }
-  return admin;
 }
 
 function publicUser(u) {
@@ -333,12 +314,19 @@ function settingsOf(game) {
       huntedCount: game.huntedCount,
       organizerPlays: game.organizerPlays,
     });
+    if (game.gmUserId || game.settings.organizerPlays === false) {
+      game.settings.enableComms = true;
+    }
   } else {
     if (!game.settings.gameMode) game.settings.gameMode = 'classic';
     if (!game.settings.rallyMode) game.settings.rallyMode = 'shared';
     if (!game.settings.reunionMode) game.settings.reunionMode = 'random';
     if (typeof game.settings.boostsEnabled !== 'boolean') game.settings.boostsEnabled = DEFAULT_SETTINGS.boostsEnabled;
     if (!Number.isFinite(game.settings.boostDropCount)) game.settings.boostDropCount = DEFAULT_SETTINGS.boostDropCount;
+    if (typeof game.settings.autoRevealStats !== 'boolean') game.settings.autoRevealStats = DEFAULT_SETTINGS.autoRevealStats;
+    if (typeof game.settings.enableComms !== 'boolean') {
+      game.settings.enableComms = Boolean(game.gmUserId || game.settings.organizerPlays === false);
+    }
   }
   return game.settings;
 }
@@ -497,7 +485,21 @@ function proximityBandFor(game, viewer, viewerPos) {
   return null;
 }
 
-function sanitizeGameForUser(game, viewerUserId) {
+function buildPlayerProfileMap(game) {
+  const profiles = new Map();
+  for (const p of Object.values(game?.players || {})) {
+    const user = findUser(p.userId);
+    profiles.set(p.userId, {
+      pseudo: p.pseudo || user?.pseudo || p.firstName,
+      avatarId: p.avatarId || user?.avatarId || 'ghost',
+      guest: Boolean(user?.guest),
+      phone: p.phone || user?.phone || '',
+    });
+  }
+  return profiles;
+}
+
+function sanitizeGameForUser(game, viewerUserId, playerProfiles = null) {
   const now = Date.now();
   const effectiveNow = game.paused && Number.isFinite(game.pausedAt) ? Math.min(now, game.pausedAt) : now;
   const s = settingsOf(game);
@@ -520,6 +522,7 @@ function sanitizeGameForUser(game, viewerUserId) {
     isInPlay(viewerPlayer) &&
     viewerPlayer.activeEffects?.radarReverseUntil > effectiveNow
   );
+  const profiles = playerProfiles || buildPlayerProfileMap(game);
 
   const players = Object.values(game.players).map((p) => {
     const isSelf = p.userId === viewerUserId;
@@ -542,14 +545,16 @@ function sanitizeGameForUser(game, viewerUserId) {
       if (target) distanceFromViewerMeters = distanceTo(viewerPos, target);
     }
 
+    const profile = profiles.get(p.userId);
+
     return {
       userId: p.userId,
       firstName: p.firstName,
       lastName: p.lastName,
-      pseudo: p.pseudo || p.firstName,
-      phone: isManager ? p.phone || '' : undefined,
-      guest: Boolean(findUser(p.userId)?.guest),
-      avatarId: p.avatarId || findUser(p.userId)?.avatarId || 'ghost',
+      pseudo: profile?.pseudo || p.pseudo || p.firstName,
+      phone: isManager ? (profile?.phone ?? p.phone ?? '') : undefined,
+      guest: Boolean(profile?.guest),
+      avatarId: profile?.avatarId || p.avatarId || 'ghost',
       gameRole: p.gameRole,
       captured: Boolean(p.captured),
       captures: p.captures || 0,
@@ -808,22 +813,53 @@ function buildAdminStats() {
   };
 }
 
+const ADMIN_STATS_THROTTLE_MS = 3000;
+let lastAdminStatsAt = 0;
+let adminStatsTimer = null;
+
 function broadcastAdminStats() {
-  io.to('admin:global').emit('admin:stats', buildAdminStats());
+  const adminRoom = io.sockets.adapter.rooms.get('admin:global');
+  if (!adminRoom || adminRoom.size === 0) {
+    if (adminStatsTimer) {
+      clearTimeout(adminStatsTimer);
+      adminStatsTimer = null;
+    }
+    return;
+  }
+  const now = Date.now();
+  const elapsed = now - lastAdminStatsAt;
+  if (elapsed >= ADMIN_STATS_THROTTLE_MS) {
+    if (adminStatsTimer) {
+      clearTimeout(adminStatsTimer);
+      adminStatsTimer = null;
+    }
+    lastAdminStatsAt = now;
+    io.to('admin:global').emit('admin:stats', buildAdminStats());
+    return;
+  }
+  if (!adminStatsTimer) {
+    adminStatsTimer = setTimeout(() => {
+      adminStatsTimer = null;
+      const currentRoom = io.sockets.adapter.rooms.get('admin:global');
+      if (!currentRoom || currentRoom.size === 0) return;
+      lastAdminStatsAt = Date.now();
+      io.to('admin:global').emit('admin:stats', buildAdminStats());
+    }, ADMIN_STATS_THROTTLE_MS - elapsed);
+    adminStatsTimer.unref?.();
+  }
 }
 
 function broadcastGame(gameId) {
   const game = store.games[gameId];
   if (!game) return;
   const room = io.sockets.adapter.rooms.get(`game:${gameId}`);
-  if (room) {
-    for (const socketId of room) {
-      const sock = io.sockets.sockets.get(socketId);
-      if (!sock) continue;
-      sock.emit('game:state', sanitizeGameForUser(game, sock.data.userId));
-    }
+  if (!room || room.size === 0) return;
+  const playerProfiles = buildPlayerProfileMap(game);
+  for (const socketId of room) {
+    const sock = io.sockets.sockets.get(socketId);
+    if (!sock) continue;
+    sock.emit('game:state', sanitizeGameForUser(game, sock.data.userId, playerProfiles));
   }
-  broadcastAdminStats();
 }
 
 function emitToUser(gameId, userId, event, payload) {
@@ -869,6 +905,8 @@ function triggerHuntedPing(game, now = Date.now()) {
 }
 
 function finishGame(game, winner, reason) {
+  const now = Date.now();
+  const autoReveal = Boolean(settingsOf(game).autoRevealStats);
   game.status = 'finished';
   game.paused = false;
   game.pausedAt = null;
@@ -878,8 +916,10 @@ function finishGame(game, winner, reason) {
   game.winner = winner;
   game.winReason = reason;
   game.nextPingAt = null;
-  game.finishedAt = Date.now();
-  game.revealed = false;
+  game.finishedAt = now;
+  game.revealed = autoReveal;
+  game.revealedAt = autoReveal ? now : null;
+  game.revealedBy = autoReveal ? 'auto' : null;
   for (const p of Object.values(game.players)) {
     p.zoneDeadlineAt = null;
     p.zoneFrozen = false;
@@ -889,8 +929,15 @@ function finishGame(game, winner, reason) {
     // atReunion est calculé pendant la partie : on repart de zéro pour que le regroupement soit réel.
     p.atReunion = false;
   }
+  if (autoReveal) {
+    flushTraces(game.id);
+  }
   recordGameHistory(game, findUser);
   saveStore(store);
+  if (autoReveal) {
+    io.to(`game:${game.id}`).emit('game:revealed', { by: 'auto' });
+  }
+  broadcastAdminStats();
 }
 
 function checkWinConditions(game, now = Date.now()) {
@@ -941,6 +988,7 @@ function revealGame(game, by) {
   game.revealedAt = Date.now();
   game.revealedBy = by;
   flushTraces(game.id);
+  recordGameHistory(game, findUser);
   saveStore(store);
   io.to(`game:${game.id}`).emit('game:revealed', { by });
   broadcastGame(game.id);
@@ -1172,7 +1220,10 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true, version: APP_VERSION });
 });
 
-app.get('/api/rtc-config', (_req, res) => {
+app.get('/api/rtc-config', (req, res) => {
+  if (!req.user) {
+    return res.status(401).json({ error: 'Authentification requise.' });
+  }
   const iceServers = [{ urls: 'stun:stun.l.google.com:19302' }];
   const turnUrl = (process.env.TURN_URL || '').trim();
   if (turnUrl) {
@@ -1193,49 +1244,58 @@ app.get('/api/auth/me', (req, res) => {
   res.json({ user: req.user ? selfUser(req.user) : null });
 });
 
-app.post('/api/auth/register', (req, res) => {
-  const key = `register:${req.ip}`;
-  if (isRateLimited(key)) {
-    return res.status(429).json({ error: 'Trop de tentatives. Réessaie dans quelques minutes.' });
+app.post('/api/auth/register', async (req, res, next) => {
+  try {
+    const key = `register:${req.ip}`;
+    if (isRateLimited(key)) {
+      return res.status(429).json({ error: 'Trop de tentatives. Réessaie dans quelques minutes.' });
+    }
+    const { firstName, lastName, pseudo, email, phone, password, passwordConfirm, avatarId } = req.body || {};
+    if (password !== passwordConfirm) {
+      recordFailure(key);
+      return res.status(400).json({ error: 'Les deux mots de passe ne correspondent pas.' });
+    }
+    const result = await createAccount({ firstName, lastName, pseudo, email, phone, password, avatarId });
+    if (result.error) {
+      recordFailure(key);
+      return res.status(400).json({ error: result.error });
+    }
+    clearFailures(key);
+    setSessionCookie(req, res, result.user.id, ADMIN_SESSION_MS);
+    broadcastAdminStats();
+    sendMail({
+      to: result.user.email,
+      template: 'welcome',
+      params: { pseudo: result.user.pseudo, firstName: result.user.firstName },
+    });
+    res.status(201).json({ user: selfUser(result.user) });
+  } catch (err) {
+    next(err);
   }
-  const { firstName, lastName, pseudo, email, phone, password, passwordConfirm, avatarId } = req.body || {};
-  if (password !== passwordConfirm) {
-    recordFailure(key);
-    return res.status(400).json({ error: 'Les deux mots de passe ne correspondent pas.' });
-  }
-  const result = createAccount({ firstName, lastName, pseudo, email, phone, password, avatarId });
-  if (result.error) {
-    recordFailure(key);
-    return res.status(400).json({ error: result.error });
-  }
-  clearFailures(key);
-  setSessionCookie(req, res, result.user.id, ADMIN_SESSION_MS);
-  sendMail({
-    to: result.user.email,
-    template: 'welcome',
-    params: { pseudo: result.user.pseudo, firstName: result.user.firstName },
-  });
-  res.status(201).json({ user: selfUser(result.user) });
 });
 
-app.post('/api/auth/login', (req, res) => {
-  const key = `login:${req.ip}`;
-  if (isRateLimited(key)) {
-    return res.status(429).json({ error: 'Trop de tentatives. Réessaie dans quelques minutes.' });
+app.post('/api/auth/login', async (req, res, next) => {
+  try {
+    const key = `login:${req.ip}`;
+    if (isRateLimited(key)) {
+      return res.status(429).json({ error: 'Trop de tentatives. Réessaie dans quelques minutes.' });
+    }
+    const { identifier, password } = req.body || {};
+    const result = await authenticateAccount(identifier, password);
+    if (result.error) {
+      recordFailure(key);
+      return res.status(401).json({ error: result.error });
+    }
+    clearFailures(key);
+    if (result.user.isAdmin && result.user.totpEnabled) {
+      const challengeToken = createToken(`totp:${result.user.id}`, 5 * 60 * 1000);
+      return res.json({ requiresTotp: true, challengeToken });
+    }
+    setSessionCookie(req, res, result.user.id, ADMIN_SESSION_MS);
+    res.json({ user: selfUser(result.user) });
+  } catch (err) {
+    next(err);
   }
-  const { identifier, password } = req.body || {};
-  const result = authenticateAccount(identifier, password);
-  if (result.error) {
-    recordFailure(key);
-    return res.status(401).json({ error: result.error });
-  }
-  clearFailures(key);
-  if (result.user.isAdmin && result.user.totpEnabled) {
-    const challengeToken = createToken(`totp:${result.user.id}`, 5 * 60 * 1000);
-    return res.json({ requiresTotp: true, challengeToken });
-  }
-  setSessionCookie(req, res, result.user.id, ADMIN_SESSION_MS);
-  res.json({ user: selfUser(result.user) });
 });
 
 app.post('/api/auth/totp/verify', (req, res) => {
@@ -1318,24 +1378,28 @@ app.post('/api/auth/password/forgot', (req, res) => {
   });
 });
 
-app.post('/api/auth/password/reset', (req, res) => {
-  const key = `reset:${req.ip}`;
-  if (isRateLimited(key)) {
-    return res.status(429).json({ error: 'Trop de tentatives. Réessaie dans quelques minutes.' });
+app.post('/api/auth/password/reset', async (req, res, next) => {
+  try {
+    const key = `reset:${req.ip}`;
+    if (isRateLimited(key)) {
+      return res.status(429).json({ error: 'Trop de tentatives. Réessaie dans quelques minutes.' });
+    }
+    const { token, password, passwordConfirm } = req.body || {};
+    if (password !== passwordConfirm) {
+      recordFailure(key);
+      return res.status(400).json({ error: 'Les deux mots de passe ne correspondent pas.' });
+    }
+    const result = await consumePasswordResetToken(token, password);
+    if (result.error) {
+      recordFailure(key);
+      return res.status(400).json({ error: result.error });
+    }
+    clearFailures(key);
+    setSessionCookie(req, res, result.user.id, ADMIN_SESSION_MS);
+    res.json({ ok: true, user: selfUser(result.user) });
+  } catch (err) {
+    next(err);
   }
-  const { token, password, passwordConfirm } = req.body || {};
-  if (password !== passwordConfirm) {
-    recordFailure(key);
-    return res.status(400).json({ error: 'Les deux mots de passe ne correspondent pas.' });
-  }
-  const result = consumePasswordResetToken(token, password);
-  if (result.error) {
-    recordFailure(key);
-    return res.status(400).json({ error: result.error });
-  }
-  clearFailures(key);
-  setSessionCookie(req, res, result.user.id, ADMIN_SESSION_MS);
-  res.json({ ok: true, user: selfUser(result.user) });
 });
 
 app.get('/api/me/history', (req, res) => {
@@ -1395,6 +1459,7 @@ app.delete('/api/me', (req, res) => {
   }
   deleteUserAccount(userId);
   saveStore(store);
+  broadcastAdminStats();
   clearSessionCookie(req, res);
   res.json({ ok: true });
 });
@@ -1432,21 +1497,25 @@ app.put('/api/account/profile', (req, res) => {
   res.json({ user: selfUser(result.user) });
 });
 
-app.post('/api/me/password', (req, res) => {
-  if (!req.user || req.user.guest) {
-    return res.status(401).json({ error: 'Authentification requise.' });
+app.post('/api/me/password', async (req, res, next) => {
+  try {
+    if (!req.user || req.user.guest) {
+      return res.status(401).json({ error: 'Authentification requise.' });
+    }
+    const { currentPassword, newPassword, newPasswordConfirm } = req.body || {};
+    if (newPassword !== newPasswordConfirm) {
+      return res.status(400).json({ error: 'Les deux nouveaux mots de passe ne correspondent pas.' });
+    }
+    const result = await changeUserPassword({
+      userId: req.user.id,
+      currentPassword,
+      newPassword,
+    });
+    if (result.error) return res.status(400).json({ error: result.error });
+    res.json({ ok: true, user: selfUser(result.user) });
+  } catch (err) {
+    next(err);
   }
-  const { currentPassword, newPassword, newPasswordConfirm } = req.body || {};
-  if (newPassword !== newPasswordConfirm) {
-    return res.status(400).json({ error: 'Les deux nouveaux mots de passe ne correspondent pas.' });
-  }
-  const result = changeUserPassword({
-    userId: req.user.id,
-    currentPassword,
-    newPassword,
-  });
-  if (result.error) return res.status(400).json({ error: result.error });
-  res.json({ ok: true, user: selfUser(result.user) });
 });
 
 app.get('/api/me/claims', (req, res) => {
@@ -1577,21 +1646,6 @@ app.delete('/api/admin/users/:id', (req, res) => {
   res.json({ ok: true });
 });
 
-app.post('/api/auth/admin', (req, res) => {
-  const ip = req.ip;
-  if (isRateLimited(ip)) {
-    return res.status(429).json({ error: 'Trop de tentatives. Réessayez dans quelques minutes.' });
-  }
-  if (!checkAdminPassword(req.body?.password)) {
-    recordFailure(ip);
-    return res.status(401).json({ error: 'Mot de passe incorrect.' });
-  }
-  clearFailures(ip);
-  const admin = getOrganizerUser();
-  setSessionCookie(req, res, admin.id, ADMIN_SESSION_MS);
-  res.json({ user: selfUser(admin) });
-});
-
 app.post('/api/auth/logout', (req, res) => {
   clearSessionCookie(req, res);
   res.json({ ok: true });
@@ -1602,7 +1656,7 @@ app.post('/api/games/:code/join', (req, res) => {
   if (req.user?.isAdmin) {
     return res.status(403).json({ error: 'Le compte administrateur global ne peut pas rejoindre ou jouer une partie.' });
   }
-  const code = String(req.params.code || '').toUpperCase();
+  const code = String(req.params.code || '').trim().toUpperCase();
   const game = store.games[code];
   if (!game) return res.status(404).json({ error: 'Partie introuvable.' });
   const isMember = req.user && (game.players[req.user.id] || requireGameMaster(game, req.user.id));
@@ -1647,6 +1701,7 @@ app.post('/api/games/:code/join', (req, res) => {
   }
   saveStore(store);
   broadcastGame(code);
+  broadcastAdminStats();
   res.json({ user: publicUser(user), gameId: code });
 });
 
@@ -1665,7 +1720,11 @@ app.get('/api/games', (req, res) => {
   const list = Object.values(store.games)
     .filter((g) => {
       if (requireGameMaster(g, uid)) return true;
-      return (g.status === 'lobby' || g.status === 'running') && Boolean(g.players?.[uid]);
+      const accessibleStatus =
+        g.status === 'lobby' ||
+        g.status === 'running' ||
+        (g.status === 'finished' && !g.revealed);
+      return accessibleStatus && Boolean(g.players?.[uid]);
     })
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
     .map((g) => {
@@ -1713,6 +1772,7 @@ app.delete('/api/games/:code', requireOrganizer, (req, res) => {
   delete store.games[code];
   deleteTraces(code);
   saveStore(store);
+  broadcastAdminStats();
   res.json({ ok: true });
 });
 
@@ -1732,6 +1792,12 @@ app.post('/api/games', requireOrganizer, (req, res) => {
     Number(zone.radiusMeters) >= 25 && Number(zone.radiusMeters) <= 20000;
 
   const settings = mergeSettings({}, body);
+  if (typeof body.autoRevealStats !== 'boolean') {
+    settings.autoRevealStats = Boolean(settings.organizerPlays);
+  }
+  if (typeof body.enableComms !== 'boolean') {
+    settings.enableComms = !settings.organizerPlays;
+  }
   const game = {
     id: code,
     name: (String(body.name || '').trim() || `Chasse ${code}`).slice(0, 80),
@@ -1757,6 +1823,7 @@ app.post('/api/games', requireOrganizer, (req, res) => {
 
   store.games[code] = game;
   saveStore(store);
+  broadcastAdminStats();
   res.status(201).json({ game: sanitizeGameForUser(game, organizer.id) });
 });
 
@@ -1964,11 +2031,12 @@ io.on('connection', (socket) => {
     }
     saveStore(store);
     broadcastGame(code);
+    broadcastAdminStats();
     socket.emit('game:left', { gameId: code });
   });
 
   socket.on('game:join', ({ gameId } = {}) => {
-    const code = String(gameId || '').toUpperCase();
+    const code = String(gameId || '').trim().toUpperCase();
     const game = store.games[code];
     const user = findUser(socket.data.userId);
     if (!game || !user || user.isAdmin) {
@@ -1980,6 +2048,21 @@ io.on('connection', (socket) => {
     if (game.status !== 'lobby' && !isMember) {
       socket.emit('game:error', { message: 'Accès refusé à cette partie.' });
       return;
+    }
+    if (socket.data.gameId && socket.data.gameId !== code) {
+      const prevCode = socket.data.gameId;
+      const prevGame = store.games[prevCode];
+      socket.leave(`game:${prevCode}`);
+      if (prevGame && !hasOtherSocketInGame(prevCode, user.id, socket.id)) {
+        if (prevGame.players[user.id]) {
+          prevGame.players[user.id].connected = false;
+          broadcastGame(prevCode);
+        }
+        if (prevGame._rtcPeers?.delete(user.id)) {
+          notifyRtcPeerLeft(prevGame, user.id);
+          broadcastRtcPeers(prevGame);
+        }
+      }
     }
     socket.data.gameId = code;
     socket.join(`game:${code}`);
@@ -1993,6 +2076,7 @@ io.on('connection', (socket) => {
     }
     saveStore(store);
     broadcastGame(code);
+    broadcastAdminStats();
     // Son propre tracé, pour le retrouver après une reconnexion.
     const me = game.players[user.id];
     if (me && game.status !== 'lobby') socket.emit('trace:self', { points: me._trace || [] });
@@ -2040,10 +2124,19 @@ io.on('connection', (socket) => {
     }
   }
 
+  function clearRtcPeersIfDisabled(game) {
+    if (!game || settingsOf(game).enableComms || !game._rtcPeers?.size) return;
+    for (const uid of [...game._rtcPeers.keys()]) {
+      game._rtcPeers.delete(uid);
+      notifyRtcPeerLeft(game, uid);
+    }
+    broadcastRtcPeers(game);
+  }
+
   socket.on('rtc:join', ({ gameId } = {}) => {
     const game = store.games[String(gameId || '').toUpperCase()];
     const uid = socket.data.userId;
-    if (!game || (!game.players[uid] && !requireGameMaster(game, uid))) return;
+    if (!game || !settingsOf(game).enableComms || (!game.players[uid] && !requireGameMaster(game, uid))) return;
     if (!game._rtcPeers) game._rtcPeers = new Map();
     game._rtcPeers.set(uid, { micOpen: false, videoOpen: false });
     broadcastRtcPeers(game);
@@ -2062,38 +2155,38 @@ io.on('connection', (socket) => {
   socket.on('rtc:state', ({ gameId, micOpen, videoOpen } = {}) => {
     const game = store.games[String(gameId || '').toUpperCase()];
     const uid = socket.data.userId;
-    if (!game || !game._rtcPeers?.has(uid)) return;
+    if (!game || !settingsOf(game).enableComms || !game._rtcPeers?.has(uid)) return;
     game._rtcPeers.set(uid, { micOpen: Boolean(micOpen), videoOpen: Boolean(videoOpen) });
     broadcastRtcPeers(game);
   });
 
   socket.on('rtc:offer', ({ gameId, targetUserId, sdp } = {}) => {
     const game = store.games[String(gameId || '').toUpperCase()];
-    if (!isRtcPairAllowed(game, socket.data.userId, targetUserId) || !sdp) return;
+    if (!game || !settingsOf(game).enableComms || !isRtcPairAllowed(game, socket.data.userId, targetUserId) || !sdp) return;
     emitToUser(game.id, targetUserId, 'rtc:offer', { fromUserId: socket.data.userId, sdp });
   });
 
   socket.on('rtc:answer', ({ gameId, targetUserId, sdp } = {}) => {
     const game = store.games[String(gameId || '').toUpperCase()];
-    if (!isRtcPairAllowed(game, socket.data.userId, targetUserId) || !sdp) return;
+    if (!game || !settingsOf(game).enableComms || !isRtcPairAllowed(game, socket.data.userId, targetUserId) || !sdp) return;
     emitToUser(game.id, targetUserId, 'rtc:answer', { fromUserId: socket.data.userId, sdp });
   });
 
   socket.on('rtc:ice', ({ gameId, targetUserId, candidate } = {}) => {
     const game = store.games[String(gameId || '').toUpperCase()];
-    if (!isRtcPairAllowed(game, socket.data.userId, targetUserId) || !candidate) return;
+    if (!game || !settingsOf(game).enableComms || !isRtcPairAllowed(game, socket.data.userId, targetUserId) || !candidate) return;
     emitToUser(game.id, targetUserId, 'rtc:ice', { fromUserId: socket.data.userId, candidate });
   });
 
   socket.on('rtc:requestVideo', ({ gameId, targetUserId } = {}) => {
     const game = organizerGame(gameId);
-    if (!game || !game.players[String(targetUserId || '')]) return;
+    if (!game || !settingsOf(game).enableComms || !game.players[String(targetUserId || '')]) return;
     emitToUser(game.id, targetUserId, 'rtc:videoRequested', { fromUserId: socket.data.userId });
   });
 
   socket.on('rtc:callPlayer', ({ gameId, targetUserId } = {}) => {
     const game = organizerGame(gameId);
-    if (!game || !game.players[String(targetUserId || '')]) return;
+    if (!game || !settingsOf(game).enableComms || !game.players[String(targetUserId || '')]) return;
     emitToUser(game.id, targetUserId, 'rtc:incomingCall', { fromUserId: socket.data.userId });
   });
 
@@ -2120,9 +2213,11 @@ io.on('connection', (socket) => {
         delete game.players[mgrId];
       }
     }
+    clearRtcPeersIfDisabled(game);
     syncReunionForMode(game, prevReunionMode, settings || {});
     saveStore(store);
     broadcastGame(game.id);
+    if (before !== game.settings.organizerPlays) broadcastAdminStats();
   });
 
   socket.on('game:setZone', ({ gameId, zone }) => {
@@ -2169,6 +2264,7 @@ io.on('connection', (socket) => {
     delete game.players[targetUserId];
     saveStore(store);
     broadcastGame(game.id);
+    broadcastAdminStats();
   });
 
   socket.on('game:delegateGm', ({ gameId, targetUserId } = {}) => {
@@ -2192,6 +2288,7 @@ io.on('connection', (socket) => {
     delete game.players[targetId];
     saveStore(store);
     broadcastGame(game.id);
+    broadcastAdminStats();
   });
 
   socket.on('game:start', ({ gameId }) => {
@@ -2332,6 +2429,7 @@ io.on('connection', (socket) => {
     }
     saveStore(store);
     broadcastGame(game.id);
+    broadcastAdminStats();
     io.to(`game:${game.id}`).emit('game:phase', { phase: s.rallySeconds > 0 ? 'rally' : 'hunt' });
   });
 
@@ -2534,6 +2632,7 @@ io.on('connection', (socket) => {
     game.settings = mergeSettings(game.settings, settings || {});
     if (game.gmUserId) game.settings.organizerPlays = false;
     if (typeof name === 'string' && name.trim()) game.name = name.trim().slice(0, 80);
+    clearRtcPeersIfDisabled(game);
     syncReunionForMode(game, prevReunionMode, settings || {});
     saveStore(store);
     broadcastGame(game.id);
@@ -2974,6 +3073,7 @@ io.on('connection', (socket) => {
         const mgrId = managerUserId(game);
         const specEnabled = Boolean(settingsOf(game).spectatorEnabled);
         const isSpotlit = Boolean(player.activeEffects?.spotlightUntil > now);
+        let playerProfiles = null;
         for (const sid of room) {
           const sock = io.sockets.sockets.get(sid);
           if (!sock) continue;
@@ -2985,7 +3085,8 @@ io.on('connection', (socket) => {
           const isHunterSeeingSpotlight = Boolean(isSpotlit && isHunterViewerInPlay);
           const hasActiveCompass = Boolean(isHunterViewerInPlay && viewerPlayer.activeEffects?.compassUntil > now);
           if (viewerId === userId || isSpectatingOrganizer || isOutSpectator || isHunterSeeingSpotlight || hasActiveCompass) {
-            sock.emit('game:state', sanitizeGameForUser(game, viewerId));
+            if (!playerProfiles) playerProfiles = buildPlayerProfileMap(game);
+            sock.emit('game:state', sanitizeGameForUser(game, viewerId, playerProfiles));
           }
         }
       }
@@ -3050,6 +3151,76 @@ io.on('connection', (socket) => {
     revealGame(game, 'organizer');
   });
 
+  // Revanche en 1 tap : organisateur ou GM uniquement, sur une partie terminée.
+  socket.on('game:rematch', ({ gameId } = {}, callback) => {
+    const game = organizerGame(gameId);
+    const user = findUser(socket.data.userId);
+    if (!game || !user || user.isAdmin || game.status !== 'finished') {
+      if (typeof callback === 'function') {
+        callback({ ok: false, error: 'Impossible de créer une revanche pour cette partie.' });
+      }
+      return;
+    }
+
+    let code = generateGameCode();
+    while (store.games[code]) code = generateGameCode();
+
+    const newSettings = mergeSettings({}, settingsOf(game));
+    const isDedicatedGm = !newSettings.organizerPlays;
+
+    const suffix = ' (Revanche)';
+    const rawBase = String(game.name || '').replace(/(?:\s*\(Revanche\))+\s*$/i, '').trim();
+    const cleanBaseName = (rawBase || `Chasse ${code}`).slice(0, 80 - suffix.length).trim();
+    const rematchName = `${cleanBaseName}${suffix}`;
+
+    const newGame = {
+      id: code,
+      name: rematchName,
+      organizerId: user.id,
+      gmUserId: isDedicatedGm ? user.id : null,
+      gmHistory: [],
+      settings: newSettings,
+      zone: game.zone && isValidLatLng(Number(game.zone.centerLat), Number(game.zone.centerLng))
+        ? {
+            centerLat: Number(game.zone.centerLat),
+            centerLng: Number(game.zone.centerLng),
+            radiusMeters: Number(game.zone.radiusMeters),
+          }
+        : null,
+      manualReunionPoint:
+        newSettings.reunionMode === 'manual' && game.manualReunionPoint
+          ? { lat: Number(game.manualReunionPoint.lat), lng: Number(game.manualReunionPoint.lng) }
+          : null,
+      reunionPoint:
+        newSettings.reunionMode === 'manual' && game.manualReunionPoint
+          ? { lat: Number(game.manualReunionPoint.lat), lng: Number(game.manualReunionPoint.lng) }
+          : null,
+      status: 'lobby',
+      paused: false,
+      pausedAt: null,
+      winner: null,
+      winReason: null,
+      createdAt: Date.now(),
+      startedAt: null,
+      endsAt: null,
+      lastPingAt: null,
+      nextPingAt: null,
+      players: {},
+    };
+
+    if (newSettings.organizerPlays && !newGame.gmUserId) {
+      newGame.players[user.id] = newPlayer(user, 'hunter', false);
+    }
+
+    store.games[code] = newGame;
+    saveStore(store);
+    broadcastAdminStats();
+
+    const payload = { code: newGame.id, gameId: newGame.id, name: newGame.name };
+    io.to(`game:${game.id}`).emit('game:rematchCreated', payload);
+    if (typeof callback === 'function') callback({ ok: true, ...payload });
+  });
+
   socket.on('disconnect', () => {
     const { gameId, userId } = socket.data || {};
     const game = gameId ? store.games[gameId] : null;
@@ -3058,6 +3229,7 @@ io.on('connection', (socket) => {
     if (game.players[userId]) {
       game.players[userId].connected = false;
       broadcastGame(gameId);
+      broadcastAdminStats();
     }
     if (game._rtcPeers?.delete(userId)) {
       notifyRtcPeerLeft(game, userId);
@@ -3114,6 +3286,10 @@ function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log(`${signal} reçu : sauvegarde et arrêt.`);
+  if (adminStatsTimer) {
+    clearTimeout(adminStatsTimer);
+    adminStatsTimer = null;
+  }
   saveStore(store);
   flushTraces();
   io.close();

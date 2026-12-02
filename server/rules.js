@@ -46,6 +46,8 @@ export const DEFAULT_SETTINGS = {
   spectatorEnabled: false,
   boostsEnabled: false,
   boostDropCount: 4,
+  autoRevealStats: false,
+  enableComms: false,
 };
 
 const LIMITS = {
@@ -76,6 +78,8 @@ export function mergeSettings(current, patch = {}) {
   if (typeof patch.extractionEnabled === 'boolean') out.extractionEnabled = patch.extractionEnabled;
   if (typeof patch.spectatorEnabled === 'boolean') out.spectatorEnabled = patch.spectatorEnabled;
   if (typeof patch.boostsEnabled === 'boolean') out.boostsEnabled = patch.boostsEnabled;
+  if (typeof patch.autoRevealStats === 'boolean') out.autoRevealStats = patch.autoRevealStats;
+  if (typeof patch.enableComms === 'boolean') out.enableComms = patch.enableComms;
   if (patch.gameMode === 'classic' || patch.gameMode === 'zombie') out.gameMode = patch.gameMode;
   if (patch.rallyMode === 'shared' || patch.rallyMode === 'individual') out.rallyMode = patch.rallyMode;
   else if (patch.rallyMode === 'common') out.rallyMode = 'shared';

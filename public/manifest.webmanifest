@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Parkour Human Track",
+  "name": "Human Track",
   "short_name": "Human Track",
-  "description": "Chasse à l'homme géolocalisée en temps réel pour ateliers de parkour.",
+  "description": "Jeu de traque GPS grandeur nature en temps réel, entre amis ou en grand événement.",
   "lang": "fr",
   "dir": "ltr",
   "start_url": "/",

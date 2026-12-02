@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Audit & Feuille de route — Human Track (v0.11.0)</title>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --bg-card: #121826;
+      --bg-card-alt: #182032;
+      --border: #263147;
+      --text: #e2e8f0;
+      --text-muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-glow: rgba(56, 189, 248, 0.14);
+      --green: #34d399;
+      --green-bg: rgba(52, 211, 153, 0.12);
+      --amber: #fbbf24;
+      --amber-bg: rgba(251, 191, 36, 0.12);
+      --red: #f87171;
+      --red-bg: rgba(248, 113, 113, 0.12);
+      --purple: #a78bfa;
+      --purple-bg: rgba(167, 139, 250, 0.12);
+      --radius: 12px;
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      font-size: 15px;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 270px 1fr;
+      min-height: 100vh;
+    }
+
+    .sidebar {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+      background: #080b12;
+      border-right: 1px solid var(--border);
+      padding: 24px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+    .brand {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand-tag {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--accent);
+    }
+    .brand h1 {
+      font-size: 18px;
+      font-weight: 700;
+      color: #fff;
+      line-height: 1.25;
+    }
+    .brand-meta {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .nav {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .nav a {
+      text-decoration: none;
+      color: var(--text-muted);
+      font-size: 13.5px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      transition: all 0.15s ease;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .nav a:hover { background: var(--bg-card); color: #fff; }
+    .nav a.active { background: var(--accent-glow); color: var(--accent); font-weight: 600; }
+    .nav-num { font-family: var(--mono); font-size: 11px; opacity: 0.7; }
+
+    .main {
+      padding: 40px 44px 80px;
+      max-width: 1100px;
+      width: 100%;
+      min-width: 0;
+    }
+
+    .hero {
+      background: linear-gradient(135deg, #121a2e 0%, #0f172a 60%, #162038 100%);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 32px;
+      margin-bottom: 36px;
+      position: relative;
+      overflow: hidden;
+    }
+    .hero::after {
+      content: "";
+      position: absolute;
+      top: -60px;
+      right: -60px;
+      width: 240px;
+      height: 240px;
+      background: radial-gradient(circle, rgba(56,189,248,0.16) 0%, transparent 70%);
+      pointer-events: none;
+    }
+    .hero-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--accent);
+      background: var(--accent-glow);
+      padding: 4px 12px;
+      border-radius: 999px;
+      margin-bottom: 14px;
+    }
+    .hero h2 {
+      font-size: 28px;
+      font-weight: 800;
+      color: #fff;
+      margin-bottom: 10px;
+      letter-spacing: -0.02em;
+    }
+    .hero p {
+      color: var(--text-muted);
+      font-size: 15.5px;
+      max-width: 780px;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin-top: 24px;
+    }
+    .kpi {
+      background: rgba(11, 15, 25, 0.65);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .kpi-label { font-size: 11.5px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .kpi-value { font-size: 22px; font-weight: 800; margin-top: 4px; color: #fff; }
+    .kpi-sub { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+
+    /* Progress bar */
+    .progress-box {
+      margin-top: 20px;
+      background: rgba(11, 15, 25, 0.65);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .progress-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12.5px;
+      margin-bottom: 8px;
+      color: var(--text-muted);
+    }
+    .progress-head strong { color: var(--green); }
+    .progress-track {
+      height: 8px;
+      background: #1e293b;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--green), var(--accent));
+      border-radius: 999px;
+      transition: width 0.3s ease;
+    }
+
+    section { margin-bottom: 48px; scroll-margin-top: 24px; }
+    .sec-header {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      margin-bottom: 18px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .sec-num { font-family: var(--mono); font-size: 13px; color: var(--accent); font-weight: 700; }
+    .sec-header h2 { font-size: 22px; font-weight: 700; color: #fff; }
+
+    h3 { font-size: 16.5px; font-weight: 700; color: #fff; margin: 22px 0 10px; }
+    p { margin-bottom: 12px; }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+    }
+    .card-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: #fff;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .card p:last-child, .card ul:last-child { margin-bottom: 0; }
+
+    .callout {
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      margin: 16px 0;
+      border-left: 4px solid;
+    }
+    .callout-info { background: var(--accent-glow); border-color: var(--accent); }
+    .callout-warn { background: var(--amber-bg); border-color: var(--amber); }
+    .callout-danger { background: var(--red-bg); border-color: var(--red); }
+    .callout-good { background: var(--green-bg); border-color: var(--green); }
+    .callout-title { font-weight: 700; font-size: 14.5px; margin-bottom: 6px; color: #fff; }
+
+    .badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+    }
+    .b-crit { background: var(--red-bg); color: var(--red); border: 1px solid rgba(248,113,113,0.3); }
+    .b-maj { background: var(--amber-bg); color: var(--amber); border: 1px solid rgba(251,191,36,0.3); }
+    .b-moy { background: var(--accent-glow); color: var(--accent); border: 1px solid rgba(56,189,248,0.3); }
+    .b-good, .b-done { background: var(--green-bg); color: var(--green); border: 1px solid rgba(52,211,153,0.3); }
+    .b-cut { background: var(--purple-bg); color: var(--purple); border: 1px solid rgba(167,139,250,0.3); }
+    .b-todo { background: rgba(148,163,184,0.12); color: #cbd5e1; border: 1px solid rgba(148,163,184,0.3); }
+    .b-think { background: var(--amber-bg); color: var(--amber); border: 1px solid rgba(251,191,36,0.3); }
+
+    ul, ol { padding-left: 20px; margin-bottom: 14px; }
+    li { margin-bottom: 6px; }
+    li strong { color: #fff; }
+
+    code {
+      font-family: var(--mono);
+      font-size: 12.5px;
+      background: #0a0e17;
+      border: 1px solid var(--border);
+      padding: 1px 6px;
+      border-radius: 5px;
+      color: #7dd3fc;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      margin: 14px 0;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; background: var(--bg-card); }
+    th, td { text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { background: var(--bg-card-alt); color: #fff; font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+    tr:last-child td { border-bottom: none; }
+
+    .filter-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+    .filter-btn {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .filter-btn:hover, .filter-btn.active {
+      background: var(--accent-glow);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .task-item {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 0;
+      border-bottom: 1px dashed var(--border);
+      font-size: 13.5px;
+    }
+    .task-item:last-child { border-bottom: none; }
+    .task-done-text { text-decoration: none; color: #e2e8f0; }
+
+    @media (max-width: 960px) {
+      .layout { grid-template-columns: 1fr; }
+      .sidebar { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--border); }
+      .main { padding: 24px 18px 60px; }
+      .kpi-grid, .grid-2, .grid-3 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-tag">Audit & Feuille de route</span>
+      <h1>Human Track</h1>
+      <span class="brand-meta">Version 0.11.0 • Suivi vivant</span>
+    </div>
+    <nav class="nav" id="toc">
+      <a href="#ressenti" class="active"><span class="nav-num">01</span> Diagnostic & Vision</a>
+      <a href="#changelog"><span class="nav-num">02</span> Journal des modifications ✅</a>
+      <a href="#inventaire"><span class="nav-num">03</span> Architecture & Inventaire</a>
+      <a href="#adoption"><span class="nav-num">04</span> Friction & Adoption massive</a>
+      <a href="#ux-terrain"><span class="nav-num">05</span> UI/UX & Ergonomie terrain</a>
+      <a href="#en-trop"><span class="nav-num">06</span> À simplifier (sans perdre le GM)</a>
+      <a href="#nouvelles-fonctions"><span class="nav-num">07</span> Nouvelles fonctionnalités clés</a>
+      <a href="#technique"><span class="nav-num">08</span> Audit Technique & Sécurité</a>
+      <a href="#roadmap"><span class="nav-num">09</span> Feuille de route interactive</a>
+    </nav>
+  </aside>
+
+  <main class="main">
+    <div class="hero">
+      <div class="hero-eyebrow">Feuille de route vivante • Double usage Amis & Grands Événements</div>
+      <h2>Human Track : simple entre amis, puissant en grand événement</h2>
+      <p>
+        <strong>Human Track</strong> (nom de code du dossier : <em>Parkour Human Track</em>) combine une base technique robuste pour le terrain et un gameplay de chasse à l'homme GPS universel. L'objectif : offrir une <strong>prise en main immédiate pour les petits groupes</strong> tout en <strong>conservant l'intégralité du mode Game Master</strong> pour animer et sécuriser des événements avec des dizaines de participants.
+      </p>
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="kpi-label">Positionnement</div>
+          <div class="kpi-value" style="color: var(--green);">Human Track</div>
+          <div class="kpi-sub">Revalorisé (0 mention Parkour UI)</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Mode Game Master</div>
+          <div class="kpi-value" style="color: var(--accent);">Conservé 100%</div>
+          <div class="kpi-sub">Pilotage & sécurité grands groupes</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Vagues 1 &amp; 2</div>
+          <div class="kpi-value" style="color: var(--green);">Terminées ✅</div>
+          <div class="kpi-sub">Tests E2E, unitaires &amp; Build OK</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Prochain cap</div>
+          <div class="kpi-value" style="color: var(--amber);">Vague 3</div>
+          <div class="kpi-sub">Web Push, SQLite, Sécurité &amp; Décisions</div>
+        </div>
+      </div>
+
+      <div class="progress-box">
+        <div class="progress-head">
+          <span>Avancement global de la feuille de route</span>
+          <strong id="progress-label">19 actions réalisées • Vagues 1 &amp; 2 terminées</strong>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="progress-fill" style="width: 74%;"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 01 RESSENTI -->
+    <section id="ressenti">
+      <div class="sec-header">
+        <span class="sec-num">01</span>
+        <h2>Diagnostic & Vision : deux publics, une seule app</h2>
+      </div>
+      <div class="callout callout-info">
+        <div class="callout-title">Principe directeur validé</div>
+        <strong>1) Entre amis / petits groupes :</strong> zéro friction, 3 réglages simples visibles, lancement rapide.<br>
+        <strong>2) Grands événements / ateliers (dizaines de joueurs) :</strong> conservation intégrale du poste <strong>Game Master</strong> (<code>GmWorkspace</code>, <code>GmDesktop</code>, <code>GmMobile</code>, alertes bloquantes, SOS, réintégration, réglage en direct et radio) ainsi que des paramètres avancés.
+      </div>
+    </section>
+
+    <!-- 02 CHANGELOG -->
+    <section id="changelog">
+      <div class="sec-header">
+        <span class="sec-num">02</span>
+        <h2>Journal des modifications déjà effectuées (Lots 1 &amp; 2)</h2>
+      </div>
+      <div class="callout callout-good">
+        <div class="callout-title">Validé par <code>npm test</code> (5 suites OK), <code>node tools/test-wave2.mjs</code> (E2E OK) et <code>npm run build</code> (54 fichiers précachés)</div>
+        Toutes les modifications ci-dessous ont été implémentées sans toucher au mode Game Master (<code>src/components/gm/*</code> intact).
+      </div>
+      <div class="grid-2" style="margin-bottom: 16px;">
+        <div class="card">
+          <div class="card-title">Lot 2 — Frontend : Viralité, Replay &amp; HUD <span class="badge b-done">Fait ✅</span></div>
+          <ul>
+            <li><strong>Replay Timelapse</strong> : lecteur chronologique (<code>Play/Pause</code>, <code>1x/2x/5x/10x</code>, curseur) dans <code>EndStats.jsx</code> et interpolation des marqueurs dans <code>GameMap.jsx</code>.</li>
+            <li><strong>Story 9:16 partageable</strong> : génération d'une fiche 1080×1920 sur <code>&lt;canvas&gt;</code> (tracé sans fond de carte privé, stats, award) avec partage natif / téléchargement PNG.</li>
+            <li><strong>Awards fun &amp; Conversion invité</strong> : badges automatiques (<em>Fusée</em>, <em>Nerfs d'acier</em>, <em>Statue</em>, <em>Chasseur implacable</em>, <em>Fantôme</em>) et bandeau de création de compte pour les invités.</li>
+            <li><strong>Revanche en 1 tap</strong> : bouton <em>« Revanche avec ce groupe »</em> + bascule automatique vers le nouveau salon sur <code>game:rematchCreated</code>.</li>
+            <li><strong>HUD allégé &amp; options</strong> : carte agrandie à <code>56vh</code>, suppression du doublon capture en course, jargon adouci (<em>Capture</em>, <em>Signal perdu</em>, <em>Salon</em>), et interrupteurs <code>autoRevealStats</code> / <code>enableComms</code> dans <code>SettingsPanel.jsx</code>.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-title">Lot 2 — Backend : Révélation, Comms &amp; Revanche <span class="badge b-done">Fait ✅</span></div>
+          <ul>
+            <li><strong>Révélation immédiate (<code>autoRevealStats</code>)</strong> : active par défaut si l'organisateur joue ; révèle stats/tracés et enregistre l'historique dès <code>finishGame()</code> sans doublon.</li>
+            <li><strong>WebRTC optionnel (<code>enableComms</code>)</strong> : désactivé par défaut entre amis, activé par défaut en mode GM dédié ; appliqué côté signalisation <code>rtc:*</code>.</li>
+            <li><strong>Handler <code>game:rematch</code></strong> : recrée un salon avec mêmes réglages/zone/GM, suffixe propre <code>(Revanche)</code> et notifie toute la room via <code>game:rematchCreated</code>.</li>
+            <li><strong>Test d'intégration E2E</strong> : ajout de <code>tools/test-wave2.mjs</code> couvrant les scénarios joueurs et GM.</li>
+          </ul>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-title">Frontend : Onboarding, Terrain & Human Track <span class="badge b-done">Fait ✅</span></div>
+          <ul>
+            <li><strong>Revalorisation « Human Track »</strong> : suppression des mentions « parkour / atelier de parkour » dans <code>manifest.webmanifest</code>, <code>index.html</code>, <code>LandingScreen.jsx</code>, <code>DashboardScreen.jsx</code> et <code>QrScanner.jsx</code>.</li>
+            <li><strong>Splash instantané</strong> : suppression du faux délai aléatoire (1,4–6,2 s) dans <code>src/splash.js</code> (~200 ms total).</li>
+            <li><strong>Briefing mémorisé</strong> : passage de <code>sessionStorage</code> à <code>localStorage</code> (<code>pht:briefing:accepted</code>) dans <code>GameRoom.jsx</code>.</li>
+            <li><strong>Carte terrain améliorée (<code>GameMap.jsx</code>)</strong> : centrage GPS initial à la création (repli Montpellier), ajout du style <strong>Plan de rue OSM</strong> (bouton <code>PLAN</code> / <code>SAT</code>), et patching incrémental des marqueurs (<code>layersMapRef</code>) pour ne plus fermer les popups.</li>
+            <li><strong>Thème Soleil / Nuit en partie</strong> : bouton visible sur mobile dans <code>DashboardScreen.jsx</code>, toggle rapide ajouté dans l'en-tête de <code>GameRoom.jsx</code> (invités inclus), contrastes <code>.theme-light</code> corrigés dans <code>index.css</code>, <code>JoinBriefingModal.jsx</code> et <code>MobileBottomNav.jsx</code>.</li>
+            <li><strong><code>SettingsPanel.jsx</code> simplifié</strong> : 3 choix essentiels en avant (Mode, Durée, Zone) + accordéon « Paramètres avancés (Expert) » replié par défaut.</li>
+            <li><strong>Fiabilité & Stats mobiles</strong> : émission <code>player:position</code> uniquement si connecté et en partie active, plus d'auto-join WebRTC en lobby, stats QG visibles sur mobile dans <code>DashboardScreen.jsx</code>.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-title">Backend : Sécurité & Scalabilité <span class="badge b-done">Fait ✅</span></div>
+          <ul>
+            <li><strong>Fermeture du contournement 2FA Admin</strong> : suppression de <code>POST /api/auth/admin</code> et <code>getOrganizerUser()</code> dans <code>server/index.js</code>.</li>
+            <li><strong>Protection TURN/WebRTC</strong> : <code>GET /api/rtc-config</code> exige désormais <code>req.user</code> (401 sinon).</li>
+            <li><strong>Suppression du goulot O(N³)</strong> : retrait de <code>broadcastAdminStats()</code> hors de <code>broadcastGame()</code> (throttling 3 s uniquement si un admin écoute <code>admin:global</code>) et ajout de <code>buildPlayerProfileMap(game)</code> dans <code>sanitizeGameForUser()</code>.</li>
+            <li><strong><code>scrypt</code> asynchrone</strong> : passage de <code>crypto.scryptSync</code> à <code>util.promisify(crypto.scrypt)</code> dans <code>server/accounts.js</code> et mise à jour de tous les appelants + <code>tools/test-accounts.mjs</code>.</li>
+            <li><strong>Regroupement préservé</strong> : <code>GET /api/games</code> inclut désormais les parties <code>finished && !revealed</code> pour les joueurs membres.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 03 INVENTAIRE -->
+    <section id="inventaire">
+      <div class="sec-header">
+        <span class="sec-num">03</span>
+        <h2>Architecture & Inventaire (v0.11.0)</h2>
+      </div>
+      <div class="grid-3">
+        <div class="card">
+          <div class="card-title">Frontend</div>
+          <ul>
+            <li>React 19, Vite 6, Tailwind CSS 4</li>
+            <li>Leaflet 1.9 (Esri Satellite + <strong>Plan OSM</strong>)</li>
+            <li><code>jsqr</code>, <code>qrcode.react</code>, WebRTC en étoile</li>
+            <li>PWA installable (<code>public/sw.js</code>)</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-title">Backend</div>
+          <ul>
+            <li>Node 24, Express 4, Socket.IO 4</li>
+            <li><code>node:sqlite</code> (<code>accounts.db</code>)</li>
+            <li><code>data.json</code> (parties) + JSONL (<code>traces/</code>)</li>
+            <li>Mailer Brevo v3 + TOTP admin</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-title">Interfaces</div>
+          <ul>
+            <li>Joueur : <code>LandingScreen</code>, <code>DashboardScreen</code>, <code>GameRoom</code>, <code>EndStats</code></li>
+            <li>Game Master : <code>GmWorkspace</code> (<code>GmDesktop</code> & <code>GmMobile</code>)</li>
+            <li>Admin : <code>AccountScreen</code>, <code>AdminClaimsScreen</code></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 04 ADOPTION MASSIVE -->
+    <section id="adoption">
+      <div class="sec-header">
+        <span class="sec-num">04</span>
+        <h2>Friction & Adoption massive : ce qui reste à débloquer</h2>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-title">Onboarding & Création sans friction <span class="badge b-think">En réflexion</span></div>
+          <ul>
+            <li><strong>Mode « Partie Express sans GM »</strong> : créer une partie en 2 taps (sans inscription de 7 champs, avec OAuth Google/Apple ou création invitée encadrée), ralliement à 0 s et mode Duel dès 2 joueurs.</li>
+            <li><strong>Mode Solo / Chasseur IA</strong> : permettre à un joueur seul qui ouvre l'app de tester le radar (balises chronométrées ou poursuite virtuelle).</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-title">Boucle virale & Rétention <span class="badge b-todo">À faire</span></div>
+          <ul>
+            <li><strong>Stats déverrouillées dès la fin</strong> (optionnel pour les événements avec GM, immédiat entre amis).</li>
+            <li><strong>Replay Timelapse</strong> animé des tracés sur <code>GameMap</code> + <strong>Story 9:16 partageable</strong> (avec floutage/zoom zone pour la vie privée).</li>
+            <li><strong>Bouton « Revanche en 1 tap »</strong> + conversion invité post-match (<em>« Sauvegarde ta course »</em>).</li>
+            <li><strong>Découverte locale</strong> : parties publiques « Autour de moi ».</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 05 UX TERRAIN -->
+    <section id="ux-terrain">
+      <div class="sec-header">
+        <span class="sec-num">05</span>
+        <h2>UI/UX & Ergonomie terrain</h2>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Statut</th>
+              <th>Sujet</th>
+              <th>État actuel / Prochaine action</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="badge b-done">Fait ✅</span></td>
+              <td><strong>Thème clair & switch Soleil/Nuit</strong></td>
+              <td>Toggle ajouté dans <code>GameRoom</code> et visible sur mobile dans <code>DashboardScreen</code> ; contrastes <code>.theme-light</code> corrigés.</td>
+            </tr>
+            <tr>
+              <td><span class="badge b-done">Fait ✅</span></td>
+              <td><strong>Carte Plan de rue OSM + Patching</strong></td>
+              <td>Bascule <code>PLAN</code> / <code>SAT</code> ajoutée et mise à jour incrémentale des marqueurs sans fermer les popups.</td>
+            </tr>
+            <tr>
+              <td><span class="badge b-todo">À faire</span></td>
+              <td><strong>Désencombrer le HUD en course</strong></td>
+              <td>Supprimer le doublon capture (<code>CaptureControls</code> + tiroir bas) et agrandir la carte au-delà de <code>50vh</code>.</td>
+            </tr>
+            <tr>
+              <td><span class="badge b-think">En réflexion</span></td>
+              <td><strong>Capture de proximité (&lt; 10 m)</strong></td>
+              <td>Alternative 1-tap (ou double confirmation) au scan QR en plein sprint tout en gardant le QR pour les tournois/ateliers.</td>
+            </tr>
+            <tr>
+              <td><span class="badge b-todo">À faire</span></td>
+              <td><strong>Coupure GPS/Audio en poche (iOS)</strong></td>
+              <td>Implémenter les notifications <strong>Web Push (VAPID)</strong> dans <code>public/sw.js</code> + mode Poche économie d'énergie.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 06 EN TROP / A SIMPLIFIER -->
+    <section id="en-trop">
+      <div class="sec-header">
+        <span class="sec-num">06</span>
+        <h2>Simplification (tout en préservant le mode Game Master)</h2>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-title">Réglages progressifs <span class="badge b-done">Fait ✅</span></div>
+          <p><code>SettingsPanel.jsx</code> affiche désormais 3 choix simples par défaut et range les 15+ paramètres pointus dans l'accordéon <em>Paramètres avancés (Expert)</em>.</p>
+        </div>
+        <div class="card">
+          <div class="card-title">Mode Game Master préservé <span class="badge b-good">Intact</span></div>
+          <p><code>GmWorkspace</code> (<code>GmDesktop</code> + <code>GmMobile</code>), <code>GmCommsPanel</code>, SOS, réintégration et réglages live restent intacts pour l'encadrement de grands événements.</p>
+        </div>
+        <div class="card">
+          <div class="card-title">WebRTC en option « Événement » <span class="badge b-todo">À faire</span></div>
+          <p>L'auto-join en lobby a été retiré ; prochaine étape : proposer une case à cocher pour activer/désactiver la radio/vidéo selon le type de partie.</p>
+        </div>
+        <div class="card">
+          <div class="card-title">Vocabulaire grand public <span class="badge b-todo">À faire</span></div>
+          <p>Adoucir les termes techniques côté joueur (<em>Neutralisation</em>, <em>Injoignable</em>, <em>Console d'opérations</em>) vers un lexique de jeu immédiat.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 07 NOUVELLES FONCTIONNALITES -->
+    <section id="nouvelles-fonctions">
+      <div class="sec-header">
+        <span class="sec-num">07</span>
+        <h2>Nouvelles fonctionnalités à fort impact d'adoption</h2>
+      </div>
+      <div class="grid-3">
+        <div class="card">
+          <div class="card-title">Partie Express sans GM <span class="badge b-think">En réflexion</span></div>
+          <p>Lancement en 2 taps, presets (Parc 15 min, Quartier 30 min, Zombie), duel 2 joueurs, sans bloquer le mode GM complet.</p>
+        </div>
+        <div class="card">
+          <div class="card-title">Mode Solo / IA <span class="badge b-think">En réflexion</span></div>
+          <p>Découvrir le radar seul avec des balises générées autour de soi ou un chasseur virtuel.</p>
+        </div>
+        <div class="card">
+          <div class="card-title">Replay + Story + Revanche <span class="badge b-todo">À faire</span></div>
+          <p>Lecteur chronologique sur carte, fiche 9:16 partageable, Awards fun (<em>Fantôme</em>, <em>Fusée</em>) et bouton Revanche.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 08 TECHNIQUE -->
+    <section id="technique">
+      <div class="sec-header">
+        <span class="sec-num">08</span>
+        <h2>Audit Technique, Sécurité & Scalabilité</h2>
+      </div>
+
+      <div class="filter-bar">
+        <button class="filter-btn active" onclick="filterTech('all', this)">Tout afficher</button>
+        <button class="filter-btn" onclick="filterTech('done', this)">Fait ✅</button>
+        <button class="filter-btn" onclick="filterTech('todo', this)">À faire</button>
+      </div>
+
+      <div class="table-wrap">
+        <table id="tech-table">
+          <thead>
+            <tr>
+              <th>Statut</th>
+              <th>Sévérité</th>
+              <th>Sujet & Localisation</th>
+              <th>Détail & Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr data-status="done">
+              <td><span class="badge b-done">Fait ✅</span></td>
+              <td><span class="badge b-crit">Critique</span></td>
+              <td><strong>Contournement 2FA Admin</strong><br><code>server/index.js</code></td>
+              <td><code>POST /api/auth/admin</code> et <code>getOrganizerUser()</code> supprimés.</td>
+            </tr>
+            <tr data-status="done">
+              <td><span class="badge b-done">Fait ✅</span></td>
+              <td><span class="badge b-crit">Critique</span></td>
+              <td><strong>Goulot O(N³) sur positions GPS</strong><br><code>server/index.js</code></td>
+              <td><code>broadcastAdminStats()</code> sorti de <code>broadcastGame()</code> (throttlé 3s) + <code>buildPlayerProfileMap()</code>.</td>
+            </tr>
+            <tr data-status="done">
+              <td><span class="badge b-done">Fait ✅</span></td>
+              <td><span class="badge b-maj">Majeur</span></td>
+              <td><strong><code>scryptSync</code> bloquant & TURN public</strong><br><code>server/accounts.js</code>, <code>index.js</code></td>
+              <td>Passé en <code>crypto.scrypt</code> asynchrone ; <code>GET /api/rtc-config</code> protégé par <code>req.user</code>.</td>
+            </tr>
+            <tr data-status="done">
+              <td><span class="badge b-done">Fait ✅</span></td>
+              <td><span class="badge b-maj">Majeur</span></td>
+              <td><strong>Rejeu GPS & Redraw Leaflet</strong><br><code>GameRoom.jsx</code>, <code>GameMap.jsx</code></td>
+              <td>Émission bloquée hors-ligne ; marqueurs Leaflet patchés par <code>layersMapRef</code>.</td>
+            </tr>
+            <tr data-status="todo">
+              <td><span class="badge b-todo">À faire</span></td>
+              <td><span class="badge b-crit">Critique</span></td>
+              <td><strong><code>saveStore()</code> synchrone & <code>data.json</code></strong><br><code>server/store.js:62</code></td>
+              <td>Migrer les parties et invités (avec TTL 24h) vers SQLite, ou Postgres/Redis à grande échelle.</td>
+            </tr>
+            <tr data-status="todo">
+              <td><span class="badge b-todo">À faire</span></td>
+              <td><span class="badge b-crit">Critique</span></td>
+              <td><strong>Coupure en poche (iOS/Android)</strong><br><code>public/sw.js</code></td>
+              <td>Implémenter les notifications <strong>Web Push (VAPID)</strong> pour réveiller le joueur en poche.</td>
+            </tr>
+            <tr data-status="todo">
+              <td><span class="badge b-todo">À faire</span></td>
+              <td><span class="badge b-maj">Majeur</span></td>
+              <td><strong>Durcissement TOTP, Sessions & Rate-limit</strong><br><code>totp.js</code>, <code>auth.js</code></td>
+              <td>Anti-rejeu <code>lastTotpStep</code>, <code>tokenVersion</code> pour révoquer les cookies, clé rate-limit <code>ip:identifier</code> pour les ateliers sur Wi-Fi partagé.</td>
+            </tr>
+            <tr data-status="todo">
+              <td><span class="badge b-todo">À faire</span></td>
+              <td><span class="badge b-maj">Majeur</span></td>
+              <td><strong>Renégociation WebRTC</strong><br><code>src/hooks/useRtcStar.js</code></td>
+              <td>Implémenter <em>perfect negotiation</em> et ne pas détruire les appels P2P si ICE reste connecté.</td>
+            </tr>
+            <tr data-status="todo">
+              <td><span class="badge b-todo">À faire</span></td>
+              <td><span class="badge b-moy">Moyen</span></td>
+              <td><strong>Dette & Monolithes</strong><br><code>server/index.js</code>, <code>GameRoom.jsx</code></td>
+              <td>Découper en modules, unifier les 4 définitions de Boosts/Malus dans <code>shared/boosts.js</code>, corriger les cœurs figés sur 2 vies.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 09 ROADMAP -->
+    <section id="roadmap">
+      <div class="sec-header">
+        <span class="sec-num">09</span>
+        <h2>Feuille de route interactive</h2>
+      </div>
+      <div class="grid-3">
+        <div class="card">
+          <div class="card-title">Vague 1 : Quick Wins <span class="badge b-done">Terminée ✅</span></div>
+          <div class="task-item"><span class="task-done-text">Revalorisation Human Track</span><span class="badge b-done">Fait</span></div>
+          <div class="task-item"><span class="task-done-text">Splash instantané & Briefing localStorage</span><span class="badge b-done">Fait</span></div>
+          <div class="task-item"><span class="task-done-text">Centrage GPS + Plan OSM + Patching Leaflet</span><span class="badge b-done">Fait</span></div>
+          <div class="task-item"><span class="task-done-text">Toggle Soleil/Nuit en jeu + thème clair</span><span class="badge b-done">Fait</span></div>
+          <div class="task-item"><span class="task-done-text">SettingsPanel simplifié (GM conservé)</span><span class="badge b-done">Fait</span></div>
+          <div class="task-item"><span class="task-done-text">Sécurité Admin + O(N³) + scrypt async</span><span class="badge b-done">Fait</span></div>
+        </div>
+        <div class="card">
+          <div class="card-title">Vague 2 : Adoption &amp; Viralité <span class="badge b-done">Terminée ✅</span></div>
+          <div class="task-item"><span class="task-done-text">Révélation immédiate (<code>autoRevealStats</code>)</span><span class="badge b-done">Fait</span></div>
+          <div class="task-item"><span class="task-done-text">WebRTC en option « Événement » (<code>enableComms</code>)</span><span class="badge b-done">Fait</span></div>
+          <div class="task-item"><span class="task-done-text">Replay Timelapse + Story 9:16 partageable</span><span class="badge b-done">Fait</span></div>
+          <div class="task-item"><span class="task-done-text">Awards fun + Conversion invité post-match</span><span class="badge b-done">Fait</span></div>
+          <div class="task-item"><span class="task-done-text">Bouton Revanche en 1 tap (<code>game:rematch</code>)</span><span class="badge b-done">Fait</span></div>
+          <div class="task-item"><span class="task-done-text">Alléger HUD course + jargon adouci</span><span class="badge b-done">Fait</span></div>
+          <div class="task-item"><span>OAuth Google / Apple (clés externes requises)</span><span class="badge b-todo">À faire</span></div>
+        </div>
+        <div class="card">
+          <div class="card-title">Vague 3 &amp; Décisions Produit <span class="badge b-cut">À venir</span></div>
+          <div class="task-item"><span>Mode Partie Express sans GM (2 taps)</span><span class="badge b-think">Réflexion</span></div>
+          <div class="task-item"><span>Mode Solo / Défi IA</span><span class="badge b-think">Réflexion</span></div>
+          <div class="task-item"><span>Capture de proximité (&lt; 10 m)</span><span class="badge b-think">Réflexion</span></div>
+          <div class="task-item"><span>Parties publiques « Autour de moi »</span><span class="badge b-think">Réflexion</span></div>
+          <div class="task-item"><span>Notifications Web Push (VAPID) iOS/Android</span><span class="badge b-todo">À faire</span></div>
+          <div class="task-item"><span>Migrer <code>data.json</code> vers SQLite + Deltas O(N)</span><span class="badge b-todo">À faire</span></div>
+          <div class="task-item"><span>Durcissement TOTP, Sessions &amp; Rate-limit</span><span class="badge b-todo">À faire</span></div>
+          <div class="task-item"><span>Modularisation &amp; <code>shared/boosts.js</code></span><span class="badge b-todo">À faire</span></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+  const links = Array.from(document.querySelectorAll('#toc a'));
+  const sections = links.map(a => document.querySelector(a.getAttribute('href')));
+  window.addEventListener('scroll', () => {
+    const y = window.scrollY + 120;
+    let current = links[0];
+    sections.forEach((sec, i) => {
+      if (sec && sec.offsetTop <= y) current = links[i];
+    });
+    links.forEach(a => a.classList.toggle('active', a === current));
+  }, { passive: true });
+
+  function filterTech(status, btn) {
+    document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.querySelectorAll('#tech-table tbody tr').forEach(row => {
+      row.style.display = (status === 'all' || row.dataset.status === status) ? '' : 'none';
+    });
+  }
+</script>
+</body>
+</html>

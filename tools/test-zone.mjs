@@ -6,7 +6,7 @@ import path from 'node:path';
 const root = process.argv[2] || process.cwd();
 const tmp = fs.mkdtempSync(path.join(process.argv[3] || os.tmpdir(), 'pht-test-'));
 process.env.DATA_DIR = tmp;
-const { tickZone, newTrackingState, setPaused, recordTrackPoint, ZONE_DURATIONS } = await import(root + '/server/rules.js');
+const { tickZone, newTrackingState, setPaused, recordTrackPoint, ZONE_DURATIONS, DEFAULT_SETTINGS, mergeSettings } = await import(root + '/server/rules.js');
 const { loadStore } = await import(root + '/server/store.js');
 const { appendTracePoint, flushTraces, readTracesSync, purgeOldTraces } = await import(root + '/server/traces.js');
 
@@ -123,5 +123,21 @@ ok('tracé : point < 4,5 s ignoré, stats still/moving/distance cohérentes, rel
   const old = new Date(Date.now() - 400 * 24 * 3600 * 1000); fs.utimesSync(orphan, old, old);
   assert.equal(purgeOldTraces({ T1: { id: 'T1', status: 'running' } }), 1); assert.ok(!fs.existsSync(orphan)); assert.ok(fs.existsSync(f));
   ok('tracé : ligne partielle isolée, doublon (userId,t) ignoré, orphelin ancien purgé');
+}
+
+// réglages Vague 2 (autoRevealStats, enableComms)
+{
+  assert.equal(DEFAULT_SETTINGS.autoRevealStats, false);
+  assert.equal(DEFAULT_SETTINGS.enableComms, false);
+  const s1 = mergeSettings({}, { autoRevealStats: true, enableComms: true });
+  assert.equal(s1.autoRevealStats, true);
+  assert.equal(s1.enableComms, true);
+  const s2 = mergeSettings(s1, { autoRevealStats: 'oui', enableComms: 0 });
+  assert.equal(s2.autoRevealStats, true);
+  assert.equal(s2.enableComms, true);
+  const s3 = mergeSettings(s1, { autoRevealStats: false, enableComms: false });
+  assert.equal(s3.autoRevealStats, false);
+  assert.equal(s3.enableComms, false);
+  ok('réglages Vague 2 : DEFAULT_SETTINGS et mergeSettings (autoRevealStats, enableComms)');
 }
 console.log('TOUS LES TESTS PASSENT');
