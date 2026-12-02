@@ -175,6 +175,7 @@ function createDropIcon(meta) {
 export default function GameMap({
   players,
   currentUserId,
+  viewerPos = null,
   zone,
   zoneNow,
   points = [],
@@ -513,6 +514,31 @@ export default function GameMap({
       }
     }
 
+    // 2 bis. Position du GM dédié (s'il n'apparaît pas déjà dans players)
+    const validViewerPos =
+      Number.isFinite(viewerPos?.lat) && Number.isFinite(viewerPos?.lng) ? viewerPos : null;
+    const hasZoneInEffect =
+      Number.isFinite(zone?.centerLat) &&
+      Number.isFinite(zone?.centerLng) &&
+      Number.isFinite(zone?.radiusMeters);
+    if (
+      validViewerPos &&
+      !players.some((p) => p.userId === currentUserId && (p.livePos || p.pingPos))
+    ) {
+      L.circleMarker([validViewerPos.lat, validViewerPos.lng], {
+        radius: 7,
+        color: '#ffffff',
+        weight: 2,
+        fillColor: '#00e5ff',
+        fillOpacity: 0.95,
+      })
+        .bindTooltip('Votre position (GM)')
+        .addTo(group);
+      if (!hasCenteredRef.current && !hasZoneInEffect) {
+        bounds.push([validViewerPos.lat, validViewerPos.lng]);
+      }
+    }
+
     // 3. Alertes : au-dessus de tout le reste
     for (const a of alerts || []) {
       if (!Number.isFinite(a.lat) || !Number.isFinite(a.lng)) continue;
@@ -552,15 +578,18 @@ export default function GameMap({
       }
     } else if (followMeRef.current) {
       const me = players.find((p) => p.userId === currentUserId);
-      const myPos = me?.livePos || me?.pingPos;
+      const myPos = me?.livePos || me?.pingPos || validViewerPos;
       if (myPos && Number.isFinite(myPos.lat) && Number.isFinite(myPos.lng)) {
         map.panTo([myPos.lat, myPos.lng], { animate: true });
       }
     }
-  }, [players, currentUserId, zone, zoneNow, points, drops, alerts]);
+  }, [players, currentUserId, viewerPos, zone, zoneNow, points, drops, alerts]);
 
   const me = players.find((p) => p.userId === currentUserId);
-  const myPos = me?.livePos || me?.pingPos;
+  const myPos =
+    me?.livePos ||
+    me?.pingPos ||
+    (Number.isFinite(viewerPos?.lat) && Number.isFinite(viewerPos?.lng) ? viewerPos : null);
   const hasMyPos = Boolean(myPos && Number.isFinite(myPos.lat) && Number.isFinite(myPos.lng));
   const activeZone = zoneNow && Number.isFinite(zoneNow.centerLat) ? zoneNow : zone;
   const hasZone = Boolean(

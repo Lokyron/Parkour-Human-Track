@@ -436,6 +436,7 @@ export default function GmMobile({
               <GameMap
                 players={allPlayers}
                 currentUserId={user.id}
+                viewerPos={gmPos}
                 zone={game.zone}
                 zoneNow={game.zoneNow}
                 points={buildMapPoints(game)}
@@ -577,7 +578,7 @@ export default function GmMobile({
 
             <div className="space-y-2">
               {players.map((p) => {
-                const silentSec = p.lastSeenAt ? Math.max(0, Math.round((now - p.lastSeenAt) / 1000)) : null;
+                const silentSec = game.status !== 'finished' && p.lastSeenAt ? Math.max(0, Math.round((now - p.lastSeenAt) / 1000)) : null;
                 const isUnreachable = unreachableIds.has(p.userId);
                 return (
                   <div key={p.userId} className="panel p-3 space-y-2.5">

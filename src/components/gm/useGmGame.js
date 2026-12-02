@@ -257,9 +257,10 @@ export function useGmGame({ gameId, user, onLeave }) {
   onLeaveRef.current = onLeave;
 
   useEffect(() => {
+    if (game?.status === 'finished') return undefined;
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
-  }, []);
+  }, [game?.status]);
 
   // Débloque l'audio au premier geste sur iOS/Android pour les alertes sonores du GM
   useEffect(() => {

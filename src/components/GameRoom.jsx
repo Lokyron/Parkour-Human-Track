@@ -724,6 +724,7 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
   const [confirmBoost, setConfirmBoost] = useState(null); // { id, kind, label, desc }
   const [showMyQr, setShowMyQr] = useState(false);
   const [showScanner, setShowScanner] = useState(false);
+  const [pauseDismissed, setPauseDismissed] = useState(false);
   const [briefed, setBriefed] = useState(() => readBriefed(gameId));
   const [userInteracted, setUserInteracted] = useState(
     () => typeof navigator !== 'undefined' && Boolean(navigator.userActivation?.hasBeenActive)
@@ -754,6 +755,16 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
   useEffect(() => {
     setBriefed(readBriefed(gameId));
   }, [gameId]);
+
+  useEffect(() => {
+    if (!game?.paused || game?.status !== 'running') {
+      setPauseDismissed(false);
+      return;
+    }
+    setShowScanner(false);
+    setConfirmBoost(null);
+    setActiveDrawer((prev) => (prev === 'capture' || prev === 'boosts' ? null : prev));
+  }, [game?.paused, game?.status]);
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);
@@ -2214,7 +2225,7 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
           </div>
 
           {/* 3 boutons rapides de balise tactique (chasseurs en jeu uniquement) */}
-          {myRole === 'hunter' && iAmIn && !meInGame?.paused && (
+          {myRole === 'hunter' && iAmIn && !meInGame?.paused && !game.paused && (
             <div className="panel p-2.5 space-y-1.5">
               <p className="hud-label px-1">Balise tactique rapide (visible 90 s par les chasseurs)</p>
               <QuickBeaconButtons onSend={sendBeacon} />
@@ -2233,7 +2244,7 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
             </button>
           )}
 
-          {myRole === 'hunter' && iAmIn && !isRally && (
+          {myRole === 'hunter' && iAmIn && !isRally && !game.paused && (
             <div className="panel-cyan p-3.5 space-y-2">
               <p className="text-xs text-ink flex items-center gap-1.5">
                 <ScanLine className="w-4 h-4 text-cyan" />
@@ -2639,7 +2650,7 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
           className="fixed bottom-0 inset-x-0 z-[1500] bg-[#090b16]/95 backdrop-blur-md border-t border-violet/35"
           style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom, 0px))' }}
         >
-          {hasBoosts && (
+          {hasBoosts && !game.paused && (
             <div className="max-w-4xl mx-auto px-2.5 pt-2 flex items-center gap-1.5 overflow-x-auto border-b border-amber-400/15 pb-1.5">
               <button
                 type="button"
@@ -2686,9 +2697,15 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
               {myRole === 'hunter' && iAmIn && (
                 <button
                   type="button"
-                  disabled={isRally}
+                  disabled={isRally || game.paused}
                   onClick={() => setActiveDrawer('capture')}
-                  title={isRally ? 'Disponible dès la fin du ralliement' : 'Scanner le QR d’un chassé'}
+                  title={
+                    game.paused
+                      ? 'Indisponible pendant la pause'
+                      : isRally
+                        ? 'Disponible dès la fin du ralliement'
+                        : 'Scanner le QR d’un chassé'
+                  }
                   className="btn-cyber btn-primary flex-1 min-h-[46px] px-2 text-xs truncate"
                 >
                   <ScanLine className="w-4 h-4 shrink-0" />
@@ -2787,8 +2804,9 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
                 <button
                   key={b.id}
                   type="button"
+                  disabled={game.paused}
                   onClick={() => setConfirmBoost(b)}
-                  className="card-sub w-full text-left px-3.5 py-3 flex items-center justify-between gap-3 border border-amber-400/35 hover:border-amber-300 transition cursor-pointer"
+                  className="card-sub w-full text-left px-3.5 py-3 flex items-center justify-between gap-3 border border-amber-400/35 hover:border-amber-300 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <div className="min-w-0 space-y-0.5">
                     <p className="text-sm font-semibold text-ink flex items-center gap-1.5">
@@ -2809,6 +2827,7 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
 
       {confirmBoost &&
         isRunning &&
+        !game.paused &&
         iAmIn &&
         createPortal(
           <div
@@ -2888,7 +2907,7 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
         </DrawerSheet>
       )}
 
-      {activeDrawer === 'capture' && (
+      {activeDrawer === 'capture' && !game.paused && (
         <DrawerSheet title="Capturer un chassé" onClose={() => setActiveDrawer(null)}>
           <p className="text-xs text-muted">
             Scanne directement le QR code sur le téléphone du chassé, ou saisis son code à 6 caractères.
@@ -2910,7 +2929,7 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
           {myRole === 'hunter' && iAmIn && (
             <div className="space-y-2.5">
               <p className="hud-label text-cyan">Balises tactiques actives ({activeBeacons.length})</p>
-              {!meInGame?.paused && <QuickBeaconButtons onSend={sendBeacon} />}
+              {!meInGame?.paused && !game.paused && <QuickBeaconButtons onSend={sendBeacon} />}
               {activeBeacons.length === 0 ? (
                 <p className="text-xs text-muted card-sub px-3 py-2.5">
                   Aucune balise active (durée d’affichage : 90 s).
@@ -3046,7 +3065,7 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
         )}
 
       {/* Scanner caméra plein écran (chasseur) */}
-      {showScanner && isRunning && myRole === 'hunter' && iAmIn && !isRally && (
+      {showScanner && isRunning && !game.paused && myRole === 'hunter' && iAmIn && !isRally && (
         <QrScanner
           onClose={() => setShowScanner(false)}
           onResult={handleScanResult}
@@ -3083,6 +3102,35 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
               Annuler
             </button>
           </div>
+        </div>
+      )}
+
+      {/* Écran plein écran dédié de pause globale (z-2500, sous AlertProvider z-3000) */}
+      {isRunning && game.paused && !pauseDismissed && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pht-pause-title"
+          className="fullscreen-event fs-danger"
+          style={{ zIndex: 2500 }}
+        >
+          <Pause className="w-20 h-20 text-amber-300 pht-elim-icon" />
+          <p
+            id="pht-pause-title"
+            className="mt-6 text-3xl sm:text-4xl font-display font-black tracking-wider text-amber-300 pht-elim-title text-center"
+          >
+            PARTIE EN PAUSE
+          </p>
+          <p className="mt-4 text-sm sm:text-base text-ink max-w-md text-center leading-relaxed">
+            Arrête-toi à l’endroit où tu es et reste à ta position jusqu’à la reprise par le Game Master.
+          </p>
+          <button
+            type="button"
+            onClick={() => setPauseDismissed(true)}
+            className="btn-cyber btn-ghost mt-8 min-h-[44px] px-5 text-xs text-muted hover:text-ink"
+          >
+            Voir la carte (lecture seule)
+          </button>
         </div>
       )}
 

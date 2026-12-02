@@ -479,6 +479,7 @@ function pointView(point, viewerPos) {
 const PROXIMITY_BANDS = [2, 5, 10, 25];
 
 function proximityBandFor(game, viewer, viewerPos) {
+  if (game.paused) return 0;
   if (game.status !== 'running' || !viewerPos) return null;
   if (!viewer || viewer.gameRole !== 'hunted' || !isInPlay(viewer) || viewer.paused) return null;
 
@@ -1063,11 +1064,11 @@ setInterval(() => {
       continue;
     }
     if (game.status !== 'running') continue;
+    if (game.paused) continue;
     // Purge des balises tactiques expirées (max 90 s).
     if (Array.isArray(game._beacons) && game._beacons.length > 0) {
       game._beacons = game._beacons.filter((b) => b.expiresAt > now);
     }
-    if (game.paused) continue;
     let changed = false;
 
     if (Array.isArray(game._decoys) && game._decoys.length > 0) {
@@ -2344,7 +2345,7 @@ io.on('connection', (socket) => {
 
   socket.on('gm:forcePing', ({ gameId, userId } = {}) => {
     const game = organizerGame(gameId);
-    if (!game || game.status !== 'running') return;
+    if (!game || game.status !== 'running' || game.paused) return;
     const now = Date.now();
     if (userId) {
       const p = game.players[String(userId)];
@@ -2363,6 +2364,14 @@ io.on('connection', (socket) => {
     if (!game || game.status !== 'running' || game.paused) return;
     game.paused = true;
     game.pausedAt = Date.now();
+    sendAlert({
+      game,
+      targets: Object.keys(game.players),
+      type: 'game-paused',
+      title: 'Partie en pause',
+      body: 'Le Game Master a mis la partie en pause. Arrête-toi à ta position actuelle et attends la reprise.',
+      critical: true,
+    });
     saveStore(store);
     broadcastGame(game.id);
   });
@@ -2384,6 +2393,11 @@ io.on('connection', (socket) => {
         if (d.expiresAt) d.expiresAt += pauseMs;
       }
     }
+    if (Array.isArray(game._beacons)) {
+      for (const b of game._beacons) {
+        if (b.expiresAt) b.expiresAt += pauseMs;
+      }
+    }
 
     for (const p of Object.values(game.players)) {
       if (p.zoneDeadlineAt) p.zoneDeadlineAt += pauseMs;
@@ -2398,6 +2412,14 @@ io.on('connection', (socket) => {
 
     game.paused = false;
     game.pausedAt = null;
+    sendAlert({
+      game,
+      targets: Object.keys(game.players),
+      type: 'game-resumed',
+      title: 'Reprise de la partie',
+      body: 'Le Game Master a relancé la partie. Tu peux reprendre !',
+      critical: false,
+    });
     saveStore(store);
     for (const p of Object.values(game.players)) {
       if (p.zoneTier > 0 && p.zoneDeadlineAt && !p.paused && isInPlay(p)) {
@@ -2740,6 +2762,10 @@ io.on('connection', (socket) => {
     const sender = game?.players?.[userId];
     if (!game || game.status !== 'running' || !sender || sender.gameRole !== 'hunter' || !isInPlay(sender) || sender.paused) {
       if (typeof callback === 'function') callback({ ok: false });
+      return;
+    }
+    if (game.paused) {
+      if (typeof callback === 'function') callback({ ok: false, error: 'Partie en pause.' });
       return;
     }
     const latN = Number(lat);

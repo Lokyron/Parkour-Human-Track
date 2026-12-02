@@ -28,6 +28,8 @@ const PATTERNS = {
   'zone-changed': [180, 80, 180],
   'gm-announce': [160, 80, 160, 80, 160],
   'game-start': [140, 70, 140, 70, 240],
+  'game-paused': [260, 120, 260, 120, 420],
+  'game-resumed': [140, 80, 220],
   'hunt-start': [220, 80, 220, 80, 320],
   'game-end': [260, 100, 260, 100, 400],
   'player-beacon': [100, 60, 100],
@@ -61,6 +63,15 @@ const TONES = {
   'zone-changed': [[620, 160], [740, 160]],
   'gm-announce': [[760, 140], [760, 140], [920, 180]],
   'game-start': [[520, 110], [660, 110], [880, 180]],
+  'game-paused': [
+    { freq: 780, ms: 160, gain: 0.22 },
+    { freq: 580, ms: 160, delay: 180, gain: 0.22 },
+    { freq: 420, ms: 320, delay: 360, gain: 0.24 },
+  ],
+  'game-resumed': [
+    { freq: 520, ms: 130, gain: 0.2 },
+    { freq: 780, ms: 220, delay: 150, gain: 0.22 },
+  ],
   'hunt-start': [[660, 140], [880, 140], [1040, 220]],
   'game-end': [[880, 160], [660, 160], [520, 280]],
   'player-beacon': [[980, 90], [1180, 110]],
@@ -125,8 +136,14 @@ export function unlockAudio() {
 
 function scheduleTones(tones) {
   if (!audioCtx || audioCtx.state !== 'running') return;
-  let at = audioCtx.currentTime;
-  for (const [freq, ms] of tones) {
+  const baseAt = audioCtx.currentTime;
+  let seqAt = baseAt;
+  for (const tone of tones) {
+    const isTuple = Array.isArray(tone);
+    const freq = isTuple ? tone[0] : tone.freq;
+    const ms = isTuple ? tone[1] : tone.ms;
+    const peakGain = isTuple ? 0.12 : (tone.gain ?? 0.12);
+    const at = isTuple || tone.delay == null ? seqAt : baseAt + tone.delay / 1000;
     const dur = Math.max(0.03, ms / 1000);
     const attack = Math.min(0.012, dur * 0.25);
     const releaseStart = Math.max(attack, dur - 0.02);
@@ -136,13 +153,15 @@ function scheduleTones(tones) {
     osc.frequency.value = freq;
     // Attaque et chute courtes : sans elles, le son claque.
     gain.gain.setValueAtTime(0, at);
-    gain.gain.linearRampToValueAtTime(0.12, at + attack);
-    gain.gain.setValueAtTime(0.12, at + releaseStart);
+    gain.gain.linearRampToValueAtTime(peakGain, at + attack);
+    gain.gain.setValueAtTime(peakGain, at + releaseStart);
     gain.gain.linearRampToValueAtTime(0, at + dur);
     osc.connect(gain).connect(audioCtx.destination);
     osc.start(at);
     osc.stop(at + dur);
-    at += dur + 0.05;
+    if (isTuple || tone.delay == null) {
+      seqAt = at + dur + 0.05;
+    }
   }
 }
 

@@ -1,0 +1,1360 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Parkour Human Track — QG Joueur &amp; Organisateur (Desktop)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Orbitron:wght@600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    /* =====================================================================
+       Tokens alignés sur src/index.css (Glass Slate sombre par défaut +
+       Daylight Cyber via html.theme-light)
+       ===================================================================== */
+    :root {
+      --color-deep: #151b2e;
+      --color-panel: rgba(30, 39, 66, 0.88);
+      --color-card: rgba(41, 53, 88, 0.72);
+      --color-sub: rgba(18, 21, 42, 0.82);
+      --color-cyan: #00e5ff;
+      --color-blue: #3b82f6;
+      --color-violet: #c084fc;
+      --color-magenta: #e879f9;
+      --color-danger: #ff2a5f;
+      --color-ink: #f8fafc;
+      --color-muted: #cbd5e1;
+      --color-emerald: #34d399;
+
+      --border-violet: rgba(192, 132, 252, 0.35);
+      --border-cyan: rgba(0, 229, 255, 0.35);
+      --border-danger: rgba(255, 42, 95, 0.45);
+      --border-subtle: rgba(148, 163, 184, 0.2);
+
+      --font-display: "Orbitron", system-ui, sans-serif;
+      --font-sans: "Space Grotesk", system-ui, -apple-system, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, monospace;
+    }
+
+    html.theme-light {
+      --color-deep: #eef3fa;
+      --color-panel: rgba(255, 255, 255, 0.94);
+      --color-card: #f8fafc;
+      --color-sub: #f1f5f9;
+      --color-cyan: #0284c7;
+      --color-blue: #2563eb;
+      --color-violet: #7c3aed;
+      --color-magenta: #c026d3;
+      --color-danger: #e11d48;
+      --color-ink: #0f172a;
+      --color-muted: #475569;
+      --color-emerald: #059669;
+
+      --border-violet: rgba(124, 58, 237, 0.28);
+      --border-cyan: rgba(2, 132, 199, 0.32);
+      --border-danger: rgba(225, 29, 72, 0.35);
+      --border-subtle: rgba(15, 23, 42, 0.12);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      height: 100%;
+      margin: 0;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      font-size: 13px;
+      line-height: 1.45;
+      color: var(--color-ink);
+      background:
+        radial-gradient(circle at 12% 10%, rgba(168, 85, 247, 0.16), transparent 42%),
+        radial-gradient(circle at 88% 18%, rgba(0, 229, 255, 0.14), transparent 40%),
+        radial-gradient(circle at 50% 92%, rgba(255, 42, 95, 0.12), transparent 45%),
+        var(--color-deep);
+      background-attachment: fixed;
+      padding: 14px 16px;
+      overflow-x: hidden;
+    }
+
+    html.theme-light body {
+      background:
+        radial-gradient(circle at 18% 0%, rgba(14, 165, 233, 0.14), transparent 45%),
+        radial-gradient(circle at 85% 95%, rgba(139, 92, 246, 0.12), transparent 45%),
+        var(--color-deep);
+      background-attachment: fixed;
+    }
+
+    /* Grille de fond cyber */
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(168, 85, 247, 0.045) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0, 229, 255, 0.045) 1px, transparent 1px);
+      background-size: 34px 34px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .hq-shell {
+      position: relative;
+      z-index: 1;
+      max-width: 1440px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      height: calc(100vh - 28px);
+      min-height: 660px;
+    }
+
+    .font-display { font-family: var(--font-display); letter-spacing: 0.04em; }
+    .font-tech { font-family: var(--font-mono); }
+
+    .brand-title {
+      font-family: var(--font-display);
+      font-weight: 800;
+      background: linear-gradient(90deg, var(--color-cyan), var(--color-violet), var(--color-danger));
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .panel {
+      background: var(--color-panel);
+      border: 1px solid var(--border-violet);
+      border-radius: 18px;
+      backdrop-filter: blur(12px);
+      box-shadow: 0 12px 32px rgba(4, 9, 24, 0.35);
+    }
+    html.theme-light .panel {
+      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.08);
+    }
+
+    .panel-cyan {
+      border-color: var(--border-cyan);
+      box-shadow: 0 0 28px rgba(0, 229, 255, 0.14);
+    }
+
+    .card-sub {
+      background: var(--color-card);
+      border: 1px solid rgba(168, 85, 247, 0.22);
+      border-radius: 13px;
+    }
+    html.theme-light .card-sub {
+      border-color: rgba(15, 23, 42, 0.12);
+    }
+
+    .hud-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--color-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+    }
+
+    /* =====================================================================
+       1. TOPBAR QG
+       ===================================================================== */
+    .hq-topbar {
+      padding: 12px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-shrink: 0;
+    }
+
+    .identity-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .avatar-badge {
+      width: 44px;
+      height: 44px;
+      border-radius: 13px;
+      border: 1.5px solid var(--border-cyan);
+      background: linear-gradient(135deg, rgba(0, 229, 255, 0.18), rgba(192, 132, 252, 0.22));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-display);
+      font-weight: 800;
+      font-size: 15px;
+      color: var(--color-cyan);
+      box-shadow: 0 0 16px rgba(0, 229, 255, 0.22);
+      flex-shrink: 0;
+      position: relative;
+    }
+
+    .avatar-status-dot {
+      position: absolute;
+      bottom: -2px;
+      right: -2px;
+      width: 11px;
+      height: 11px;
+      border-radius: 999px;
+      background: var(--color-emerald);
+      border: 2px solid var(--color-deep);
+    }
+
+    .identity-meta {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .identity-name {
+      margin: 0;
+      font-size: 15px;
+      line-height: 1.2;
+    }
+    .identity-role {
+      margin: 2px 0 0;
+      font-size: 12px;
+      color: var(--color-muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .telemetry-strip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .tel-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: var(--color-sub);
+      border: 1px solid var(--border-subtle);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--color-muted);
+    }
+    .tel-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--color-emerald);
+      box-shadow: 0 0 8px var(--color-emerald);
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    /* Boutons Cyber */
+    .btn-cyber {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      border: none;
+      border-radius: 11px;
+      min-height: 40px;
+      padding: 0 14px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.15s ease, box-shadow 0.2s ease, opacity 0.2s, border-color 0.2s;
+    }
+    .btn-cyber:hover:not(:disabled) { transform: translateY(-1px); }
+    .btn-cyber:active:not(:disabled) { transform: scale(0.97); }
+    .btn-cyber:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--color-cyan), var(--color-blue));
+      color: #040610;
+      box-shadow: 0 0 18px rgba(0, 229, 255, 0.3);
+    }
+    html.theme-light .btn-primary { color: #ffffff; }
+
+    .btn-admin {
+      background: linear-gradient(135deg, var(--color-violet), var(--color-magenta));
+      color: #070512;
+      box-shadow: 0 0 18px rgba(192, 132, 252, 0.28);
+    }
+    html.theme-light .btn-admin { color: #ffffff; }
+
+    .btn-danger {
+      background: linear-gradient(135deg, #e11d48, #be123c);
+      color: #ffffff;
+      box-shadow: 0 0 16px rgba(225, 29, 72, 0.35);
+    }
+
+    .btn-ghost {
+      background: var(--color-card);
+      color: var(--color-ink);
+      border: 1px solid rgba(148, 163, 184, 0.3);
+    }
+    .btn-ghost:hover:not(:disabled) { border-color: var(--color-cyan); }
+
+    /* =====================================================================
+       GRILLE PRINCIPALE QG (Gauche/Centre fluide + Droite 400px fixe)
+       ===================================================================== */
+    .hq-grid {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 1fr 400px;
+      gap: 14px;
+      align-items: stretch;
+    }
+
+    @media (max-width: 1060px) {
+      .hq-shell { height: auto; }
+      .hq-grid { grid-template-columns: 1fr; }
+    }
+
+    /* =====================================================================
+       2. COLONNE GAUCHE / CENTRALE : QG ACTIVITÉ, STATS & PARTIES
+       ===================================================================== */
+    .hq-main-col {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      min-width: 0;
+      min-height: 0;
+    }
+
+    /* Bandeau Partie en cours — Reprendre */
+    .active-banner {
+      padding: 14px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-shrink: 0;
+      position: relative;
+      overflow: hidden;
+    }
+    .active-banner::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, rgba(0, 229, 255, 0.08), transparent 55%);
+      pointer-events: none;
+    }
+    .active-banner-info {
+      min-width: 0;
+      position: relative;
+      z-index: 1;
+    }
+    .active-kicker {
+      margin: 0;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--color-cyan);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--color-cyan);
+      box-shadow: 0 0 10px var(--color-cyan);
+      animation: pulseGlow 1.8s infinite ease-in-out;
+    }
+    @keyframes pulseGlow {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.8); }
+    }
+
+    .active-title-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 5px;
+      flex-wrap: wrap;
+    }
+    .code-chip {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      color: var(--color-cyan);
+      background: rgba(0, 229, 255, 0.12);
+      border: 1px solid var(--border-cyan);
+      padding: 2px 8px;
+      border-radius: 6px;
+    }
+    .active-title {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--color-ink);
+    }
+    .active-sub {
+      margin: 4px 0 0;
+      font-size: 12px;
+      color: var(--color-muted);
+    }
+
+    /* Tableau de bord Statistiques QG */
+    .stats-panel {
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .stats-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .role-fav-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(192, 132, 252, 0.14);
+      border: 1px solid var(--border-violet);
+      font-size: 11px;
+      color: var(--color-ink);
+    }
+    .role-fav-pill strong { color: var(--color-violet); }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+    @media (max-width: 720px) {
+      .stats-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+    .stat-tile {
+      background: var(--color-sub);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .stat-tile.accent-cyan { border-color: rgba(0, 229, 255, 0.28); }
+    .stat-tile.accent-violet { border-color: rgba(192, 132, 252, 0.28); }
+    .stat-val {
+      font-family: var(--font-mono);
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--color-ink);
+      line-height: 1.1;
+    }
+    .stat-tile.accent-cyan .stat-val { color: var(--color-cyan); }
+    .stat-tile.accent-violet .stat-val { color: var(--color-violet); }
+    .stat-foot {
+      font-size: 11px;
+      color: var(--color-muted);
+    }
+
+    /* Liste des parties actives & terminées */
+    .games-panel {
+      flex: 1;
+      min-height: 0;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow: hidden;
+    }
+    .games-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+    .filter-tabs {
+      display: inline-flex;
+      gap: 4px;
+      padding: 3px;
+      border-radius: 10px;
+      background: var(--color-sub);
+      border: 1px solid var(--border-subtle);
+    }
+    .filter-tab {
+      border: none;
+      background: transparent;
+      color: var(--color-muted);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 11px;
+      border-radius: 7px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.15s, color 0.15s;
+    }
+    .filter-tab.active {
+      background: rgba(0, 229, 255, 0.18);
+      color: var(--color-cyan);
+    }
+    .filter-count {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.16);
+    }
+
+    .notice-bar {
+      font-size: 12px;
+      color: var(--color-cyan);
+      background: rgba(0, 229, 255, 0.1);
+      border: 1px solid var(--border-cyan);
+      border-radius: 11px;
+      padding: 9px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .games-list {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      padding-right: 4px;
+    }
+    .games-list::-webkit-scrollbar { width: 6px; }
+    .games-list::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.25);
+      border-radius: 999px;
+    }
+
+    .game-card {
+      transition: border-color 0.15s;
+    }
+    .game-card:hover { border-color: var(--border-cyan); }
+    .game-card.confirming { border-color: var(--border-danger); }
+
+    .game-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding-right: 10px;
+    }
+    .game-open-btn {
+      flex: 1;
+      min-width: 0;
+      border: none;
+      background: transparent;
+      color: inherit;
+      font-family: inherit;
+      text-align: left;
+      padding: 11px 10px 11px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      cursor: pointer;
+    }
+    .game-title-line {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+    .game-name {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--color-ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .game-meta {
+      margin: 6px 0 0;
+      font-size: 12px;
+      color: var(--color-muted);
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .badge-cyan { background: rgba(0, 229, 255, 0.14); color: var(--color-cyan); border: 1px solid var(--border-cyan); }
+    .badge-violet { background: rgba(168, 85, 247, 0.16); color: var(--color-violet); border: 1px solid var(--border-violet); }
+    .badge-muted { background: rgba(148, 163, 184, 0.12); color: var(--color-muted); border: 1px solid rgba(148, 163, 184, 0.25); }
+
+    .btn-icon-trash {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      border: none;
+      background: transparent;
+      color: var(--color-muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background 0.15s, color 0.15s;
+    }
+    .btn-icon-trash:hover:not(:disabled) {
+      color: var(--color-danger);
+      background: rgba(255, 42, 95, 0.12);
+    }
+    .btn-icon-trash:disabled {
+      opacity: 0.3;
+      cursor: not-allowed;
+    }
+
+    .delete-confirm-box {
+      border-top: 1px solid var(--border-danger);
+      background: rgba(255, 42, 95, 0.09);
+      padding: 11px 14px;
+      border-radius: 0 0 12px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .delete-confirm-box p {
+      margin: 0;
+      font-size: 12px;
+      color: var(--color-danger);
+    }
+    .delete-confirm-actions {
+      display: flex;
+      gap: 8px;
+    }
+    .delete-confirm-actions .btn-cyber {
+      flex: 1;
+      min-height: 38px;
+    }
+
+    /* =====================================================================
+       3. COLONNE DROITE : CONSOLE D'OPÉRATIONS (400px fixe)
+       ===================================================================== */
+    .console-col {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .console-header {
+      padding: 14px 16px 12px;
+      border-bottom: 1px solid var(--border-subtle);
+      background: var(--color-sub);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .console-title-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .console-title-row h2 {
+      margin: 0;
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--color-violet);
+    }
+    .status-pill {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(0, 229, 255, 0.14);
+      border: 1px solid var(--border-cyan);
+      color: var(--color-cyan);
+    }
+
+    /* Onglets segmentés type GmDesktop */
+    .console-tabs {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+      background: var(--color-deep);
+      padding: 4px;
+      border-radius: 12px;
+      border: 1px solid var(--border-subtle);
+    }
+    .ctab {
+      min-height: 36px;
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--color-muted);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: background 0.15s, color 0.15s;
+    }
+    .ctab.active {
+      background: rgba(0, 229, 255, 0.18);
+      color: var(--color-cyan);
+    }
+
+    .console-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .tab-pane {
+      display: none;
+      flex-direction: column;
+      gap: 14px;
+      flex: 1;
+    }
+    .tab-pane.active { display: flex; }
+
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .neon-input {
+      width: 100%;
+      min-height: 42px;
+      background: rgba(15, 20, 38, 0.9);
+      border: 1px solid rgba(148, 163, 184, 0.32);
+      border-radius: 11px;
+      padding: 9px 12px;
+      color: var(--color-ink);
+      font-family: inherit;
+      font-size: 13px;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    html.theme-light .neon-input {
+      background: #ffffff;
+      border-color: rgba(15, 23, 42, 0.2);
+    }
+    .neon-input::placeholder { color: var(--color-muted); opacity: 0.75; }
+    .neon-input:focus {
+      border-color: var(--color-cyan);
+      box-shadow: 0 0 12px rgba(0, 229, 255, 0.25);
+    }
+
+    /* Presets */
+    .preset-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .preset-card {
+      width: 100%;
+      text-align: left;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: var(--color-card);
+      border: 1px solid rgba(168, 85, 247, 0.22);
+      color: var(--color-ink);
+      font-family: inherit;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+    }
+    .preset-card:hover { border-color: rgba(192, 132, 252, 0.5); }
+    .preset-card.selected {
+      border-color: var(--color-cyan);
+      background: rgba(0, 229, 255, 0.1);
+      box-shadow: 0 0 14px rgba(0, 229, 255, 0.16);
+    }
+    .preset-title {
+      display: block;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .preset-card.selected .preset-title { color: var(--color-cyan); }
+    .preset-hint {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--color-muted);
+    }
+
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--color-ink);
+      cursor: pointer;
+      padding: 8px 10px;
+      border-radius: 11px;
+      background: var(--color-sub);
+      border: 1px solid var(--border-subtle);
+    }
+    .checkbox-row input {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--color-violet);
+      cursor: pointer;
+    }
+
+    .lobby-note {
+      font-size: 11px;
+      color: var(--color-muted);
+      padding: 10px 12px;
+      border-radius: 11px;
+      background: var(--color-card);
+      border: 1px solid var(--border-subtle);
+      margin: 0;
+    }
+
+    .console-footer {
+      padding: 12px 16px;
+      border-top: 1px solid var(--border-subtle);
+      background: rgba(0, 229, 255, 0.04);
+      flex-shrink: 0;
+    }
+
+    .join-row {
+      display: flex;
+      gap: 8px;
+    }
+    .qr-card {
+      padding: 14px;
+      border-radius: 13px;
+      border: 1px dashed var(--border-cyan);
+      background: rgba(0, 229, 255, 0.05);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div class="hq-shell">
+    <!-- ================================================================
+         1. TOPBAR QG
+         ================================================================ -->
+    <header class="panel hq-topbar">
+      <div class="identity-group">
+        <div class="avatar-badge" title="Avatar cyber — Runner">
+          TR
+          <span class="avatar-status-dot" title="En ligne"></span>
+        </div>
+        <div class="identity-meta">
+          <h1 class="brand-title identity-name">TheoRunner</h1>
+          <p class="identity-role">
+            <span>Compte joueur / organisateur</span>
+            <span class="telemetry-strip">
+              <span class="tel-pill"><span class="tel-dot"></span>Réseau OK</span>
+              <span class="tel-pill"><span class="tel-dot"></span>GPS Prêt</span>
+            </span>
+          </p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button type="button" id="themeToggleBtn" class="btn-cyber btn-ghost" title="Basculer Sombre / Clair">
+          ☀️ Clair
+        </button>
+        <button type="button" class="btn-cyber btn-ghost" onclick="showNotice('Ouverture de « Mon compte » (avatar, mot de passe, stats détaillées).')">
+          👤 Mon compte
+        </button>
+        <button type="button" class="btn-cyber btn-admin" onclick="showNotice('Ouverture du « Dashboard Admin » (gestion des comptes & rôles).')">
+          🛡️ Dashboard Admin
+        </button>
+        <button type="button" class="btn-cyber btn-ghost" onclick="showNotice('Déconnexion de la session QG.')">
+          🚪 Déconnexion
+        </button>
+      </div>
+    </header>
+
+    <!-- ================================================================
+         GRILLE QG DESKTOP
+         ================================================================ -->
+    <main class="hq-grid">
+      <!-- ==============================================================
+           2. COLONNE GAUCHE / CENTRALE : ACTIVITÉ, STATS & PARTIES
+           ============================================================== -->
+      <section class="hq-main-col">
+        <!-- Bandeau Partie en cours — Reprendre -->
+        <div class="panel panel-cyan active-banner" id="activeBanner">
+          <div class="active-banner-info">
+            <p class="active-kicker">
+              <span class="pulse-dot"></span>
+              Partie en cours — Reprendre
+            </p>
+            <div class="active-title-row">
+              <span class="code-chip">A7K9M2</span>
+              <h2 class="active-title">Atelier Parkour — Promenade du Peyrou</h2>
+            </div>
+            <p class="active-sub">
+              En cours • <strong class="font-tech">8 joueur(s)</strong> • Ping toutes les 3 min • 18:42 restantes
+            </p>
+          </div>
+          <button
+            type="button"
+            class="btn-cyber btn-primary"
+            style="min-height:44px; padding:0 20px; font-size:13px; flex-shrink:0; position:relative; z-index:1;"
+            onclick="showNotice('Reprise immédiate de la partie A7K9M2 sur la carte tactique.')"
+          >
+            ▶ Reprendre
+          </button>
+        </div>
+
+        <!-- Tableau de bord Statistiques du compte (QG) -->
+        <section class="panel stats-panel" aria-label="Statistiques du compte">
+          <div class="stats-header">
+            <span class="hud-label">Statistiques du compte — QG</span>
+            <span class="role-fav-pill">
+              Rôle favori : <strong>Chasseur</strong> • 64% captures • 2 extractions
+            </span>
+          </div>
+          <div class="stats-grid">
+            <div class="stat-tile accent-cyan">
+              <span class="hud-label">Parties jouées</span>
+              <span class="stat-val">18</span>
+              <span class="stat-foot">11 Chasseur • 7 Chassé</span>
+            </div>
+            <div class="stat-tile accent-violet">
+              <span class="hud-label">Victoires</span>
+              <span class="stat-val">12</span>
+              <span class="stat-foot">67% de réussite</span>
+            </div>
+            <div class="stat-tile">
+              <span class="hud-label">Captures</span>
+              <span class="stat-val">23</span>
+              <span class="stat-foot">Record : 4 en 1 partie</span>
+            </div>
+            <div class="stat-tile">
+              <span class="hud-label">Distance parcourue</span>
+              <span class="stat-val">48.6 km</span>
+              <span class="stat-foot">Moy. 2.7 km / partie</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Liste des parties actives & terminées -->
+        <section class="panel games-panel" aria-label="Parties actives et récentes">
+          <div class="games-header">
+            <span class="hud-label">Parties actives &amp; terminées</span>
+            <div class="filter-tabs" role="tablist" aria-label="Filtrer les parties">
+              <button type="button" class="filter-tab active" data-filter="all">
+                Toutes <span class="filter-count" id="countAll">4</span>
+              </button>
+              <button type="button" class="filter-tab" data-filter="active">
+                En cours <span class="filter-count" id="countActive">2</span>
+              </button>
+              <button type="button" class="filter-tab" data-filter="finished">
+                Terminées <span class="filter-count" id="countFinished">2</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="noticeBar" class="notice-bar" style="display:none;" role="status">
+            <span id="noticeText"></span>
+            <button type="button" onclick="hideNotice()" style="background:none;border:none;color:inherit;cursor:pointer;font-weight:700;">✕</button>
+          </div>
+
+          <div class="games-list" id="gamesList"></div>
+        </section>
+      </section>
+
+      <!-- ==============================================================
+           3. COLONNE DROITE : CONSOLE D'OPÉRATIONS (400px fixe)
+           ============================================================== -->
+      <aside class="panel console-col" aria-label="Console d'opérations">
+        <div class="console-header">
+          <div class="console-title-row">
+            <h2 class="font-display">Console d’opérations</h2>
+            <span class="status-pill">ORGANISATEUR</span>
+          </div>
+          <div class="console-tabs" role="tablist">
+            <button type="button" class="ctab active" data-ctab="create">＋ Créer une partie</button>
+            <button type="button" class="ctab" data-ctab="join">⇢ Rejoindre</button>
+          </div>
+        </div>
+
+        <div class="console-body">
+          <!-- ONGLET 1 : CRÉER UNE PARTIE -->
+          <div class="tab-pane active" id="pane-create">
+            <div class="field-group">
+              <label for="gameNameInput" class="hud-label">Nom de la session</label>
+              <input
+                id="gameNameInput"
+                type="text"
+                class="neon-input"
+                placeholder="Ex: Atelier Parkour - Promenade du Peyrou"
+              />
+            </div>
+
+            <div class="field-group">
+              <span class="hud-label">Format de partie (Preset)</span>
+              <div class="preset-stack" role="group" aria-label="Format de partie">
+                <button type="button" class="preset-card" data-preset="sprint" aria-pressed="false">
+                  <div>
+                    <span class="preset-title">Sprint 15 min</span>
+                    <span class="preset-hint">15 min • Ping 2 min • Rayon 50 m</span>
+                  </div>
+                  <span class="badge badge-muted">Rapide</span>
+                </button>
+                <button type="button" class="preset-card selected" data-preset="urbain" aria-pressed="true">
+                  <div>
+                    <span class="preset-title">Urbain 30 min</span>
+                    <span class="preset-hint">30 min • Ping 3 min • Rayon 50 m</span>
+                  </div>
+                  <span class="badge badge-cyan">Recommandé</span>
+                </button>
+                <button type="button" class="preset-card" data-preset="endurance" aria-pressed="false">
+                  <div>
+                    <span class="preset-title">Endurance 60 min</span>
+                    <span class="preset-hint">60 min • Ping 5 min • Rayon 75 m</span>
+                  </div>
+                  <span class="badge badge-violet">Longue</span>
+                </button>
+              </div>
+            </div>
+
+            <label class="checkbox-row" for="organizerPlaysChk">
+              <input id="organizerPlaysChk" type="checkbox" checked />
+              <span>Je joue aussi (sinon je reste Game Master sur la carte)</span>
+            </label>
+
+            <p class="lobby-note">
+              Le périmètre sur carte, le nombre de chassés et les options avancées se règlent ensuite directement dans le lobby.
+            </p>
+          </div>
+
+          <!-- ONGLET 2 : REJOINDRE -->
+          <div class="tab-pane" id="pane-join">
+            <div class="field-group">
+              <label for="joinCodeInput" class="hud-label">Code de la partie</label>
+              <div class="join-row">
+                <input
+                  id="joinCodeInput"
+                  type="text"
+                  maxlength="8"
+                  autocomplete="off"
+                  class="neon-input font-tech"
+                  style="text-transform:uppercase; letter-spacing:0.12em;"
+                  placeholder="Ex : A7K9M2"
+                />
+                <button type="button" id="joinSubmitBtn" class="btn-cyber btn-primary" disabled>
+                  Rejoindre
+                </button>
+              </div>
+            </div>
+
+            <div class="qr-card">
+              <div style="font-size:26px; line-height:1;">📷</div>
+              <div>
+                <strong style="display:block; font-size:13px;">Scanner un QR Code d’invitation</strong>
+                <span style="font-size:11px; color:var(--color-muted);">
+                  Rejoins instantanément le lobby affiché sur l’écran de l’organisateur.
+                </span>
+              </div>
+              <button
+                type="button"
+                class="btn-cyber btn-ghost"
+                style="width:100%;"
+                onclick="showNotice('Ouverture du scanner QR Code caméra…')"
+              >
+                Scanner un QR Code
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- CTA épinglé en bas de la console (onglet Créer) -->
+        <div class="console-footer" id="createFooter">
+          <button
+            type="button"
+            id="createGameBtn"
+            class="btn-cyber btn-admin"
+            style="width:100%; min-height:44px; font-size:13px;"
+          >
+            ＋ Créer la partie
+          </button>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script>
+    // Données de démonstration réalistes
+    let games = [
+      {
+        id: 'A7K9M2',
+        name: 'Atelier Parkour — Promenade du Peyrou',
+        status: 'running',
+        playerCount: 8,
+        durationMin: 30,
+        pingMin: 3,
+        canDelete: true,
+      },
+      {
+        id: 'K4P8Z1',
+        name: 'Session Nocturne — Antigone',
+        status: 'lobby',
+        playerCount: 4,
+        durationMin: 15,
+        pingMin: 2,
+        canDelete: true,
+      },
+      {
+        id: 'M9X2R5',
+        name: 'Endurance Parc Montcalm',
+        status: 'finished',
+        playerCount: 10,
+        durationMin: 60,
+        pingMin: 5,
+        canDelete: true,
+      },
+      {
+        id: 'B3T7W9',
+        name: 'Sprint Écusson — Entraînement',
+        status: 'finished',
+        playerCount: 6,
+        durationMin: 15,
+        pingMin: 2,
+        canDelete: true,
+      },
+    ];
+
+    let activeFilter = 'all';
+    let confirmDeleteId = null;
+
+    const gamesListEl = document.getElementById('gamesList');
+    const noticeBar = document.getElementById('noticeBar');
+    const noticeText = document.getElementById('noticeText');
+
+    function showNotice(msg) {
+      noticeText.textContent = msg;
+      noticeBar.style.display = 'flex';
+    }
+    function hideNotice() {
+      noticeBar.style.display = 'none';
+    }
+
+    function renderGames() {
+      const countAll = games.length;
+      const countActive = games.filter(g => g.status === 'running' || g.status === 'lobby').length;
+      const countFinished = games.filter(g => g.status === 'finished').length;
+
+      document.getElementById('countAll').textContent = countAll;
+      document.getElementById('countActive').textContent = countActive;
+      document.getElementById('countFinished').textContent = countFinished;
+
+      const filtered = games.filter(g => {
+        if (activeFilter === 'active') return g.status === 'running' || g.status === 'lobby';
+        if (activeFilter === 'finished') return g.status === 'finished';
+        return true;
+      });
+
+      if (filtered.length === 0) {
+        gamesListEl.innerHTML = '<div class="card-sub" style="padding:18px; text-align:center; color:var(--color-muted);">Aucune partie dans cette catégorie.</div>';
+        return;
+      }
+
+      gamesListEl.innerHTML = filtered.map(g => {
+        const running = g.status === 'running';
+        const confirming = confirmDeleteId === g.id;
+        const badgeClass = running ? 'badge-violet' : g.status === 'finished' ? 'badge-muted' : 'badge-cyan';
+        const badgeLabel = running ? 'En cours' : g.status === 'finished' ? 'Terminée' : 'En attente';
+        const actionHint = g.status === 'finished' ? 'Revoir le tracé →' : 'Ouvrir →';
+
+        return `
+          <div class="card-sub game-card ${confirming ? 'confirming' : ''}">
+            <div class="game-row">
+              <button
+                type="button"
+                class="game-open-btn"
+                onclick="openGame('${g.id}', '${g.status}', '${g.name.replace(/'/g, "\\'")}')"
+              >
+                <div style="min-width:0;">
+                  <div class="game-title-line">
+                    <span class="code-chip">${g.id}</span>
+                    <span class="game-name">${g.name}</span>
+                  </div>
+                  <p class="game-meta">
+                    <span class="badge ${badgeClass}">${badgeLabel}</span>
+                    <span class="font-tech" style="color:var(--color-ink);">${g.playerCount} joueur(s)</span>
+                    <span>• ${g.durationMin} min • Ping ${g.pingMin} min</span>
+                  </p>
+                </div>
+                <span style="font-size:12px; font-weight:700; color:var(--color-cyan); flex-shrink:0;">
+                  ${actionHint}
+                </span>
+              </button>
+
+              ${g.canDelete ? `
+                <button
+                  type="button"
+                  class="btn-icon-trash"
+                  ${running || confirming ? 'disabled' : ''}
+                  title="${running ? 'Termine la partie avant de la supprimer' : 'Supprimer la partie'}"
+                  aria-label="Supprimer la partie ${g.name}"
+                  onclick="askDelete('${g.id}')"
+                >
+                  🗑️
+                </button>
+              ` : ''}
+            </div>
+
+            ${confirming ? `
+              <div class="delete-confirm-box">
+                <p>
+                  <strong>${g.name}</strong> et son tracé GPS seront définitivement supprimés.
+                  Cette action est irréversible.
+                </p>
+                <div class="delete-confirm-actions">
+                  <button type="button" class="btn-cyber btn-ghost" onclick="cancelDelete()">Annuler</button>
+                  <button type="button" class="btn-cyber btn-danger" onclick="confirmDelete('${g.id}')">Supprimer définitivement</button>
+                </div>
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
+    function openGame(id, status, name) {
+      if (status === 'finished') {
+        showNotice(`Réouverture de « ${name} » (${id}) : affichage du tracé GPS et des statistiques sur la carte.`);
+      } else {
+        showNotice(`Connexion à la partie « ${name} » (${id}).`);
+      }
+    }
+
+    function askDelete(id) {
+      confirmDeleteId = id;
+      renderGames();
+    }
+    function cancelDelete() {
+      confirmDeleteId = null;
+      renderGames();
+    }
+    function confirmDelete(id) {
+      const target = games.find(g => g.id === id);
+      games = games.filter(g => g.id !== id);
+      confirmDeleteId = null;
+      renderGames();
+      if (target) showNotice(`Partie « ${target.name} » supprimée.`);
+    }
+
+    // Filtres parties
+    document.querySelectorAll('.filter-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.filter-tab').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        activeFilter = btn.dataset.filter;
+        confirmDeleteId = null;
+        renderGames();
+      });
+    });
+
+    // Onglets Console d'opérations (Créer / Rejoindre)
+    const ctabs = document.querySelectorAll('.ctab');
+    const panes = document.querySelectorAll('.tab-pane');
+    const createFooter = document.getElementById('createFooter');
+
+    ctabs.forEach(tab => {
+      tab.addEventListener('click', () => {
+        const target = tab.dataset.ctab;
+        ctabs.forEach(t => t.classList.toggle('active', t === tab));
+        panes.forEach(p => p.classList.toggle('active', p.id === 'pane-' + target));
+        createFooter.style.display = target === 'create' ? 'block' : 'none';
+      });
+    });
+
+    // Sélection des presets
+    let selectedPreset = 'Urbain 30 min';
+    document.querySelectorAll('.preset-card').forEach(card => {
+      card.addEventListener('click', () => {
+        document.querySelectorAll('.preset-card').forEach(c => {
+          c.classList.remove('selected');
+          c.setAttribute('aria-pressed', 'false');
+        });
+        card.classList.add('selected');
+        card.setAttribute('aria-pressed', 'true');
+        selectedPreset = card.querySelector('.preset-title').textContent;
+      });
+    });
+
+    // Création de partie (démo)
+    document.getElementById('createGameBtn').addEventListener('click', () => {
+      const nameVal = document.getElementById('gameNameInput').value.trim() || 'Nouvelle session QG';
+      const plays = document.getElementById('organizerPlaysChk').checked;
+      showNotice(`Création de « ${nameVal} » (${selectedPreset}, ${plays ? 'Organisateur joueur' : 'Game Master carte'})…`);
+    });
+
+    // Rejoindre par code
+    const joinInput = document.getElementById('joinCodeInput');
+    const joinBtn = document.getElementById('joinSubmitBtn');
+    joinInput.addEventListener('input', () => {
+      joinInput.value = joinInput.value.toUpperCase();
+      joinBtn.disabled = !joinInput.value.trim();
+    });
+    joinBtn.addEventListener('click', () => {
+      const code = joinInput.value.trim().toUpperCase();
+      if (code) showNotice(`Tentative de connexion au lobby ${code}…`);
+    });
+
+    // Bascule thème Sombre (Glass Slate) / Clair (Daylight Cyber)
+    const themeBtn = document.getElementById('themeToggleBtn');
+    themeBtn.addEventListener('click', () => {
+      const isLight = document.documentElement.classList.toggle('theme-light');
+      themeBtn.textContent = isLight ? '🌙 Sombre' : '☀️ Clair';
+    });
+
+    renderGames();
+  </script>
+</body>
+</html>
