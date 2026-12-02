@@ -477,6 +477,19 @@ export function useGmGame({ gameId, user, onLeave }) {
       },
       delegateGm: (targetUserId) => emit('game:delegateGm', { targetUserId }),
       removePlayer: (targetUserId) => emit('game:removePlayer', { targetUserId }),
+      deleteGame: async () => {
+        try {
+          const res = await fetch(`/api/games/${encodeURIComponent(gameId)}`, { method: 'DELETE' });
+          if (!res.ok) {
+            const d = await res.json().catch(() => null);
+            setError(d?.error || 'Impossible de supprimer la partie.');
+            return;
+          }
+          onLeaveRef.current?.();
+        } catch {
+          setError('Erreur réseau lors de la suppression.');
+        }
+      },
     },
   };
 }

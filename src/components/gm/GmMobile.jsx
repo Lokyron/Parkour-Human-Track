@@ -898,6 +898,21 @@ export default function GmMobile({
                 if (mode) setTab('map');
               }}
             />
+
+            {game.status !== 'running' && (
+              <div className="card-sub p-3 space-y-2.5 border border-danger/35">
+                <h3 className="text-[11px] font-bold uppercase tracking-wider text-rose-300">
+                  Zone critique
+                </h3>
+                <ConfirmButton
+                  onConfirm={actions.deleteGame}
+                  confirmLabel="Confirmer la suppression ?"
+                  className="btn-cyber btn-danger w-full text-xs"
+                >
+                  Supprimer la partie
+                </ConfirmButton>
+              </div>
+            )}
           </div>
         )}
       </main>

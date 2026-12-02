@@ -665,23 +665,38 @@ export default function GmDesktop({
             {consoleTab === 'pilot' && (
               <div role="tabpanel" className={`flex flex-col gap-3 flex-1 min-w-0 ${tabSlideClass}`}>
                 {game.status === 'lobby' && (
-                  <div className="card-sub p-3 space-y-2 min-w-0">
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-semibold text-ink">En attente de lancement</span>
-                      <span className="font-tech text-cyan font-bold shrink-0">
-                        {connectedCount} connecté(s)
-                      </span>
+                  <>
+                    <div className="card-sub p-3 space-y-2 min-w-0">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-ink">En attente de lancement</span>
+                        <span className="font-tech text-cyan font-bold shrink-0">
+                          {connectedCount} connecté(s)
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-muted">
+                        {game.zone
+                          ? `Terrain prêt (rayon ${Math.round(game.zone.radiusMeters)} m).`
+                          : 'Place le centre du terrain sur la carte avant de lancer.'}
+                      </p>
+                      <p className="text-[11px] text-muted">
+                        Ajuste les paramètres dans <strong className="text-ink">Réglages</strong> puis appuie sur{' '}
+                        <strong className="text-cyan">Lancer la partie</strong> ci-dessus.
+                      </p>
                     </div>
-                    <p className="text-[11px] text-muted">
-                      {game.zone
-                        ? `Terrain prêt (rayon ${Math.round(game.zone.radiusMeters)} m).`
-                        : 'Place le centre du terrain sur la carte avant de lancer.'}
-                    </p>
-                    <p className="text-[11px] text-muted">
-                      Ajuste les paramètres dans <strong className="text-ink">Réglages</strong> puis appuie sur{' '}
-                      <strong className="text-cyan">Lancer la partie</strong> ci-dessus.
-                    </p>
-                  </div>
+
+                    <div className="card-sub p-3 space-y-2.5 border border-danger/35 mt-auto min-w-0">
+                      <h3 className="text-[11px] font-bold uppercase tracking-wider text-rose-300">
+                        Zone critique
+                      </h3>
+                      <ConfirmButton
+                        onConfirm={actions.deleteGame}
+                        confirmLabel="Confirmer la suppression ?"
+                        className="btn-cyber btn-danger w-full text-xs"
+                      >
+                        Supprimer la partie
+                      </ConfirmButton>
+                    </div>
+                  </>
                 )}
 
                 {game.status === 'running' && (
@@ -894,6 +909,20 @@ export default function GmDesktop({
                   pickMode={pickMode}
                   setPickMode={setPickMode}
                 />
+                {game.status !== 'running' && (
+                  <div className="card-sub p-3 space-y-2.5 border border-danger/35 min-w-0">
+                    <h3 className="text-[11px] font-bold uppercase tracking-wider text-rose-300">
+                      Zone critique
+                    </h3>
+                    <ConfirmButton
+                      onConfirm={actions.deleteGame}
+                      confirmLabel="Confirmer la suppression ?"
+                      className="btn-cyber btn-danger w-full text-xs"
+                    >
+                      Supprimer la partie
+                    </ConfirmButton>
+                  </div>
+                )}
               </div>
             )}
 

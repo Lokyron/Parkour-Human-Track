@@ -34,6 +34,7 @@ import {
   Skull,
   Sparkles,
   Timer,
+  Trash2,
   Trophy,
   Users,
   Video,
@@ -703,6 +704,8 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
   const [copied, setCopied] = useState(false);
   const [showInvite, setShowInvite] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const [confirmDeleteGame, setConfirmDeleteGame] = useState(false);
+  const [deletingGame, setDeletingGame] = useState(false);
   const [lifeHitAt, setLifeHitAt] = useState(0);
   const [damageFlash, setDamageFlash] = useState(false);
   const [hudShake, setHudShake] = useState(false);
@@ -1526,6 +1529,33 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
 
   function updateSettings(patch) {
     socket?.emit('game:updateSettings', { gameId, settings: patch });
+  }
+
+  async function handleDeleteGame() {
+    if (deletingGame) return;
+    setDeletingGame(true);
+    try {
+      const res = await fetch(`/api/games/${encodeURIComponent(gameId)}`, { method: 'DELETE' });
+      let data = {};
+      try {
+        data = await res.json();
+      } catch {
+        data = {};
+      }
+      if (!res.ok) {
+        throw new Error(data.error || 'Suppression impossible.');
+      }
+      onLeave?.();
+    } catch (err) {
+      setNotice({
+        tone: 'error',
+        text:
+          err instanceof TypeError
+            ? 'Connexion au serveur impossible. Réessaie dans un instant.'
+            : err.message,
+      });
+      setDeletingGame(false);
+    }
   }
 
   function handleSetZone(zone, pendingRadius) {
@@ -2589,6 +2619,50 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm }) {
                   >
                     Je joue
                   </button>
+                </div>
+              )}
+
+              {isOrganizer && game.status !== 'running' && (
+                <div className="card-sub p-3 space-y-2.5">
+                  {!confirmDeleteGame ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs text-muted">
+                        Supprimer définitivement cette partie et son historique.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteGame(true)}
+                        className="btn-cyber btn-ghost text-danger hover:bg-danger/10 min-h-[44px] px-3 text-xs inline-flex items-center gap-1.5"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Supprimer la partie
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5 animate-slide-down">
+                      <p className="text-xs text-danger">
+                        Cette partie et son tracé GPS seront définitivement supprimés. Cette action est irréversible.
+                      </p>
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteGame(false)}
+                          disabled={deletingGame}
+                          className="btn-cyber btn-ghost min-h-[44px] px-3 text-xs"
+                        >
+                          Annuler
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleDeleteGame}
+                          disabled={deletingGame}
+                          className="btn-cyber btn-danger min-h-[44px] px-3 text-xs"
+                        >
+                          {deletingGame ? 'Suppression...' : 'Supprimer définitivement'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
