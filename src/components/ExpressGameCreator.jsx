@@ -8,6 +8,7 @@ export const EXPRESS_PRESETS = [
   {
     id: 'parc',
     label: 'Parc (15 min)',
+    shortLabel: 'Parc 15m',
     badge: 'Rapide',
     hint: '15 min • Classique • Terrain compact',
     icon: Trees,
@@ -16,6 +17,7 @@ export const EXPRESS_PRESETS = [
   {
     id: 'quartier',
     label: 'Quartier (30 min)',
+    shortLabel: 'Quartier 30m',
     badge: 'Classique',
     hint: '30 min • Classique • Poursuite urbaine',
     icon: MapPin,
@@ -24,6 +26,7 @@ export const EXPRESS_PRESETS = [
   {
     id: 'zombie',
     label: 'Zombie Express (20 min)',
+    shortLabel: 'Zombie 20m',
     badge: 'Contamination',
     hint: '20 min • Les capturés chassent',
     icon: Skull,
@@ -121,6 +124,48 @@ const ACCENT_BADGE = {
   violet: 'badge-violet',
   danger: 'badge-danger',
 };
+
+const PILL_ACTIVE = {
+  cyan: 'bg-cyan/15 text-cyan border-cyan/45 shadow-[0_0_12px_rgba(0,229,255,0.18)]',
+  violet: 'bg-violet/15 text-violet border-violet/45 shadow-[0_0_12px_rgba(192,132,252,0.18)]',
+  danger: 'bg-danger/15 text-danger border-danger/45 shadow-[0_0_12px_rgba(255,42,95,0.18)]',
+};
+
+/**
+ * Sélecteur compact en pilules segmentées pour le lanceur rapide du dashboard.
+ */
+export function ExpressPresetPills({ value, onChange, disabled = false }) {
+  return (
+    <div
+      role="group"
+      aria-label="Format Partie Express"
+      className="grid grid-cols-3 sm:inline-flex items-center gap-1 p-1 rounded-xl bg-deep/75 border border-slate-400/20"
+    >
+      {EXPRESS_PRESETS.map((preset) => {
+        const Icon = preset.icon;
+        const selected = value === preset.id;
+        return (
+          <button
+            key={preset.id}
+            type="button"
+            disabled={disabled}
+            aria-pressed={selected}
+            title={preset.hint}
+            onClick={() => onChange(preset.id)}
+            className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-2.5 py-1.5 min-h-[34px] rounded-lg border text-[11px] sm:text-xs font-semibold whitespace-nowrap transition cursor-pointer disabled:opacity-60 ${
+              selected
+                ? PILL_ACTIVE[preset.accent]
+                : 'border-transparent text-muted hover:text-ink hover:bg-card/60'
+            }`}
+          >
+            <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>{preset.shortLabel}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export function ExpressPresetGrid({ value, onChange, disabled = false }) {
   return (

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ScanButton } from './QrScanner.jsx';
 import { AvatarBadge } from './AvatarBadge.jsx';
-import { ExpressPresetGrid, createExpressGame } from './ExpressGameCreator.jsx';
+import { ExpressPresetPills, createExpressGame } from './ExpressGameCreator.jsx';
 import MobileBottomNav from './MobileBottomNav.jsx';
 import { getThemePreference, resolveTheme, setThemePreference } from '../theme.js';
 import {
@@ -17,12 +17,265 @@ import {
   Moon,
   Camera,
   Zap,
+  Award,
+  Gamepad2,
+  Trophy,
+  Crosshair,
+  Route,
+  Eye,
+  Flag,
 } from 'lucide-react';
 
 function formatDistance(meters) {
   const m = Math.round(Number(meters) || 0);
   if (m >= 1000) return `${(m / 1000).toFixed(1)} km`;
   return `${m} m`;
+}
+
+/**
+ * Calcule le rang et le style du badge joueur selon son historique.
+ */
+function getPlayerRank(stats) {
+  const totalGames = Number(stats?.totalGames) || 0;
+  const wins = Number(stats?.wins) || 0;
+  if (totalGames >= 25 || wins >= 10) {
+    return {
+      label: 'Élite',
+      tier: 'Niv. 4',
+      badgeClass: 'bg-amber-500/15 border-amber-400/45 text-amber-300 shadow-[0_0_16px_rgba(245,158,11,0.16)]',
+      iconClass: 'text-amber-400',
+    };
+  }
+  if (totalGames >= 10) {
+    return {
+      label: 'Traqueur',
+      tier: 'Niv. 3',
+      badgeClass: 'bg-violet/15 border-violet/45 text-violet shadow-[0_0_14px_rgba(192,132,252,0.16)]',
+      iconClass: 'text-violet',
+    };
+  }
+  if (totalGames >= 3) {
+    return {
+      label: 'Pisteur',
+      tier: 'Niv. 2',
+      badgeClass: 'bg-cyan/15 border-cyan/40 text-cyan shadow-[0_0_14px_rgba(0,229,255,0.14)]',
+      iconClass: 'text-cyan',
+    };
+  }
+  return {
+    label: 'Recrue',
+    tier: 'Niv. 1',
+    badgeClass: 'bg-slate-400/12 border-slate-400/30 text-ink',
+    iconClass: 'text-muted',
+  };
+}
+
+/**
+ * Retourne un sous-label motivant adapté à la distance totale parcourue.
+ */
+function getDistanceHint(meters) {
+  const m = Math.round(Number(meters) || 0);
+  if (m <= 0) return 'Prêt pour le terrain';
+  if (m < 2000) return 'Échauffement actif';
+  if (m < 10000) return 'Foulée de pisteur';
+  if (m < 25000) return 'Endurance urbaine';
+  return 'Infatigable sur zone';
+}
+
+const ROLE_STAT_ITEMS = [
+  {
+    key: 'asHunter',
+    label: 'Chasseur',
+    icon: Crosshair,
+    pillClass: 'bg-cyan/10 border-cyan/30',
+    iconClass: 'text-cyan',
+    valClass: 'text-cyan',
+  },
+  {
+    key: 'asHunted',
+    label: 'Chassé',
+    icon: Eye,
+    pillClass: 'bg-violet/15 border-violet/35',
+    iconClass: 'text-violet',
+    valClass: 'text-violet',
+  },
+  {
+    key: 'extractions',
+    label: 'Extractions',
+    icon: Flag,
+    pillClass: 'bg-emerald-500/10 border-emerald-400/30',
+    iconClass: 'text-emerald-400',
+    valClass: 'text-emerald-400',
+  },
+];
+
+/**
+ * Carte joueur moderne affichant rang dynamique, rôles et 4 KPI enrichis.
+ */
+function AccountStatsCard({ stats, visibleClass }) {
+  const totalGames = Number(stats.totalGames) || 0;
+  const wins = Number(stats.wins) || 0;
+  const captures = Number(stats.captures) || 0;
+  const distanceMeters = Number(stats.distanceMeters) || 0;
+  const winRate = totalGames > 0 ? Math.min(100, Math.round((wins / totalGames) * 100)) : 0;
+  const capturesAvg = totalGames > 0 ? (captures / totalGames).toFixed(1) : null;
+  const rank = getPlayerRank(stats);
+
+  return (
+    <section
+      className={`${visibleClass} panel relative overflow-hidden p-4 sm:p-5 space-y-4 animate-fade-in`}
+      aria-label="Statistiques du compte"
+    >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-cyan/8 via-violet/5 to-transparent"
+      />
+
+      <div className="relative flex items-center justify-between gap-3 flex-wrap">
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <span className="hud-label font-semibold">Statistiques du compte — QG</span>
+          <span
+            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-bold tracking-wide ${rank.badgeClass}`}
+          >
+            <Award className={`w-3.5 h-3.5 shrink-0 ${rank.iconClass}`} aria-hidden="true" />
+            <span className="font-tech uppercase text-[10px] opacity-80">{rank.tier}</span>
+            <span>{rank.label}</span>
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {ROLE_STAT_ITEMS.map((role) => {
+            const RoleIcon = role.icon;
+            return (
+              <span
+                key={role.key}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] text-ink ${role.pillClass}`}
+              >
+                <RoleIcon className={`w-3 h-3 shrink-0 ${role.iconClass}`} aria-hidden="true" />
+                <span>{role.label}</span>
+                <strong className={`font-tech font-bold ${role.valClass}`}>
+                  {stats[role.key] ?? 0}
+                </strong>
+              </span>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="relative grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+        {/* 1. Parties jouées */}
+        <div className="card-sub bg-gradient-to-br from-cyan/12 via-transparent to-transparent border-cyan/30 p-3 flex flex-col justify-between gap-2.5">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="hud-label !text-[11px] !tracking-[0.04em] leading-tight">
+              Parties jouées
+            </span>
+            <span
+              aria-hidden="true"
+              className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-cyan/15 border border-cyan/35 text-cyan flex items-center justify-center shrink-0"
+            >
+              <Gamepad2 className="w-4 h-4" />
+            </span>
+          </div>
+          <div>
+            <div className="font-tech text-xl xl:text-2xl font-bold text-cyan leading-none">
+              {totalGames}
+            </div>
+            <p className="text-[11px] text-muted mt-1.5 truncate">
+              {totalGames === 0
+                ? 'Aucune mission'
+                : totalGames === 1
+                  ? '1 session jouée'
+                  : 'Sessions jouées'}
+            </p>
+          </div>
+        </div>
+
+        {/* 2. Victoires + mini-barre de réussite */}
+        <div className="card-sub bg-gradient-to-br from-violet/14 via-transparent to-transparent border-violet/35 p-3 flex flex-col justify-between gap-2.5">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="hud-label !text-[11px] !tracking-[0.04em] leading-tight">
+              Victoires
+            </span>
+            <span
+              aria-hidden="true"
+              className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-violet/15 border border-violet/35 text-violet flex items-center justify-center shrink-0"
+            >
+              <Trophy className="w-4 h-4" />
+            </span>
+          </div>
+          <div>
+            <div className="flex items-baseline justify-between gap-1.5">
+              <span className="font-tech text-xl xl:text-2xl font-bold text-violet leading-none">
+                {wins}
+              </span>
+              <span className="font-tech text-[11px] font-semibold text-muted">
+                {winRate}%
+              </span>
+            </div>
+            <div
+              className="mt-2 h-1.5 w-full rounded-full bg-deep/80 border border-slate-400/15 overflow-hidden"
+              role="progressbar"
+              aria-valuenow={winRate}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label={`Taux de réussite ${winRate}%`}
+            >
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-violet to-cyan transition-all duration-500"
+                style={{ width: `${winRate}%` }}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* 3. Captures + moyenne par partie */}
+        <div className="card-sub bg-gradient-to-br from-emerald-500/12 via-transparent to-transparent border-emerald-400/30 p-3 flex flex-col justify-between gap-2.5">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="hud-label !text-[11px] !tracking-[0.04em] leading-tight">
+              Captures
+            </span>
+            <span
+              aria-hidden="true"
+              className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-emerald-400 flex items-center justify-center shrink-0"
+            >
+              <Crosshair className="w-4 h-4" />
+            </span>
+          </div>
+          <div>
+            <div className="font-tech text-xl xl:text-2xl font-bold text-emerald-400 leading-none">
+              {captures}
+            </div>
+            <p className="text-[11px] text-muted mt-1.5 truncate">
+              {capturesAvg !== null ? `Moy. ${capturesAvg} / partie` : 'Aucune capture'}
+            </p>
+          </div>
+        </div>
+
+        {/* 4. Distance + sous-label motivant */}
+        <div className="card-sub bg-gradient-to-br from-amber-500/12 via-transparent to-cyan/5 border-amber-400/30 p-3 flex flex-col justify-between gap-2.5">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="hud-label !text-[11px] !tracking-[0.04em] leading-tight">
+              Distance
+            </span>
+            <span
+              aria-hidden="true"
+              className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-amber-500/15 border border-amber-400/35 text-amber-400 flex items-center justify-center shrink-0"
+            >
+              <Route className="w-4 h-4" />
+            </span>
+          </div>
+          <div>
+            <div className="font-tech text-xl xl:text-2xl font-bold text-amber-400 leading-none truncate">
+              {formatDistance(distanceMeters)}
+            </div>
+            <p className="text-[11px] text-muted mt-1.5 truncate">
+              {getDistanceHint(distanceMeters)}
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
 }
 
 const GAME_PRESETS = [
@@ -369,43 +622,47 @@ export default function DashboardScreen({
             </section>
           )}
 
-          {/* Partie Express : accessible à tous (y compris invités et non-organisateurs) */}
+          {/* Partie Express : lanceur rapide compact accessible à tous (y compris invités et non-organisateurs) */}
           <section
             aria-label="Partie Express"
-            className={`${mobileTab === 'home' || (isOrganizer && mobileTab === 'create') ? 'block' : 'hidden'} md:block panel p-4 sm:p-5 space-y-3.5 border-cyan/35 animate-fade-in`}
+            className={`${
+              mobileTab === 'home' || (isOrganizer && mobileTab === 'create') ? 'block' : 'hidden'
+            } md:block panel relative overflow-hidden bg-gradient-to-r from-cyan/10 via-transparent to-violet/10 border-cyan/30 px-3.5 py-2.5 sm:px-4 sm:py-3 animate-fade-in`}
           >
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div>
-                <h2 className="text-base font-semibold text-ink flex items-center gap-2">
-                  <Zap className="w-4 h-4 text-cyan shrink-0" />
-                  Partie Express
-                </h2>
-                <p className="text-xs text-muted mt-0.5">
-                  Duel dès 2 joueurs • ralliement 0 s • stats immédiates sans Game Master
-                </p>
+            <div className="flex flex-wrap xl:flex-nowrap items-center justify-between gap-2.5 sm:gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span
+                  aria-hidden="true"
+                  className="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan/20 to-violet/20 border border-cyan/35 text-cyan flex items-center justify-center shrink-0 shadow-[0_0_12px_rgba(0,229,255,0.14)]"
+                >
+                  <Zap className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-sm font-bold text-ink leading-tight">
+                    Partie Express
+                  </h2>
+                  <p className="text-[11px] text-muted leading-tight mt-0.5 truncate">
+                    Duel dès 2 joueurs • sans GM
+                  </p>
+                </div>
               </div>
-              <span className="badge badge-cyan">2 taps</span>
-            </div>
 
-            <ExpressPresetGrid
-              value={expressPreset}
-              onChange={setExpressPreset}
-              disabled={expressLoading}
-            />
-
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1">
-              <p className="text-[11px] text-muted">
-                Zone centrée automatiquement sur ta position GPS (si autorisée), modifiable dans le lobby.
-              </p>
-              <button
-                type="button"
-                disabled={expressLoading}
-                onClick={handleCreateExpress}
-                className="btn-cyber btn-primary min-h-[44px] px-5 text-sm shrink-0"
-              >
-                <Zap className="w-4 h-4 shrink-0" />
-                {expressLoading ? 'Création du salon...' : 'Créer le salon maintenant'}
-              </button>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between lg:justify-between xl:justify-end gap-2 w-full sm:w-auto lg:w-full xl:w-auto sm:ml-auto xl:ml-auto">
+                <ExpressPresetPills
+                  value={expressPreset}
+                  onChange={setExpressPreset}
+                  disabled={expressLoading}
+                />
+                <button
+                  type="button"
+                  disabled={expressLoading}
+                  onClick={handleCreateExpress}
+                  className="btn-cyber btn-primary w-full sm:w-auto min-h-[38px] px-4 py-1.5 text-xs sm:text-sm shrink-0 whitespace-nowrap"
+                >
+                  <Zap className="w-3.5 h-3.5 shrink-0" />
+                  {expressLoading ? 'Lancement...' : 'Lancer'}
+                </button>
+              </div>
             </div>
           </section>
 
@@ -537,51 +794,10 @@ export default function DashboardScreen({
 
           {/* Statistiques QG (accueil mobile + desktop) */}
           {!user.guest && stats && (
-            <section className={`${mobileTab === 'home' ? 'block' : 'hidden'} md:block panel p-4 space-y-3 animate-fade-in`} aria-label="Statistiques du compte">
-              <div className="flex items-center justify-between gap-2.5 flex-wrap">
-                <span className="hud-label">Statistiques du compte — QG</span>
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-cyan/10 border border-cyan/30 text-[11px] text-ink">
-                    Chasseur <strong className="font-tech text-cyan">{stats.asHunter ?? 0}</strong>
-                  </span>
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-violet/15 border border-violet/35 text-[11px] text-ink">
-                    Chassé <strong className="font-tech text-violet">{stats.asHunted ?? 0}</strong>
-                  </span>
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-400/30 text-[11px] text-ink">
-                    Extractions <strong className="font-tech text-emerald-400">{stats.extractions ?? 0}</strong>
-                  </span>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                <div className="hud-box flex flex-col gap-1 border-cyan/30">
-                  <span className="hud-label">Parties jouées</span>
-                  <span className="font-tech text-xl font-bold text-cyan leading-tight">
-                    {stats.totalGames ?? 0}
-                  </span>
-                </div>
-                <div className="hud-box flex flex-col gap-1 border-violet/30">
-                  <span className="hud-label">Victoires</span>
-                  <span className="font-tech text-xl font-bold text-violet leading-tight">
-                    {stats.wins ?? 0}
-                  </span>
-                  <span className="text-[11px] text-muted">
-                    {stats.totalGames ? Math.round(((stats.wins ?? 0) / stats.totalGames) * 100) : 0}% de réussite
-                  </span>
-                </div>
-                <div className="hud-box flex flex-col gap-1">
-                  <span className="hud-label">Captures</span>
-                  <span className="font-tech text-xl font-bold text-ink leading-tight">
-                    {stats.captures ?? 0}
-                  </span>
-                </div>
-                <div className="hud-box flex flex-col gap-1">
-                  <span className="hud-label">Distance</span>
-                  <span className="font-tech text-xl font-bold text-ink leading-tight">
-                    {formatDistance(stats.distanceMeters)}
-                  </span>
-                </div>
-              </div>
-            </section>
+            <AccountStatsCard
+              stats={stats}
+              visibleClass={`${mobileTab === 'home' ? 'block' : 'hidden'} md:block`}
+            />
           )}
 
           {/* Parties actives & récentes */}
