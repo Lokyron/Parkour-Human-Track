@@ -125,22 +125,38 @@ const ACCENT_BADGE = {
   danger: 'badge-danger',
 };
 
-const PILL_ACTIVE = {
-  cyan: 'bg-cyan/15 text-cyan border-cyan/45 shadow-[0_0_12px_rgba(0,229,255,0.18)]',
-  violet: 'bg-violet/15 text-violet border-violet/45 shadow-[0_0_12px_rgba(192,132,252,0.18)]',
-  danger: 'bg-danger/15 text-danger border-danger/45 shadow-[0_0_12px_rgba(255,42,95,0.18)]',
+const PILL_SLIDER = {
+  cyan: 'bg-cyan/20 border-cyan/40 shadow-[0_0_12px_rgba(0,229,255,0.18)]',
+  violet: 'bg-violet/20 border-violet/45 shadow-[0_0_12px_rgba(192,132,252,0.18)]',
+  danger: 'bg-danger/20 border-danger/45 shadow-[0_0_12px_rgba(255,42,95,0.2)]',
+};
+
+const PILL_TEXT_ACTIVE = {
+  cyan: 'text-cyan',
+  violet: 'text-violet',
+  danger: 'text-danger',
 };
 
 /**
- * Sélecteur compact en pilules segmentées pour le lanceur rapide du dashboard.
+ * Sélecteur compact en pilules segmentées avec indicateur glissant à rebond (harmonisé avec le cadran Salon).
  */
 export function ExpressPresetPills({ value, onChange, disabled = false }) {
+  const activeIndex = Math.max(0, EXPRESS_PRESETS.findIndex((p) => p.id === value));
+  const activePreset = EXPRESS_PRESETS[activeIndex] || EXPRESS_PRESETS[0];
+
   return (
     <div
       role="group"
       aria-label="Format Partie Express"
-      className="grid grid-cols-3 sm:inline-flex items-center gap-1 p-1 rounded-xl bg-deep/75 border border-slate-400/20"
+      className="relative grid grid-cols-3 p-1 rounded-xl bg-deep/90 border border-slate-400/20"
     >
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none absolute top-1 bottom-1 left-1 w-[calc((100%-8px)/3)] rounded-[9px] border transition-[transform,background-color,border-color,box-shadow] duration-300 ease-[cubic-bezier(0.34,1.42,0.64,1)] motion-reduce:transition-none ${PILL_SLIDER[activePreset.accent]}`}
+        style={{
+          transform: `translateX(${activeIndex * 100}%)`,
+        }}
+      />
       {EXPRESS_PRESETS.map((preset) => {
         const Icon = preset.icon;
         const selected = value === preset.id;
@@ -152,10 +168,8 @@ export function ExpressPresetPills({ value, onChange, disabled = false }) {
             aria-pressed={selected}
             title={preset.hint}
             onClick={() => onChange(preset.id)}
-            className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-2.5 py-1.5 min-h-[34px] rounded-lg border text-[11px] sm:text-xs font-semibold whitespace-nowrap transition cursor-pointer disabled:opacity-60 ${
-              selected
-                ? PILL_ACTIVE[preset.accent]
-                : 'border-transparent text-muted hover:text-ink hover:bg-card/60'
+            className={`relative z-10 inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 min-h-[34px] rounded-[9px] text-[11px] sm:text-xs font-semibold whitespace-nowrap transition-colors duration-200 cursor-pointer disabled:opacity-60 ${
+              selected ? PILL_TEXT_ACTIVE[preset.accent] : 'text-muted hover:text-ink'
             }`}
           >
             <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
