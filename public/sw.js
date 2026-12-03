@@ -107,3 +107,87 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(assetStrategy(request));
   }
 });
+
+self.addEventListener('push', (event) => {
+  let payload = {};
+  if (event.data) {
+    try {
+      payload = event.data.json() || {};
+    } catch {
+      try {
+        const text = event.data.text();
+        if (text) payload = { body: text };
+      } catch {
+        payload = {};
+      }
+    }
+  }
+
+  const title = payload.title || 'Parkour Human Track';
+  const body = payload.body || '';
+  const tag = payload.tag || 'pht-alert';
+  const icon = payload.icon || '/icon-192.png';
+  const explicitUrl =
+    payload.url ||
+    payload.data?.url ||
+    (payload.gameId ? `/partie/${encodeURIComponent(payload.gameId)}` : null);
+  const targetUrl = explicitUrl || '/';
+
+  const options = {
+    body,
+    tag,
+    icon,
+    badge: payload.badge || '/icon-192.png',
+    renotify: Boolean(payload.renotify ?? true),
+    requireInteraction: Boolean(payload.critical || payload.requireInteraction),
+    vibrate: Array.isArray(payload.vibrate) ? payload.vibrate : [200, 100, 200],
+    data: {
+      ...(payload.data && typeof payload.data === 'object' ? payload.data : {}),
+      url: targetUrl,
+      hasExplicitUrl: Boolean(explicitUrl),
+    },
+  };
+
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const data = event.notification?.data || {};
+  const rawUrl = data.url || '/';
+  let targetUrl = `${self.location.origin}/`;
+  try {
+    targetUrl = new URL(rawUrl, self.location.origin).href;
+  } catch {
+    targetUrl = `${self.location.origin}/`;
+  }
+
+  event.waitUntil(
+    (async () => {
+      const windowClients = await self.clients.matchAll({
+        type: 'window',
+        includeUncontrolled: true,
+      });
+      let matching = windowClients.find((client) => client.url === targetUrl && 'focus' in client);
+      if (!matching) {
+        matching = windowClients.find((client) => {
+          try {
+            return new URL(client.url).origin === self.location.origin && 'focus' in client;
+          } catch {
+            return false;
+          }
+        });
+      }
+      if (matching) {
+        await matching.focus();
+        if (data.hasExplicitUrl && matching.url !== targetUrl && 'navigate' in matching) {
+          await matching.navigate(targetUrl).catch(() => {});
+        }
+        return;
+      }
+      if (self.clients.openWindow) {
+        await self.clients.openWindow(targetUrl);
+      }
+    })()
+  );
+});

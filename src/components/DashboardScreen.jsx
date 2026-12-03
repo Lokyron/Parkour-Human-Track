@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ScanButton } from './QrScanner.jsx';
 import { AvatarBadge } from './AvatarBadge.jsx';
+import { ExpressPresetGrid, createExpressGame } from './ExpressGameCreator.jsx';
 import MobileBottomNav from './MobileBottomNav.jsx';
 import { getThemePreference, resolveTheme, setThemePreference } from '../theme.js';
 import {
@@ -15,6 +16,7 @@ import {
   Sun,
   Moon,
   Camera,
+  Zap,
 } from 'lucide-react';
 
 function formatDistance(meters) {
@@ -61,6 +63,7 @@ const GAME_PRESETS = [
 
 export default function DashboardScreen({
   user,
+  onUserUpdated,
   onLogout,
   onJoinGame,
   onOpenAccount,
@@ -73,6 +76,8 @@ export default function DashboardScreen({
   const [gameName, setGameName] = useState('');
   const [presetId, setPresetId] = useState('urbain');
   const [organizerPlays, setOrganizerPlays] = useState(true);
+  const [expressPreset, setExpressPreset] = useState('parc');
+  const [expressLoading, setExpressLoading] = useState(false);
   const [games, setGames] = useState([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -214,6 +219,24 @@ export default function DashboardScreen({
     }
   }
 
+  async function handleCreateExpress() {
+    setError('');
+    setExpressLoading(true);
+    try {
+      const displayPseudo = (user.pseudo || user.firstName || '').trim();
+      const data = await createExpressGame({
+        pseudo: displayPseudo,
+        preset: expressPreset,
+      });
+      if (data.user) onUserUpdated?.(data.user);
+      onJoinGame(data.game.id, Boolean(data.game.gmUserId && data.game.gmUserId === user.id));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setExpressLoading(false);
+    }
+  }
+
   async function joinByCode(rawCode) {
     setError('');
     const clean = String(rawCode || '').trim().toUpperCase();
@@ -345,6 +368,46 @@ export default function DashboardScreen({
               </div>
             </section>
           )}
+
+          {/* Partie Express : accessible à tous (y compris invités et non-organisateurs) */}
+          <section
+            aria-label="Partie Express"
+            className={`${mobileTab === 'home' || (isOrganizer && mobileTab === 'create') ? 'block' : 'hidden'} md:block panel p-4 sm:p-5 space-y-3.5 border-cyan/35 animate-fade-in`}
+          >
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <h2 className="text-base font-semibold text-ink flex items-center gap-2">
+                  <Zap className="w-4 h-4 text-cyan shrink-0" />
+                  Partie Express
+                </h2>
+                <p className="text-xs text-muted mt-0.5">
+                  Duel dès 2 joueurs • ralliement 0 s • stats immédiates sans Game Master
+                </p>
+              </div>
+              <span className="badge badge-cyan">2 taps</span>
+            </div>
+
+            <ExpressPresetGrid
+              value={expressPreset}
+              onChange={setExpressPreset}
+              disabled={expressLoading}
+            />
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1">
+              <p className="text-[11px] text-muted">
+                Zone centrée automatiquement sur ta position GPS (si autorisée), modifiable dans le lobby.
+              </p>
+              <button
+                type="button"
+                disabled={expressLoading}
+                onClick={handleCreateExpress}
+                className="btn-cyber btn-primary min-h-[44px] px-5 text-sm shrink-0"
+              >
+                <Zap className="w-4 h-4 shrink-0" />
+                {expressLoading ? 'Création du salon...' : 'Créer le salon maintenant'}
+              </button>
+            </div>
+          </section>
 
           {/* Vue mobile/tablette (< lg) : Rejoindre une partie */}
           <section className={`${mobileTab === 'home' || mobileTab === 'join' ? 'block' : 'hidden'} md:block lg:hidden panel p-5 space-y-3 animate-fade-in`}>

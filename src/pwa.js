@@ -55,3 +55,131 @@ export function isStandalone() {
     window.navigator.standalone === true
   );
 }
+
+export function isWebPushSupported() {
+  return (
+    typeof window !== 'undefined' &&
+    typeof navigator !== 'undefined' &&
+    'serviceWorker' in navigator &&
+    'PushManager' in window &&
+    'Notification' in window
+  );
+}
+
+function urlBase64ToUint8Array(base64String) {
+  const normalized = String(base64String || '').trim();
+  const padding = '='.repeat((4 - (normalized.length % 4)) % 4);
+  const base64 = (normalized + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const output = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; i += 1) {
+    output[i] = rawData.charCodeAt(i);
+  }
+  return output;
+}
+
+async function fetchVapidPublicKey() {
+  const res = await fetch('/api/push/vapid-public-key', { credentials: 'include' });
+  if (!res.ok) return '';
+  const contentType = res.headers?.get?.('content-type') || '';
+  if (contentType.includes('application/json')) {
+    const data = await res.json().catch(() => null);
+    return data?.publicKey || data?.vapidPublicKey || data?.key || '';
+  }
+  const text = await res.text().catch(() => '');
+  try {
+    const parsed = JSON.parse(text);
+    return parsed?.publicKey || parsed?.vapidPublicKey || parsed?.key || '';
+  } catch {
+    return text.trim();
+  }
+}
+
+/**
+ * Demande la permission si nécessaire, souscrit au PushManager avec la clé VAPID serveur,
+ * et enregistre la souscription auprès de `POST /api/push/subscribe`.
+ */
+export async function subscribeWebPush({ gameId } = {}) {
+  if (!isWebPushSupported()) {
+    return { ok: false, reason: 'unsupported' };
+  }
+  if (!window.isSecureContext) {
+    return { ok: false, reason: 'insecure' };
+  }
+  if (Notification.permission === 'denied') {
+    return { ok: false, reason: 'denied' };
+  }
+
+  try {
+    let permission = Notification.permission;
+    if (permission !== 'granted') {
+      permission = await Notification.requestPermission();
+    }
+    if (permission !== 'granted') {
+      return { ok: false, reason: permission === 'denied' ? 'denied' : 'dismissed' };
+    }
+
+    let registration = await navigator.serviceWorker.getRegistration();
+    if (!registration) {
+      registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    }
+    const readyRegistration = await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise((resolve) => setTimeout(() => resolve(registration), 5000)),
+    ]);
+    const activeReg = readyRegistration || registration;
+    if (!activeReg?.pushManager) {
+      return { ok: false, reason: 'unsupported' };
+    }
+
+    const publicKey = await fetchVapidPublicKey();
+    if (!publicKey) {
+      return { ok: false, reason: 'unavailable' };
+    }
+
+    const applicationServerKey = urlBase64ToUint8Array(publicKey);
+    let subscription = await activeReg.pushManager.getSubscription();
+    if (!subscription) {
+      try {
+        subscription = await activeReg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey,
+        });
+      } catch (err) {
+        if (err?.name === 'InvalidStateError') {
+          const stale = await activeReg.pushManager.getSubscription();
+          if (stale) await stale.unsubscribe().catch(() => {});
+          subscription = await activeReg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey,
+          });
+        } else {
+          throw err;
+        }
+      }
+    }
+
+    const subJson = typeof subscription.toJSON === 'function' ? subscription.toJSON() : subscription;
+    const subRes = await fetch('/api/push/subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({
+        ...subJson,
+        subscription: subJson,
+        ...(gameId ? { gameId } : {}),
+      }),
+    });
+
+    if (!subRes.ok) {
+      return { ok: false, reason: 'subscribe-failed' };
+    }
+
+    return { ok: true, subscription };
+  } catch (err) {
+    if (err?.name === 'NotAllowedError') {
+      return { ok: false, reason: 'denied' };
+    }
+    return { ok: false, reason: 'error', error: err };
+  }
+}

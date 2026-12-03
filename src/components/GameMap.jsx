@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { LocateFixed, Map as MapIcon, Maximize2, Satellite } from 'lucide-react';
+import { BOOST_CATALOG, BOOST_LABELS } from '../../shared/boosts.js';
 
 // Repli quand aucune position n'est connue : la Promenade du Peyrou, à Montpellier.
 const DEFAULT_CENTER = [43.6114679, 3.8700779];
@@ -120,30 +121,16 @@ function createPointIcon({ emoji, color }) {
   });
 }
 
-const BONUS_DROP_KINDS = new Set(['ghost', 'decoy', 'radar_reverse', 'zone_shield', 'quick_scan', 'compass']);
-const MALUS_DROP_KINDS = new Set(['spotlight', 'blackout', 'siren']);
-
-const DROP_FALLBACK_LABELS = {
-  ghost: 'Fantôme',
-  decoy: 'Leurre',
-  radar_reverse: 'Radar inversé',
-  zone_shield: 'Bouclier zone',
-  quick_scan: 'Scan rapide',
-  compass: 'Boussole',
-  spotlight: 'Projecteur',
-  blackout: 'Blackout',
-  siren: 'Sirène',
-};
-
 function resolveDropMeta(drop) {
   const cat = drop?.category;
   const kind = drop?.kind;
+  const catalogEntry = kind ? BOOST_CATALOG[kind] : null;
   let tone = 'mystery';
   if (cat === 'mystery' || kind === 'mystery') {
     tone = 'mystery';
-  } else if (cat === 'malus' || (!cat && MALUS_DROP_KINDS.has(kind))) {
+  } else if (cat === 'malus' || (!cat && catalogEntry?.category === 'malus')) {
     tone = 'malus';
-  } else if (cat === 'bonus' || cat === 'boost' || (!cat && BONUS_DROP_KINDS.has(kind))) {
+  } else if (cat === 'bonus' || cat === 'boost' || (!cat && catalogEntry?.category === 'bonus')) {
     tone = 'bonus';
   }
 
@@ -154,7 +141,7 @@ function resolveDropMeta(drop) {
       glow: 'rgba(34, 197, 94, 0.55)',
       badgeText: 'BONUS',
       badgeColor: '#4ade80',
-      defaultLabel: DROP_FALLBACK_LABELS[kind] || 'Boost',
+      defaultLabel: BOOST_LABELS[kind] || 'Boost',
     };
   }
   if (tone === 'malus') {
@@ -164,7 +151,7 @@ function resolveDropMeta(drop) {
       glow: 'rgba(255, 42, 95, 0.55)',
       badgeText: 'MALUS',
       badgeColor: '#fb7185',
-      defaultLabel: DROP_FALLBACK_LABELS[kind] || 'Malus',
+      defaultLabel: BOOST_LABELS[kind] || 'Malus',
     };
   }
   return {

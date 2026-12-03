@@ -51,6 +51,7 @@ async function deliverBrevo({ to, subject, textContent }) {
       subject,
       textContent,
     }),
+    signal: AbortSignal.timeout(5000),
   });
   if (!res.ok) {
     const body = await res.text().catch(() => '');

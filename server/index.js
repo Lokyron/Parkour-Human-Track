@@ -4,7 +4,14 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Server } from 'socket.io';
-import { loadStore, saveStore, generateGameCode, haversineMeters } from './store.js';
+import {
+  closeStoreDb,
+  generateGameCode,
+  haversineMeters,
+  loadStore,
+  purgeInactiveGuests,
+  saveStore,
+} from './store.js';
 import {
   BOOST_CATALOG,
   DEFAULT_SETTINGS,
@@ -40,16 +47,17 @@ import {
   createToken,
   isRateLimited,
   recordFailure,
+  sessionFromCookieHeader,
   setSessionCookie,
-  userIdFromCookieHeader,
-  verifyToken,
+  verifyTokenPayload,
 } from './auth.js';
-import { buildOtpAuthUri, generateTotpSecret, verifyTotp } from './totp.js';
+import { buildOtpAuthUri, generateTotpSecret, verifyTotpStep } from './totp.js';
 import {
   addClaimMessage,
   authenticateAccount,
   changeUserPassword,
   consumePasswordResetToken,
+  consumeTotpStep,
   createAccount,
   createClaim,
   createPasswordResetForUserId,
@@ -77,7 +85,18 @@ import {
   updateClaim,
   updateUserAvatar,
   updateUserProfile,
+  verifyUserPassword,
 } from './accounts.js';
+import {
+  closePushDb,
+  deletePushSubscription,
+  deletePushSubscriptionsForUser,
+  getVapidPublicKey,
+  initPush,
+  savePushSubscription,
+  sendPushToUsers,
+  validatePushSubscription,
+} from './push.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3001;
@@ -87,6 +106,24 @@ const UNREACHABLE_AFTER_MS = 45_000; // sous la durée du palier 1 : l'organisat
 const TRACE_FLUSH_MS = 5000;
 const TRACE_PURGE_MS = 24 * 3600 * 1000;
 const BEACON_TTL_MS = 90_000;
+const PROXIMITY_CAPTURE_METERS = 10;
+const PROXIMITY_GPS_FRESH_MS = 25_000;
+const PROXIMITY_CONFIRM_TTL_MS = 15_000;
+const EXPRESS_CREATE_LIMIT = 10;
+const EXPRESS_PRESETS = {
+  parc: { durationSeconds: 15 * 60, pingIntervalSeconds: 90, radiusMeters: 250, gameMode: 'classic' },
+  quartier: { durationSeconds: 30 * 60, pingIntervalSeconds: 180, radiusMeters: 500, gameMode: 'classic' },
+  zombie: { durationSeconds: 20 * 60, pingIntervalSeconds: 120, radiusMeters: 400, gameMode: 'zombie' },
+};
+const EXPRESS_FORCED_DEFAULTS = {
+  organizerPlays: true,
+  expressMode: true,
+  minPlayers: 2,
+  rallySeconds: 0,
+  autoRevealStats: true,
+  enableComms: false,
+  proximityCaptureMode: 'confirm',
+};
 const NON_CRITICAL_ALERT_TYPES = new Set([
   'capture',
   'reinstated-other',
@@ -94,6 +131,7 @@ const NON_CRITICAL_ALERT_TYPES = new Set([
   'zone-changed',
   'boost-pickup',
 ]);
+const PUSH_ALERT_TYPES = new Set(['game-paused', 'captured', 'infected', 'gm-announce']);
 const EFFECT_DURATIONS_MS = {
   radar_reverse: { field: 'radarReverseUntil', durationMs: 15_000 },
   zone_shield: { field: 'zoneShieldUntil', durationMs: 45_000 },
@@ -204,6 +242,7 @@ let store;
 try {
   store = loadStore();
   initAccountsDb();
+  initPush();
   migrateFromStore(store);
   await ensureGlobalAdmin();
   purgeOldGameHistory();
@@ -214,6 +253,16 @@ try {
 function findUser(id) {
   if (!id) return null;
   return getUserById(id) || store.users.find((u) => u.id === id) || null;
+}
+
+function authenticateSession(cookieHeader) {
+  const payload = sessionFromCookieHeader(cookieHeader);
+  if (!payload) return null;
+  const user = findUser(payload.uid);
+  if (!user) return null;
+  const expectedTv = user.guest ? 0 : Number(user.tokenVersion || 0);
+  if (payload.tv !== expectedTv) return null;
+  return user;
 }
 
 function publicUser(u) {
@@ -245,6 +294,22 @@ function isValidLatLng(lat, lng) {
   );
 }
 
+function toFiniteCoord(raw) {
+  if (raw === undefined || raw === null || typeof raw === 'boolean') return NaN;
+  if (typeof raw === 'string' && raw.trim() === '') return NaN;
+  return Number(raw);
+}
+
+function parseValidZone(zone) {
+  if (!zone || typeof zone !== 'object') return null;
+  const centerLat = toFiniteCoord(zone.centerLat);
+  const centerLng = toFiniteCoord(zone.centerLng);
+  const radiusMeters = toFiniteCoord(zone.radiusMeters);
+  if (!isValidLatLng(centerLat, centerLng)) return null;
+  if (!Number.isFinite(radiusMeters) || radiusMeters < 25 || radiusMeters > 20000) return null;
+  return { centerLat, centerLng, radiusMeters };
+}
+
 function cleanNickname(raw) {
   return String(raw || '')
     .replace(/[\u0000-\u001f\u007f<>]/g, '')
@@ -252,9 +317,55 @@ function cleanNickname(raw) {
     .slice(0, 30);
 }
 
+function createGuestUser(req, res, nickname) {
+  const now = Date.now();
+  const user = {
+    id: crypto.randomUUID(),
+    firstName: nickname,
+    lastName: '',
+    pseudo: nickname,
+    email: '',
+    platformRole: 'participant',
+    isAdmin: false,
+    guest: true,
+    createdAt: now,
+    lastActiveAt: now,
+  };
+  store.users.push(user);
+  setSessionCookie(req, res, user.id, PLAYER_SESSION_MS, 0);
+  return user;
+}
+
+function createGameObject({ organizerId, name, settings, zone }) {
+  let code = generateGameCode();
+  while (store.games[code]) code = generateGameCode();
+  const defaultName = settings.expressMode ? `Express ${code}` : `Chasse ${code}`;
+
+  return {
+    id: code,
+    name: (String(name || '').trim() || defaultName).slice(0, 80),
+    organizerId,
+    gmUserId: settings.organizerPlays ? null : organizerId,
+    gmHistory: [],
+    settings,
+    zone: zone || null,
+    status: 'lobby',
+    paused: false,
+    pausedAt: null,
+    winner: null,
+    winReason: null,
+    createdAt: Date.now(),
+    startedAt: null,
+    endsAt: null,
+    lastPingAt: null,
+    nextPingAt: null,
+    players: {},
+  };
+}
+
 // Identité déduite du cookie de session signé, jamais d'un id envoyé par le client.
 app.use((req, _res, next) => {
-  req.user = findUser(userIdFromCookieHeader(req.headers.cookie));
+  req.user = authenticateSession(req.headers.cookie);
   next();
 });
 
@@ -327,8 +438,67 @@ function settingsOf(game) {
     if (typeof game.settings.enableComms !== 'boolean') {
       game.settings.enableComms = Boolean(game.gmUserId || game.settings.organizerPlays === false);
     }
+    if (typeof game.settings.expressMode !== 'boolean') {
+      game.settings.expressMode = DEFAULT_SETTINGS.expressMode;
+    }
+    if (!Number.isFinite(game.settings.minPlayers)) {
+      game.settings.minPlayers = DEFAULT_SETTINGS.minPlayers;
+    }
+    if (!['off', 'confirm', 'instant'].includes(game.settings.proximityCaptureMode)) {
+      game.settings.proximityCaptureMode = DEFAULT_SETTINGS.proximityCaptureMode;
+    }
   }
   return game.settings;
+}
+
+function hasFreshPosition(player, now = Date.now()) {
+  if (!player?.livePos) return false;
+  if (!isValidLatLng(Number(player.livePos.lat), Number(player.livePos.lng))) return false;
+  const updatedAt = Number.isFinite(player.livePos.updatedAt)
+    ? player.livePos.updatedAt
+    : Number(player.lastSeenAt || 0);
+  if (!Number.isFinite(updatedAt) || updatedAt <= 0) return false;
+  return now - updatedAt <= PROXIMITY_GPS_FRESH_MS;
+}
+
+function computeProximityTargets(game, viewerPlayer, now = Date.now(), profiles = null) {
+  if (!game || game.status !== 'running' || game.paused || isRallyPhase(game, now)) return [];
+  const s = settingsOf(game);
+  if (s.proximityCaptureMode === 'off') return [];
+  if (!viewerPlayer || viewerPlayer.gameRole !== 'hunter' || !isInPlay(viewerPlayer) || viewerPlayer.paused) {
+    return [];
+  }
+  if (viewerPlayer.activeEffects?.blackoutUntil > now) return [];
+  if (!hasFreshPosition(viewerPlayer, now)) return [];
+
+  const targets = [];
+  for (const p of Object.values(game.players || {})) {
+    if (p.userId === viewerPlayer.userId) continue;
+    if (p.gameRole !== 'hunted' || p.captured || !isInPlay(p) || p.paused) continue;
+    if (!hasFreshPosition(p, now)) continue;
+    const dist = haversineMeters(
+      Number(viewerPlayer.livePos.lat),
+      Number(viewerPlayer.livePos.lng),
+      Number(p.livePos.lat),
+      Number(p.livePos.lng)
+    );
+    if (!Number.isFinite(dist) || dist > PROXIMITY_CAPTURE_METERS) continue;
+    const pendingReq = game._pendingCaptures?.[p.userId];
+    const profile = profiles?.get(p.userId);
+    targets.push({
+      userId: p.userId,
+      pseudo: profile?.pseudo || p.pseudo || p.firstName,
+      distanceMeters: Math.round(dist),
+      pending: Boolean(pendingReq && pendingReq.expiresAt > now),
+    });
+  }
+  targets.sort((a, b) => a.distanceMeters - b.distanceMeters);
+  return targets;
+}
+
+function proximityTargetsKey(targets) {
+  if (!Array.isArray(targets) || targets.length === 0) return '';
+  return targets.map((t) => `${t.userId}:${t.distanceMeters}:${t.pending ? 1 : 0}`).join('|');
 }
 
 function makeInventoryItem(kind) {
@@ -499,6 +669,34 @@ function buildPlayerProfileMap(game) {
   return profiles;
 }
 
+function canViewerSeeLivePos(game, viewerUserId, targetPlayer, now = Date.now()) {
+  if (game.status === 'finished') return true;
+  const s = settingsOf(game);
+  const viewerPlayer = game.players[viewerUserId];
+  const isManager = requireGameMaster(game, viewerUserId);
+  const isSpectator = isManager && !viewerPlayer;
+  const viewerRole = viewerPlayer?.gameRole || null;
+  const viewerOut = Boolean(viewerPlayer && !isInPlay(viewerPlayer));
+  const isEliminatedSpectator = Boolean(s.spectatorEnabled && viewerOut);
+  const viewerHasBlackout = Boolean(
+    viewerPlayer && viewerPlayer.activeEffects?.blackoutUntil > now
+  );
+  if (viewerHasBlackout) return targetPlayer.userId === viewerUserId;
+  if (targetPlayer.userId === viewerUserId) return true;
+  if (isSpectator || isEliminatedSpectator) return true;
+  const targetSpotlit = Boolean(isInPlay(targetPlayer) && targetPlayer.activeEffects?.spotlightUntil > now);
+  if (targetSpotlit && Boolean(viewerPlayer) && isInPlay(viewerPlayer)) return true;
+  if (viewerRole === 'hunter' && targetPlayer.gameRole === 'hunter' && isInPlay(targetPlayer)) return true;
+  const viewerHasRadarReverse = Boolean(
+    viewerPlayer &&
+    viewerRole === 'hunted' &&
+    isInPlay(viewerPlayer) &&
+    viewerPlayer.activeEffects?.radarReverseUntil > now
+  );
+  if (viewerHasRadarReverse && targetPlayer.gameRole === 'hunter' && isInPlay(targetPlayer)) return true;
+  return false;
+}
+
 function sanitizeGameForUser(game, viewerUserId, playerProfiles = null) {
   const now = Date.now();
   const effectiveNow = game.paused && Number.isFinite(game.pausedAt) ? Math.min(now, game.pausedAt) : now;
@@ -516,26 +714,31 @@ function sanitizeGameForUser(game, viewerUserId, playerProfiles = null) {
   const viewerHasBlackout = Boolean(
     viewerPlayer && !isFinished && viewerPlayer.activeEffects?.blackoutUntil > effectiveNow
   );
-  const viewerHasRadarReverse = Boolean(
-    viewerPlayer &&
-    viewerRole === 'hunted' &&
-    isInPlay(viewerPlayer) &&
-    viewerPlayer.activeEffects?.radarReverseUntil > effectiveNow
-  );
   const profiles = playerProfiles || buildPlayerProfileMap(game);
+  const rawPendingForViewer =
+    game.status === 'running' &&
+    !game.paused &&
+    s.proximityCaptureMode !== 'off' &&
+    viewerPlayer?.gameRole === 'hunted' &&
+    isInPlay(viewerPlayer) &&
+    !viewerPlayer.paused
+      ? game._pendingCaptures?.[viewerUserId]
+      : null;
+  const pendingCaptureRequestForSelf =
+    rawPendingForViewer && rawPendingForViewer.expiresAt > now
+      ? {
+          requestId: rawPendingForViewer.requestId,
+          hunterId: rawPendingForViewer.hunterId,
+          hunterPseudo: rawPendingForViewer.hunterPseudo,
+          distanceMeters: rawPendingForViewer.distanceMeters,
+          expiresAt: rawPendingForViewer.expiresAt,
+        }
+      : null;
 
   const players = Object.values(game.players).map((p) => {
     const isSelf = p.userId === viewerUserId;
     const visibleTarget = isInPlay(p) || isFinished || isSpectator || isEliminatedSpectator || isSelf;
-    const targetSpotlit = Boolean(isInPlay(p) && p.activeEffects?.spotlightUntil > effectiveNow);
-    const canSeeLive =
-      isFinished ||
-      isSelf ||
-      isSpectator ||
-      isEliminatedSpectator ||
-      (viewerRole === 'hunter' && p.gameRole === 'hunter' && isInPlay(p)) ||
-      (viewerHasRadarReverse && p.gameRole === 'hunter' && isInPlay(p)) ||
-      (viewerRole === 'hunter' && Boolean(viewerPlayer) && isInPlay(viewerPlayer) && targetSpotlit);
+    const canSeeLive = canViewerSeeLivePos(game, viewerUserId, p, effectiveNow);
     const livePos = canSeeLive ? p.livePos || null : null;
     const pingPos = visibleTarget ? p.pingPos || null : null;
 
@@ -588,6 +791,7 @@ function sanitizeGameForUser(game, viewerUserId, playerProfiles = null) {
       // Palier et chrono : pour le joueur lui-même uniquement (reconnexion), pas pour les autres.
       zoneTier: isSelf ? p.zoneTier || 0 : undefined,
       zoneDeadlineAt: isSelf ? p.zoneDeadlineAt || null : undefined,
+      pendingCaptureRequest: isSelf ? pendingCaptureRequestForSelf : undefined,
       distanceFromViewerMeters,
       livePos,
       pingPos,
@@ -713,6 +917,15 @@ function sanitizeGameForUser(game, viewerUserId, playerProfiles = null) {
           })
       : undefined;
 
+  const proximityBand = proximityBandFor(game, viewerPlayer, viewerPos);
+  if (viewerPlayer && viewerPlayer.gameRole === 'hunted') {
+    viewerPlayer._lastProximityBand = proximityBand;
+  }
+  const proximityTargets = computeProximityTargets(game, viewerPlayer, now, profiles);
+  if (viewerPlayer && viewerPlayer.gameRole === 'hunter') {
+    viewerPlayer._lastProximityTargetsKey = proximityTargetsKey(proximityTargets);
+  }
+
   return {
     id: game.id,
     name: game.name,
@@ -723,7 +936,8 @@ function sanitizeGameForUser(game, viewerUserId, playerProfiles = null) {
     alertsSummary: isManager ? summarizeAlertsForGm(game) : undefined,
     // Palier de proximité du chasseur le plus proche, pour le chassé seul. Jamais de distance
     // exacte, jamais de direction : il sait qu'on le serre, pas d'où ça vient.
-    proximityBand: proximityBandFor(game, viewerPlayer, viewerPos),
+    proximityBand,
+    proximityTargets,
     settings: s,
     pingIntervalSeconds: s.pingIntervalSeconds,
     currentPingIntervalSeconds: getEffectivePingIntervalSec(game, effectiveNow),
@@ -862,6 +1076,99 @@ function broadcastGame(gameId) {
   }
 }
 
+function buildPositionsForViewer(game, viewerUserId, now = Date.now()) {
+  const s = settingsOf(game);
+  const viewerPlayer = game.players[viewerUserId];
+  const isManager = requireGameMaster(game, viewerUserId);
+  const isSpectator = isManager && !viewerPlayer;
+  const viewerOut = Boolean(viewerPlayer && !isInPlay(viewerPlayer));
+  const isEliminatedSpectator = Boolean(s.spectatorEnabled && viewerOut);
+  const viewerPos = viewerPlayer?.livePos || null;
+  const viewerHasBlackout = Boolean(
+    viewerPlayer && game.status !== 'finished' && viewerPlayer.activeEffects?.blackoutUntil > now
+  );
+
+  const positions = [];
+  for (const p of Object.values(game.players)) {
+    const isSelf = p.userId === viewerUserId;
+    if (viewerHasBlackout && !isSelf) continue;
+    const visibleTarget = isInPlay(p) || game.status === 'finished' || isSpectator || isEliminatedSpectator || isSelf;
+    if (!visibleTarget) continue;
+
+    const canSeeLive = canViewerSeeLivePos(game, viewerUserId, p, now);
+    const livePos = canSeeLive ? p.livePos || null : null;
+    const pingPos = p.pingPos || null;
+    if (!livePos && !pingPos) continue;
+
+    let distanceFromViewerMeters = null;
+    if (viewerPos && !isSelf) {
+      const target = canSeeLive ? livePos : pingPos;
+      if (target) distanceFromViewerMeters = distanceTo(viewerPos, target);
+    }
+
+    positions.push({
+      userId: p.userId,
+      livePos,
+      pingPos,
+      distanceMeters: Math.round(p.distanceMeters || 0),
+      distanceFromViewerMeters,
+      ...(isSpectator ? { lastSeenAt: p.lastSeenAt || 0 } : {}),
+    });
+  }
+  return positions;
+}
+
+function broadcastPositionDelta(game, movedPlayer, now = Date.now()) {
+  const room = io.sockets.adapter.rooms.get(`game:${game.id}`);
+  if (!room || room.size === 0) return;
+
+  let playerProfiles = null;
+  for (const sid of room) {
+    const sock = io.sockets.sockets.get(sid);
+    if (!sock) continue;
+    const viewerId = sock.data.userId;
+    const viewerPlayer = game.players[viewerId];
+    const isManager = requireGameMaster(game, viewerId);
+    if (!viewerPlayer && !isManager) continue;
+
+    let sentFullState = false;
+    if (viewerPlayer && viewerPlayer.gameRole === 'hunted' && isInPlay(viewerPlayer) && !viewerPlayer.paused) {
+      const band = proximityBandFor(game, viewerPlayer, viewerPlayer.livePos);
+      if (band !== (viewerPlayer._lastProximityBand ?? null)) {
+        viewerPlayer._lastProximityBand = band;
+        if (!playerProfiles) playerProfiles = buildPlayerProfileMap(game);
+        sock.emit('game:state', sanitizeGameForUser(game, viewerId, playerProfiles));
+        sentFullState = true;
+      }
+    } else if (viewerPlayer && viewerPlayer.gameRole === 'hunter' && isInPlay(viewerPlayer) && !viewerPlayer.paused) {
+      const compassActive = Boolean(
+        movedPlayer.gameRole === 'hunted' && viewerPlayer.activeEffects?.compassUntil > now
+      );
+      let proxChanged = false;
+      if (settingsOf(game).proximityCaptureMode !== 'off') {
+        if (!playerProfiles) playerProfiles = buildPlayerProfileMap(game);
+        const targets = computeProximityTargets(game, viewerPlayer, now, playerProfiles);
+        if (proximityTargetsKey(targets) !== (viewerPlayer._lastProximityTargetsKey ?? '')) {
+          proxChanged = true;
+        }
+      }
+      if (compassActive || proxChanged) {
+        if (!playerProfiles) playerProfiles = buildPlayerProfileMap(game);
+        sock.emit('game:state', sanitizeGameForUser(game, viewerId, playerProfiles));
+        sentFullState = true;
+      }
+    }
+
+    if (!sentFullState && canViewerSeeLivePos(game, viewerId, movedPlayer, now)) {
+      sock.emit('game:positions', {
+        gameId: game.id,
+        serverNow: now,
+        positions: buildPositionsForViewer(game, viewerId, now),
+      });
+    }
+  }
+}
+
 function emitToUser(gameId, userId, event, payload) {
   const room = io.sockets.adapter.rooms.get(`game:${gameId}`);
   if (!room) return;
@@ -874,7 +1181,7 @@ function emitToUser(gameId, userId, event, payload) {
 function sendAlert({ game, targets, type, title, body, payload = null, critical }) {
   const isCritical = typeof critical === 'boolean' ? critical : !NON_CRITICAL_ALERT_TYPES.has(type);
   const enrichedPayload = payload ? { ...payload, critical: isCritical } : { critical: isCritical };
-  return pushAlert({
+  const alert = pushAlert({
     game,
     targets,
     type,
@@ -883,6 +1190,18 @@ function sendAlert({ game, targets, type, title, body, payload = null, critical 
     payload: enrichedPayload,
     emitToUser: (gId, uid, ev, wire) => emitToUser(gId, uid, ev, { ...wire, critical: isCritical }),
   });
+  if (alert && PUSH_ALERT_TYPES.has(type)) {
+    void sendPushToUsers(alert.targets, {
+      type,
+      title: alert.title,
+      body: alert.body,
+      gameId: game.id,
+      alertId: alert.id,
+      tag: `${game.id}:${type}`,
+      critical: true,
+    }).catch((err) => console.error('Erreur envoi push alerte:', err.message));
+  }
+  return alert;
 }
 
 function pingHuntedPlayers(game, now = Date.now()) {
@@ -912,6 +1231,7 @@ function finishGame(game, winner, reason) {
   game.pausedAt = null;
   game._beacons = [];
   game._decoys = [];
+  game._pendingCaptures = {};
   game.drops = [];
   game.winner = winner;
   game.winReason = reason;
@@ -956,13 +1276,28 @@ function notifyElimination(game, p) {
 }
 
 function emitZoneTier(game, p) {
-  emitToUser(game.id, p.userId, 'zone:tier', {
+  const payload = {
     tier: p.zoneTier,
     deadlineAt: p.zoneDeadlineAt,
     lives: p.lives ?? LIVES,
     durationMs: ZONE_DURATIONS[p.zoneTier] || 0,
     frozen: Boolean(p.zoneFrozen),
-  });
+  };
+  emitToUser(game.id, p.userId, 'zone:tier', payload);
+  if (p.zoneTier > 0 && !p.zoneFrozen) {
+    const sec = Math.max(0, Math.round((payload.durationMs || 0) / 1000));
+    void sendPushToUsers([p.userId], {
+      type: 'zone:tier',
+      title: `Hors zone — Palier ${p.zoneTier}`,
+      body: sec > 0
+        ? `Rentre dans la zone sous ${sec} s (${payload.lives} vie${payload.lives > 1 ? 's' : ''}).`
+        : 'Rentre immédiatement dans la zone de jeu !',
+      gameId: game.id,
+      tier: p.zoneTier,
+      tag: `${game.id}:zone:${p.userId}`,
+      critical: true,
+    }).catch((err) => console.error('Erreur envoi push zone:', err.message));
+  }
 }
 
 // Applique les évènements de la machine à paliers. Renvoie true si quelque chose a changé.
@@ -1090,6 +1425,7 @@ function applyPositionRules(game, p, prevPos, now = Date.now()) {
           t._nearState[h.userId] = true;
           h.nearMissCount = (h.nearMissCount || 0) + 1;
           t.nearMissCount = (t.nearMissCount || 0) + 1;
+          changed = true;
         } else if (wasNear && d >= threshold * 1.5) {
           h._nearState[t.userId] = false;
           t._nearState[h.userId] = false;
@@ -1118,11 +1454,21 @@ setInterval(() => {
       game._beacons = game._beacons.filter((b) => b.expiresAt > now);
     }
     let changed = false;
+    let proxBroadcastNeeded = false;
 
     if (Array.isArray(game._decoys) && game._decoys.length > 0) {
       const prevLen = game._decoys.length;
       game._decoys = game._decoys.filter((d) => d.expiresAt > now);
       if (game._decoys.length !== prevLen) changed = true;
+    }
+
+    if (game._pendingCaptures && typeof game._pendingCaptures === 'object') {
+      for (const [targetId, pendingReq] of Object.entries(game._pendingCaptures)) {
+        if (!pendingReq || pendingReq.expiresAt <= now) {
+          delete game._pendingCaptures[targetId];
+          proxBroadcastNeeded = true;
+        }
+      }
     }
 
     // La zone bouge même si les joueurs ne bougent pas : paliers de sortie de zone.
@@ -1187,9 +1533,20 @@ setInterval(() => {
       }
     }
 
+    if (!proxBroadcastNeeded && settingsOf(game).proximityCaptureMode !== 'off') {
+      for (const p of Object.values(game.players)) {
+        if (p.gameRole !== 'hunter' || !isInPlay(p) || p.paused) continue;
+        const key = proximityTargetsKey(computeProximityTargets(game, p, now));
+        if (key !== (p._lastProximityTargetsKey ?? '')) {
+          proxBroadcastNeeded = true;
+          break;
+        }
+      }
+    }
+
     // Rafraîchit régulièrement l'affichage de la zone pendant un rétrécissement.
     const z = zoneAt(game, now);
-    if (changed || (z?.phase === 'shrink' && now % 5000 < 1000)) {
+    if (changed || proxBroadcastNeeded || (z?.phase === 'shrink' && now % 5000 < 1000)) {
       if (changed) saveStore(store);
       broadcastGame(game.id);
     }
@@ -1204,6 +1561,10 @@ function purgeTraces() {
 }
 purgeTraces();
 setInterval(purgeTraces, TRACE_PURGE_MS).unref();
+setInterval(() => {
+  const removed = purgeInactiveGuests(store);
+  if (removed > 0) saveStore(store);
+}, 60 * 60 * 1000).unref();
 for (const game of Object.values(store.games)) {
   if (game.status === 'running' || (game.status === 'finished' && !game.revealed)) {
     const byUser = readTracesSync(game.id);
@@ -1238,6 +1599,40 @@ app.get('/api/rtc-config', (req, res) => {
   res.json({ iceServers });
 });
 
+app.get('/api/push/vapid-public-key', (_req, res) => {
+  res.json({ publicKey: getVapidPublicKey() });
+});
+
+app.post('/api/push/subscribe', (req, res) => {
+  if (!req.user) {
+    return res.status(401).json({ error: 'Authentification requise.' });
+  }
+  const validated = validatePushSubscription(req.body);
+  if (validated.error) {
+    return res.status(400).json({ error: validated.error });
+  }
+  savePushSubscription({
+    userId: req.user.id,
+    endpoint: validated.endpoint,
+    p256dh: validated.p256dh,
+    auth: validated.auth,
+  });
+  res.json({ ok: true });
+});
+
+app.delete('/api/push/subscribe', (req, res) => {
+  if (!req.user) {
+    return res.status(401).json({ error: 'Authentification requise.' });
+  }
+  const endpoint = typeof req.body?.endpoint === 'string' ? req.body.endpoint.trim() : '';
+  if (endpoint) {
+    deletePushSubscription(endpoint, req.user.id);
+  } else {
+    deletePushSubscriptionsForUser(req.user.id);
+  }
+  res.json({ ok: true });
+});
+
 // --- Authentification ---
 
 app.get('/api/auth/me', (req, res) => {
@@ -1261,7 +1656,7 @@ app.post('/api/auth/register', async (req, res, next) => {
       return res.status(400).json({ error: result.error });
     }
     clearFailures(key);
-    setSessionCookie(req, res, result.user.id, ADMIN_SESSION_MS);
+    setSessionCookie(req, res, result.user.id, ADMIN_SESSION_MS, result.user.tokenVersion);
     broadcastAdminStats();
     sendMail({
       to: result.user.email,
@@ -1276,22 +1671,25 @@ app.post('/api/auth/register', async (req, res, next) => {
 
 app.post('/api/auth/login', async (req, res, next) => {
   try {
-    const key = `login:${req.ip}`;
-    if (isRateLimited(key)) {
+    const { identifier, password } = req.body || {};
+    const cleanId = String(identifier || '').trim().toLowerCase().slice(0, 120);
+    const ipKey = `login-ip:${req.ip}`;
+    const accountKey = `login:${req.ip}:${cleanId}`;
+    if (isRateLimited(ipKey, 30) || isRateLimited(accountKey)) {
       return res.status(429).json({ error: 'Trop de tentatives. Réessaie dans quelques minutes.' });
     }
-    const { identifier, password } = req.body || {};
     const result = await authenticateAccount(identifier, password);
     if (result.error) {
-      recordFailure(key);
+      recordFailure(ipKey);
+      recordFailure(accountKey);
       return res.status(401).json({ error: result.error });
     }
-    clearFailures(key);
+    clearFailures(accountKey);
     if (result.user.isAdmin && result.user.totpEnabled) {
-      const challengeToken = createToken(`totp:${result.user.id}`, 5 * 60 * 1000);
+      const challengeToken = createToken(`totp:${result.user.id}`, 5 * 60 * 1000, result.user.tokenVersion);
       return res.json({ requiresTotp: true, challengeToken });
     }
-    setSessionCookie(req, res, result.user.id, ADMIN_SESSION_MS);
+    setSessionCookie(req, res, result.user.id, ADMIN_SESSION_MS, result.user.tokenVersion);
     res.json({ user: selfUser(result.user) });
   } catch (err) {
     next(err);
@@ -1304,29 +1702,71 @@ app.post('/api/auth/totp/verify', (req, res) => {
     return res.status(429).json({ error: 'Trop de tentatives. Réessaie dans quelques minutes.' });
   }
   const { challengeToken, code } = req.body || {};
-  const uid = verifyToken(challengeToken);
-  if (!uid || !String(uid).startsWith('totp:')) {
+  const payload = verifyTokenPayload(challengeToken);
+  if (!payload || !String(payload.uid).startsWith('totp:')) {
     recordFailure(key);
     return res.status(401).json({ error: 'Session de vérification expirée. Reconnecte-toi.' });
   }
-  const raw = getRawUserById(String(uid).slice(5));
-  if (!raw || !raw.totpEnabled || !verifyTotp(raw.totpSecret, code)) {
+  const raw = getRawUserById(String(payload.uid).slice(5));
+  if (!raw || payload.tv !== Number(raw.tokenVersion || 0)) {
+    recordFailure(key);
+    return res.status(401).json({ error: 'Session de vérification expirée. Reconnecte-toi.' });
+  }
+  const step = raw.totpEnabled
+    ? verifyTotpStep(raw.totpSecret, code, { lastStep: raw.lastTotpStep ?? null })
+    : null;
+  if (step === null || !consumeTotpStep(raw.id, step)) {
     recordFailure(key);
     return res.status(401).json({ error: 'Code TOTP invalide.' });
   }
   clearFailures(key);
-  setSessionCookie(req, res, raw.id, ADMIN_SESSION_MS);
+  setSessionCookie(req, res, raw.id, ADMIN_SESSION_MS, raw.tokenVersion);
   res.json({ user: selfUser(getUserById(raw.id)) });
 });
 
-app.post('/api/admin/totp/setup', (req, res) => {
-  if (!req.user?.isAdmin) {
-    return res.status(403).json({ error: 'Réservé à l’administrateur global.' });
+app.post('/api/admin/totp/setup', async (req, res, next) => {
+  try {
+    if (!req.user?.isAdmin) {
+      return res.status(403).json({ error: 'Réservé à l’administrateur global.' });
+    }
+    const raw = getRawUserById(req.user.id);
+    if (!raw) {
+      return res.status(404).json({ error: 'Compte introuvable.' });
+    }
+    const { currentPassword, password, code, totpCode } = req.body || {};
+    const candidatePassword = currentPassword ?? password;
+    const candidateCode = code ?? totpCode;
+
+    let authorized = false;
+    if (
+      raw.totpEnabled &&
+      candidateCode !== undefined &&
+      candidateCode !== null &&
+      String(candidateCode).trim() !== ''
+    ) {
+      const step = verifyTotpStep(raw.totpSecret, candidateCode, { lastStep: raw.lastTotpStep ?? null });
+      if (step !== null && consumeTotpStep(raw.id, step)) {
+        authorized = true;
+      }
+    } else if (typeof candidatePassword === 'string' && candidatePassword.length > 0) {
+      authorized = await verifyUserPassword(raw.id, candidatePassword);
+    }
+
+    if (!authorized) {
+      return res.status(401).json({
+        error: raw.totpEnabled
+          ? 'Mot de passe actuel ou code TOTP actuel requis.'
+          : 'Mot de passe actuel requis pour configurer la double authentification.',
+      });
+    }
+
+    const secret = generateTotpSecret();
+    setPendingTotpSecret(req.user.id, secret);
+    const otpauthUri = buildOtpAuthUri({ secret, label: req.user.pseudo || 'Admin' });
+    res.json({ secret, otpauthUri });
+  } catch (err) {
+    next(err);
   }
-  const secret = generateTotpSecret();
-  setPendingTotpSecret(req.user.id, secret);
-  const otpauthUri = buildOtpAuthUri({ secret, label: req.user.pseudo || 'Admin' });
-  res.json({ secret, otpauthUri });
 });
 
 app.post('/api/admin/totp/confirm', (req, res) => {
@@ -1334,7 +1774,10 @@ app.post('/api/admin/totp/confirm', (req, res) => {
     return res.status(403).json({ error: 'Réservé à l’administrateur global.' });
   }
   const raw = getRawUserById(req.user.id);
-  if (!raw?.totpSecret || !verifyTotp(raw.totpSecret, req.body?.code)) {
+  const step = raw?.totpSecret
+    ? verifyTotpStep(raw.totpSecret, req.body?.code, { lastStep: raw.lastTotpStep ?? null })
+    : null;
+  if (step === null || !consumeTotpStep(req.user.id, step)) {
     return res.status(400).json({ error: 'Code TOTP invalide.' });
   }
   const updated = enableTotp(req.user.id);
@@ -1346,7 +1789,10 @@ app.post('/api/admin/totp/disable', (req, res) => {
     return res.status(403).json({ error: 'Réservé à l’administrateur global.' });
   }
   const raw = getRawUserById(req.user.id);
-  if (!raw?.totpSecret || !verifyTotp(raw.totpSecret, req.body?.code)) {
+  const step = raw?.totpSecret
+    ? verifyTotpStep(raw.totpSecret, req.body?.code, { lastStep: raw.lastTotpStep ?? null })
+    : null;
+  if (step === null || !consumeTotpStep(req.user.id, step)) {
     return res.status(400).json({ error: 'Code TOTP invalide pour désactiver la 2FA.' });
   }
   const updated = disableTotp(req.user.id);
@@ -1395,7 +1841,7 @@ app.post('/api/auth/password/reset', async (req, res, next) => {
       return res.status(400).json({ error: result.error });
     }
     clearFailures(key);
-    setSessionCookie(req, res, result.user.id, ADMIN_SESSION_MS);
+    setSessionCookie(req, res, result.user.id, ADMIN_SESSION_MS, result.user.tokenVersion);
     res.json({ ok: true, user: selfUser(result.user) });
   } catch (err) {
     next(err);
@@ -1457,6 +1903,7 @@ app.delete('/api/me', (req, res) => {
       broadcastGame(game.id);
     }
   }
+  deletePushSubscriptionsForUser(userId);
   deleteUserAccount(userId);
   saveStore(store);
   broadcastAdminStats();
@@ -1512,6 +1959,7 @@ app.post('/api/me/password', async (req, res, next) => {
       newPassword,
     });
     if (result.error) return res.status(400).json({ error: result.error });
+    setSessionCookie(req, res, result.user.id, ADMIN_SESSION_MS, result.user.tokenVersion);
     res.json({ ok: true, user: selfUser(result.user) });
   } catch (err) {
     next(err);
@@ -1529,6 +1977,13 @@ app.post('/api/claims', (req, res) => {
   if (!req.user || req.user.guest) {
     return res.status(401).json({ error: 'Un compte est requis pour envoyer une réclamation.' });
   }
+  const userKey = `claims:${req.user.id}`;
+  const ipKey = `claims-ip:${req.ip}`;
+  if (isRateLimited(userKey, 5) || isRateLimited(ipKey, 20)) {
+    return res.status(429).json({ error: 'Trop de réclamations envoyées. Réessaie dans quelques minutes.' });
+  }
+  recordFailure(userKey);
+  recordFailure(ipKey);
   const result = createClaim({
     userId: req.user.id,
     gameId: req.body?.gameId,
@@ -1640,6 +2095,7 @@ app.delete('/api/admin/users/:id', (req, res) => {
       broadcastGame(game.id);
     }
   }
+  deletePushSubscriptionsForUser(target.id);
   deleteUserAccount(target.id);
   saveStore(store);
   broadcastAdminStats();
@@ -1653,14 +2109,25 @@ app.post('/api/auth/logout', (req, res) => {
 
 // Un joueur rejoint une partie avec son pseudo, sans compte.
 app.post('/api/games/:code/join', (req, res) => {
+  const joinIpKey = `join:${req.ip}`;
+  const joinFailKey = `join-fail:${req.ip}`;
+  if (isRateLimited(joinIpKey, 30) || isRateLimited(joinFailKey, 10)) {
+    return res.status(429).json({ error: 'Trop de tentatives. Réessaie dans quelques instants.' });
+  }
+  recordFailure(joinIpKey, 60_000);
+
   if (req.user?.isAdmin) {
     return res.status(403).json({ error: 'Le compte administrateur global ne peut pas rejoindre ou jouer une partie.' });
   }
   const code = String(req.params.code || '').trim().toUpperCase();
   const game = store.games[code];
-  if (!game) return res.status(404).json({ error: 'Partie introuvable.' });
+  if (!game) {
+    recordFailure(joinFailKey);
+    return res.status(404).json({ error: 'Partie introuvable.' });
+  }
   const isMember = req.user && (game.players[req.user.id] || requireGameMaster(game, req.user.id));
   if (game.status !== 'lobby' && !isMember) {
+    recordFailure(joinFailKey);
     return res.status(409).json({
       error: game.status === 'finished' ? 'Cette partie est terminée.' : 'Cette partie a déjà commencé.',
     });
@@ -1672,7 +2139,10 @@ app.post('/api/games/:code/join', (req, res) => {
   let user = req.user;
   if (!user) {
     let nickname = cleanNickname(req.body?.nickname);
-    if (!nickname) return res.status(400).json({ error: 'Merci de choisir un prénom ou un pseudo.' });
+    if (!nickname) {
+      recordFailure(joinFailKey);
+      return res.status(400).json({ error: 'Merci de choisir un prénom ou un pseudo.' });
+    }
 
     const taken = new Set(
       Object.values(game.players).map((p) => `${p.firstName} ${p.lastName || ''}`.trim().toLowerCase())
@@ -1681,18 +2151,10 @@ app.post('/api/games/:code/join', (req, res) => {
     for (let i = 2; taken.has(candidate.toLowerCase()); i++) candidate = `${nickname} (${i})`;
     nickname = candidate;
 
-    user = {
-      id: crypto.randomUUID(),
-      firstName: nickname,
-      lastName: '',
-      email: '',
-      platformRole: 'participant',
-      isAdmin: false,
-      guest: true,
-      createdAt: Date.now(),
-    };
-    store.users.push(user);
-    setSessionCookie(req, res, user.id, PLAYER_SESSION_MS);
+    user = createGuestUser(req, res, nickname);
+  } else if (user.guest) {
+    const guestRecord = store.users.find((u) => u.id === user.id);
+    if (guestRecord) guestRecord.lastActiveAt = Date.now();
   }
 
   const canPlayAsManager = !requireGameMaster(game, user.id) || settingsOf(game).organizerPlays;
@@ -1776,6 +2238,76 @@ app.delete('/api/games/:code', requireOrganizer, (req, res) => {
   res.json({ ok: true });
 });
 
+app.post('/api/games/express', (req, res) => {
+  const expressIpKey = `express-create:${req.ip}`;
+  if (isRateLimited(expressIpKey, EXPRESS_CREATE_LIMIT)) {
+    return res.status(429).json({ error: 'Trop de parties express créées. Réessaie dans quelques minutes.' });
+  }
+  if (req.user?.isAdmin) {
+    return res.status(403).json({ error: 'Le compte administrateur global ne peut pas créer ou rejoindre une partie.' });
+  }
+
+  const body = req.body || {};
+  const presetKey = typeof body.preset === 'string' ? body.preset.trim().toLowerCase() : 'parc';
+  const preset = EXPRESS_PRESETS[presetKey] || EXPRESS_PRESETS.parc;
+
+  let user = req.user;
+  if (!user) {
+    const nickname = cleanNickname(body.pseudo ?? body.nickname);
+    if (!nickname) {
+      return res.status(400).json({ error: 'Merci de choisir un prénom ou un pseudo.' });
+    }
+    recordFailure(expressIpKey);
+    user = createGuestUser(req, res, nickname);
+  } else {
+    recordFailure(expressIpKey);
+    if (user.guest) {
+      const guestRecord = store.users.find((u) => u.id === user.id);
+      if (guestRecord) guestRecord.lastActiveAt = Date.now();
+    }
+  }
+
+  let zone = parseValidZone(body.zone);
+  if (!zone) {
+    const latN = toFiniteCoord(body.lat);
+    const lngN = toFiniteCoord(body.lng);
+    if (isValidLatLng(latN, lngN)) {
+      zone = {
+        centerLat: latN,
+        centerLng: lngN,
+        radiusMeters: preset.radiusMeters,
+      };
+    }
+  }
+
+  const settings = mergeSettings(
+    {},
+    {
+      ...body,
+      durationSeconds: preset.durationSeconds,
+      pingIntervalSeconds: preset.pingIntervalSeconds,
+      gameMode: preset.gameMode,
+      ...EXPRESS_FORCED_DEFAULTS,
+    }
+  );
+
+  const game = createGameObject({
+    organizerId: user.id,
+    name: body.name,
+    settings,
+    zone,
+  });
+  game.players[user.id] = newPlayer(user, 'hunter', false);
+
+  store.games[game.id] = game;
+  saveStore(store);
+  broadcastAdminStats();
+  res.status(201).json({
+    game: sanitizeGameForUser(game, user.id),
+    user: publicUser(user),
+  });
+});
+
 app.post('/api/games', requireOrganizer, (req, res) => {
   if (req.user.isAdmin) {
     return res.status(403).json({ error: 'Le compte administrateur global sert uniquement à administrer la plateforme.' });
@@ -1783,45 +2315,34 @@ app.post('/api/games', requireOrganizer, (req, res) => {
   const body = req.body || {};
   const organizer = req.user;
 
-  let code = generateGameCode();
-  while (store.games[code]) code = generateGameCode();
-
-  const zone = body.zone;
-  const validZone =
-    zone && isValidLatLng(Number(zone.centerLat), Number(zone.centerLng)) &&
-    Number(zone.radiusMeters) >= 25 && Number(zone.radiusMeters) <= 20000;
-
-  const settings = mergeSettings({}, body);
-  if (typeof body.autoRevealStats !== 'boolean') {
-    settings.autoRevealStats = Boolean(settings.organizerPlays);
+  const isExpress = body.expressMode === true;
+  const baseDefaults = isExpress
+    ? {
+        minPlayers: 2,
+        rallySeconds: 0,
+        autoRevealStats: true,
+        enableComms: false,
+        proximityCaptureMode: 'confirm',
+      }
+    : {};
+  const settings = mergeSettings(baseDefaults, body);
+  if (!settings.expressMode) {
+    if (typeof body.autoRevealStats !== 'boolean') {
+      settings.autoRevealStats = Boolean(settings.organizerPlays);
+    }
+    if (typeof body.enableComms !== 'boolean') {
+      settings.enableComms = !settings.organizerPlays;
+    }
   }
-  if (typeof body.enableComms !== 'boolean') {
-    settings.enableComms = !settings.organizerPlays;
-  }
-  const game = {
-    id: code,
-    name: (String(body.name || '').trim() || `Chasse ${code}`).slice(0, 80),
+
+  const game = createGameObject({
     organizerId: organizer.id,
-    gmUserId: settings.organizerPlays ? null : organizer.id,
-    gmHistory: [],
+    name: body.name,
     settings,
-    zone: validZone
-      ? { centerLat: Number(zone.centerLat), centerLng: Number(zone.centerLng), radiusMeters: Number(zone.radiusMeters) }
-      : null,
-    status: 'lobby',
-    paused: false,
-    pausedAt: null,
-    winner: null,
-    winReason: null,
-    createdAt: Date.now(),
-    startedAt: null,
-    endsAt: null,
-    lastPingAt: null,
-    nextPingAt: null,
-    players: {},
-  };
+    zone: parseValidZone(body.zone),
+  });
 
-  store.games[code] = game;
+  store.games[game.id] = game;
   saveStore(store);
   broadcastAdminStats();
   res.status(201).json({ game: sanitizeGameForUser(game, organizer.id) });
@@ -1861,6 +2382,87 @@ app.get('/api/games/:code/traces', async (req, res) => {
     res.status(500).json({ error: 'Impossible de lire les tracés.' });
   }
 });
+
+function executeCapture(game, hunter, target, now = Date.now(), source = 'qr') {
+  const s = settingsOf(game);
+  hunter.captures = (hunter.captures || 0) + 1;
+  if (game._pendingCaptures) {
+    delete game._pendingCaptures[target.userId];
+  }
+
+  if (s.gameMode === 'zombie') {
+    target.initialGameRole = target.initialGameRole || 'hunted';
+    target.gameRole = 'hunter';
+    target.infected = true;
+    target.infectedAt = now;
+    target.infectedBy = hunter.userId;
+    target.captureSource = source;
+    delete target.captureCode;
+    target.pingPos = null;
+    clearZoneTier(target);
+    target.outOfZone = false;
+    clearNearState(game, target);
+    sendAlert({
+      game,
+      targets: [target.userId],
+      type: 'infected',
+      title: 'Contaminé !',
+      body: 'Tu es contaminé ! Tu deviens Chasseur',
+      payload: { source, hunterId: hunter.userId },
+      critical: true,
+    });
+    const otherIds = Object.keys(game.players).filter((id) => id !== target.userId);
+    sendAlert({
+      game,
+      targets: otherIds,
+      type: 'capture',
+      title: 'Contamination !',
+      body: `${target.pseudo || target.firstName} a été contaminé par ${hunter.pseudo || hunter.firstName} et devient Chasseur.`,
+      payload: { source, hunterId: hunter.userId, targetId: target.userId },
+      critical: false,
+    });
+    checkWinConditions(game, now);
+    saveStore(store);
+    broadcastGame(game.id);
+    return { ok: true, gameId: game.id, capturedName: target.firstName, infected: true, source };
+  }
+
+  eliminate(target, 'capture', now, hunter.userId);
+  target.captureSource = source;
+  clearNearState(game, target);
+  notifyElimination(game, target);
+  sendAlert({
+    game,
+    targets: [target.userId],
+    type: 'captured',
+    title: 'Capturé !',
+    body: `Tu as été capturé par ${hunter.pseudo || hunter.firstName}.`,
+    payload: { source, hunterId: hunter.userId },
+    critical: true,
+  });
+  const otherIds = Object.keys(game.players).filter((id) => id !== target.userId);
+  sendAlert({
+    game,
+    targets: otherIds,
+    type: 'capture',
+    title: 'Capture !',
+    body: `${target.pseudo || target.firstName} a été capturé par ${hunter.pseudo || hunter.firstName}.`,
+    payload: { source, hunterId: hunter.userId, targetId: target.userId },
+    critical: false,
+  });
+  checkWinConditions(game, now);
+  saveStore(store);
+  broadcastGame(game.id);
+  return { ok: true, gameId: game.id, capturedName: target.firstName, infected: false, source };
+}
+
+function clearPendingCapturesForUser(game, userId) {
+  if (!game?._pendingCaptures || !userId) return;
+  delete game._pendingCaptures[userId];
+  for (const [targetId, req] of Object.entries(game._pendingCaptures)) {
+    if (req?.hunterId === userId) delete game._pendingCaptures[targetId];
+  }
+}
 
 // Capture : le chasseur scanne le QR code affiché sur le téléphone du chassé
 // (ou tape le code de 6 caractères affiché dessous).
@@ -1903,76 +2505,21 @@ app.post('/api/capture', (req, res) => {
   }
 
   clearFailures(key);
-  const s = settingsOf(game);
-  const now = Date.now();
-  hunter.captures = (hunter.captures || 0) + 1;
-
-  if (s.gameMode === 'zombie') {
-    target.initialGameRole = target.initialGameRole || 'hunted';
-    target.gameRole = 'hunter';
-    target.infected = true;
-    target.infectedAt = now;
-    target.infectedBy = hunter.userId;
-    delete target.captureCode;
-    target.pingPos = null;
-    clearZoneTier(target);
-    target.outOfZone = false;
-    clearNearState(game, target);
-    sendAlert({
-      game,
-      targets: [target.userId],
-      type: 'infected',
-      title: 'Contaminé !',
-      body: 'Tu es contaminé ! Tu deviens Chasseur',
-      critical: true,
-    });
-    const otherIds = Object.keys(game.players).filter((id) => id !== target.userId);
-    sendAlert({
-      game,
-      targets: otherIds,
-      type: 'capture',
-      title: 'Contamination !',
-      body: `${target.pseudo || target.firstName} a été contaminé par ${hunter.pseudo || hunter.firstName} et devient Chasseur.`,
-      critical: false,
-    });
-    checkWinConditions(game, now);
-    saveStore(store);
-    broadcastGame(game.id);
-    return res.json({ ok: true, gameId: game.id, capturedName: target.firstName, infected: true });
-  }
-
-  eliminate(target, 'capture', now, hunter.userId);
-  clearNearState(game, target);
-  notifyElimination(game, target);
-  sendAlert({
-    game,
-    targets: [target.userId],
-    type: 'captured',
-    title: 'Capturé !',
-    body: `Tu as été capturé par ${hunter.pseudo || hunter.firstName}.`,
-    critical: true,
-  });
-  const otherIds = Object.keys(game.players).filter((id) => id !== target.userId);
-  sendAlert({
-    game,
-    targets: otherIds,
-    type: 'capture',
-    title: 'Capture !',
-    body: `${target.pseudo || target.firstName} a été capturé par ${hunter.pseudo || hunter.firstName}.`,
-    critical: false,
-  });
-  checkWinConditions(game, now);
-  saveStore(store);
-  broadcastGame(game.id);
-  res.json({ ok: true, gameId: game.id, capturedName: target.firstName });
+  const result = executeCapture(game, hunter, target, Date.now(), 'qr');
+  return res.json(
+    result.infected
+      ? { ok: true, gameId: result.gameId, capturedName: result.capturedName, infected: true }
+      : { ok: true, gameId: result.gameId, capturedName: result.capturedName }
+  );
 });
 
 // --- SOCKET.IO TEMPS RÉEL ---
 
 io.use((socket, next) => {
-  const user = findUser(userIdFromCookieHeader(socket.handshake.headers.cookie));
+  const user = authenticateSession(socket.handshake.headers.cookie);
   if (!user) return next(new Error('Non authentifié'));
   socket.data.userId = user.id;
+  socket.data.tokenVersion = user.guest ? 0 : Number(user.tokenVersion || 0);
   next();
 });
 
@@ -2073,6 +2620,10 @@ io.on('connection', (socket) => {
       }
     } else {
       game.players[user.id].connected = true;
+    }
+    if (user.guest) {
+      const guestRecord = store.users.find((u) => u.id === user.id);
+      if (guestRecord) guestRecord.lastActiveAt = Date.now();
     }
     saveStore(store);
     broadcastGame(code);
@@ -2205,7 +2756,9 @@ io.on('connection', (socket) => {
     } else if (before !== game.settings.organizerPlays) {
       const mgrId = managerUserId(game);
       const org = findUser(mgrId);
-      if (game.settings.organizerPlays && org && !game.players[org.id]) {
+      if (org?.guest) {
+        game.settings.organizerPlays = true;
+      } else if (game.settings.organizerPlays && org && !game.players[org.id]) {
         game.gmUserId = null;
         game.players[org.id] = newPlayer(org, 'hunter', true);
       } else if (!game.settings.organizerPlays && mgrId) {
@@ -2312,9 +2865,10 @@ io.on('connection', (socket) => {
     // Tirage au sort parmi les joueurs connectés (organisateur compris s'il joue).
     const connected = Object.values(game.players).filter((p) => p.connected);
     const wanted = s.huntedCount;
-    if (connected.length < MIN_PLAYERS) {
+    const requiredPlayers = s.expressMode ? 2 : (s.minPlayers || MIN_PLAYERS);
+    if (connected.length < requiredPlayers) {
       socket.emit('game:error', {
-        message: `Il faut au moins ${MIN_PLAYERS} joueurs connectés pour lancer une partie (actuellement ${connected.length}).`,
+        message: `Il faut au moins ${requiredPlayers} joueurs connectés pour lancer une partie (actuellement ${connected.length}).`,
       });
       return;
     }
@@ -2372,6 +2926,7 @@ io.on('connection', (socket) => {
     game.pausedAt = null;
     game._beacons = [];
     game._decoys = [];
+    game._pendingCaptures = {};
     game.drops = [];
     if (s.boostsEnabled) {
       for (const p of Object.values(game.players)) {
@@ -2462,6 +3017,7 @@ io.on('connection', (socket) => {
     if (!game || game.status !== 'running' || game.paused) return;
     game.paused = true;
     game.pausedAt = Date.now();
+    game._pendingCaptures = {};
     sendAlert({
       game,
       targets: Object.keys(game.players),
@@ -2687,6 +3243,7 @@ io.on('connection', (socket) => {
       }
     }
     clearNearState(game, p);
+    clearPendingCapturesForUser(game, p.userId);
     sendAlert({
       game,
       targets: [p.userId],
@@ -2837,6 +3394,7 @@ io.on('connection', (socket) => {
     if (!game || game.status !== 'running' || !p) return;
     if (eliminated) {
       eliminate(p, 'organizer');
+      clearPendingCapturesForUser(game, p.userId);
       notifyElimination(game, p);
       sendAlert({
         game,
@@ -3036,9 +3594,7 @@ io.on('connection', (socket) => {
       return;
     }
 
-    if (isGmUser) {
-      handleGmPosition(game, latN, lngN, accuracy, now);
-    }
+    const gmReunionChanged = isGmUser ? handleGmPosition(game, latN, lngN, accuracy, now) : false;
     const player = game.players[userId];
     const prevPos = player.livePos ? { ...player.livePos } : null;
     player.livePos = {
@@ -3051,6 +3607,11 @@ io.on('connection', (socket) => {
     // Suivi indépendant de la phase : il doit aussi tourner pendant le regroupement (finished, non révélée).
     player.lastSeenAt = now;
     player._unreachableNotified = false;
+    if (now - (player._lastGuestTouchAt || 0) > 60_000) {
+      player._lastGuestTouchAt = now;
+      const guestRecord = store.users.find((u) => u.id === userId);
+      if (guestRecord?.guest) guestRecord.lastActiveAt = now;
+    }
     const tracking = (game.status === 'running' && !game.paused) || (game.status === 'finished' && !game.revealed);
     if (tracking) {
       if (game.reunionPoint) player.atReunion = isNear(player.livePos, game.reunionPoint, settingsOf(game).pointToleranceMeters);
@@ -3064,33 +3625,195 @@ io.on('connection', (socket) => {
     const changed = game.status === 'running' && !game.paused ? applyPositionRules(game, player, prevPos, now) : false;
     if (changed) checkWinConditions(game);
 
-    if (changed || player.gameRole === 'hunter' || game.status !== 'running') {
+    if (changed || gmReunionChanged || game.status !== 'running') {
       broadcastGame(code);
     } else {
-      // Position d'un chassé : seuls lui-même, l'organisateur spectateur et les spectateurs autorisés la reçoivent.
-      const room = io.sockets.adapter.rooms.get(`game:${code}`);
-      if (room) {
-        const mgrId = managerUserId(game);
-        const specEnabled = Boolean(settingsOf(game).spectatorEnabled);
-        const isSpotlit = Boolean(player.activeEffects?.spotlightUntil > now);
-        let playerProfiles = null;
-        for (const sid of room) {
-          const sock = io.sockets.sockets.get(sid);
-          if (!sock) continue;
-          const viewerId = sock.data.userId;
-          const isSpectatingOrganizer = viewerId === mgrId && !game.players[mgrId];
-          const viewerPlayer = game.players[viewerId];
-          const isOutSpectator = Boolean(specEnabled && viewerPlayer && !isInPlay(viewerPlayer));
-          const isHunterViewerInPlay = Boolean(viewerPlayer?.gameRole === 'hunter' && isInPlay(viewerPlayer));
-          const isHunterSeeingSpotlight = Boolean(isSpotlit && isHunterViewerInPlay);
-          const hasActiveCompass = Boolean(isHunterViewerInPlay && viewerPlayer.activeEffects?.compassUntil > now);
-          if (viewerId === userId || isSpectatingOrganizer || isOutSpectator || isHunterSeeingSpotlight || hasActiveCompass) {
-            if (!playerProfiles) playerProfiles = buildPlayerProfileMap(game);
-            sock.emit('game:state', sanitizeGameForUser(game, viewerId, playerProfiles));
-          }
-        }
-      }
+      broadcastPositionDelta(game, player, now);
     }
+  });
+
+  socket.on('capture:proximityRequest', ({ gameId, targetUserId } = {}, callback) => {
+    const reply = typeof callback === 'function' ? callback : () => {};
+    const code = String(gameId || '').trim().toUpperCase();
+    const targetId = String(targetUserId || '').trim();
+    const game = store.games[code];
+    const userId = socket.data.userId;
+
+    if (!game || game.status !== 'running') {
+      return reply({ ok: false, error: 'Partie non démarrée ou terminée.' });
+    }
+    if (game.paused) {
+      return reply({ ok: false, error: 'La partie est actuellement en pause.' });
+    }
+    const now = Date.now();
+    if (isRallyPhase(game, now)) {
+      return reply({ ok: false, error: 'La chasse n’a pas encore commencé (ralliement en cours).' });
+    }
+    const s = settingsOf(game);
+    if (s.proximityCaptureMode === 'off') {
+      return reply({ ok: false, error: 'La capture de proximité est désactivée.' });
+    }
+
+    const hunter = game.players?.[userId];
+    if (!hunter || hunter.gameRole !== 'hunter') {
+      return reply({ ok: false, error: 'Seul un chasseur de cette partie peut capturer.' });
+    }
+    if (!isInPlay(hunter) || hunter.paused) {
+      return reply({ ok: false, error: 'Tu es éliminé ou en pause, tu ne peux pas capturer.' });
+    }
+    if (hunter.activeEffects?.blackoutUntil > now) {
+      return reply({ ok: false, error: 'Impossible de capturer pendant un Blackout.' });
+    }
+    if (!hasFreshPosition(hunter, now)) {
+      return reply({ ok: false, error: 'Ta position GPS est requise ou trop ancienne.' });
+    }
+
+    const target = targetId ? game.players?.[targetId] : null;
+    if (!target || target.userId === hunter.userId) {
+      return reply({ ok: false, error: 'Cible introuvable.' });
+    }
+    if (target.gameRole !== 'hunted') {
+      return reply({ ok: false, error: `${target.firstName} n’est pas un chassé.` });
+    }
+    if (target.captured || !isInPlay(target) || target.paused) {
+      return reply({ ok: false, error: `${target.firstName} n’est plus en jeu.` });
+    }
+    if (!hasFreshPosition(target, now)) {
+      return reply({ ok: false, error: 'Position GPS de la cible indisponible ou expirée.' });
+    }
+
+    const dist = haversineMeters(
+      Number(hunter.livePos.lat),
+      Number(hunter.livePos.lng),
+      Number(target.livePos.lat),
+      Number(target.livePos.lng)
+    );
+    if (!Number.isFinite(dist) || dist > PROXIMITY_CAPTURE_METERS) {
+      return reply({
+        ok: false,
+        error: `Cible trop éloignée (${Math.round(dist)} m, max ${PROXIMITY_CAPTURE_METERS} m).`,
+      });
+    }
+    const distanceMeters = Math.round(dist);
+
+    if (s.proximityCaptureMode === 'instant') {
+      const result = executeCapture(game, hunter, target, now, 'proximity');
+      return reply({ ...result, mode: 'instant' });
+    }
+
+    if (!game._pendingCaptures || typeof game._pendingCaptures !== 'object') {
+      game._pendingCaptures = {};
+    }
+    const existing = game._pendingCaptures[target.userId];
+    if (existing && existing.expiresAt > now) {
+      return reply({
+        ok: false,
+        error: 'Une demande de confirmation est déjà en attente pour ce joueur.',
+        pending: true,
+        requestId: existing.requestId,
+        expiresAt: existing.expiresAt,
+      });
+    }
+
+    const requestId = crypto.randomUUID();
+    const hunterPseudo = hunter.pseudo || hunter.firstName;
+    const expiresAt = now + PROXIMITY_CONFIRM_TTL_MS;
+    game._pendingCaptures[target.userId] = {
+      requestId,
+      hunterId: hunter.userId,
+      hunterPseudo,
+      targetUserId: target.userId,
+      distanceMeters,
+      createdAt: now,
+      expiresAt,
+    };
+
+    emitToUser(game.id, target.userId, 'capture:proximityRequest', {
+      gameId: game.id,
+      requestId,
+      hunterId: hunter.userId,
+      hunterPseudo,
+      distanceMeters,
+      expiresAt,
+    });
+    void sendPushToUsers([target.userId], {
+      type: 'proximity-capture-request',
+      title: 'Capture à proximité !',
+      body: `${hunterPseudo} te demande de confirmer ta capture (${distanceMeters} m).`,
+      gameId: game.id,
+      requestId,
+      tag: `${game.id}:prox:${target.userId}`,
+      critical: true,
+    }).catch((err) => console.error('Erreur envoi push proximité:', err.message));
+
+    broadcastGame(game.id);
+    return reply({
+      ok: true,
+      mode: 'confirm',
+      pending: true,
+      requestId,
+      expiresAt,
+      distanceMeters,
+    });
+  });
+
+  socket.on('capture:proximityRespond', ({ gameId, requestId, accept } = {}, callback) => {
+    const reply = typeof callback === 'function' ? callback : () => {};
+    const code = String(gameId || '').trim().toUpperCase();
+    const reqId = String(requestId || '').trim();
+    const accepted = Boolean(accept);
+    const game = store.games[code];
+    const userId = socket.data.userId;
+
+    if (!game || game.status !== 'running') {
+      return reply({ ok: false, error: 'Partie non démarrée ou terminée.' });
+    }
+    if (game.paused) {
+      return reply({ ok: false, error: 'La partie est actuellement en pause.' });
+    }
+    const target = game.players?.[userId];
+    if (!target || target.gameRole !== 'hunted' || target.captured || !isInPlay(target) || target.paused) {
+      return reply({ ok: false, error: 'Action impossible dans ton état actuel.' });
+    }
+
+    const pending = game._pendingCaptures?.[userId];
+    const now = Date.now();
+    if (!pending || !reqId || pending.requestId !== reqId) {
+      return reply({ ok: false, error: 'Demande de capture introuvable.' });
+    }
+    if (pending.expiresAt <= now) {
+      delete game._pendingCaptures[userId];
+      broadcastGame(game.id);
+      return reply({ ok: false, error: 'Demande de capture expirée.' });
+    }
+
+    delete game._pendingCaptures[userId];
+
+    if (accepted) {
+      const hunter = game.players?.[pending.hunterId];
+      if (!hunter || hunter.gameRole !== 'hunter' || !isInPlay(hunter) || hunter.paused) {
+        broadcastGame(game.id);
+        return reply({ ok: false, error: 'Le chasseur n’est plus en jeu.' });
+      }
+      const result = executeCapture(game, hunter, target, now, 'proximity_confirm');
+      return reply({ ...result, accepted: true });
+    }
+
+    const declinedPayload = {
+      gameId: game.id,
+      requestId: pending.requestId,
+      hunterId: pending.hunterId,
+      targetUserId: target.userId,
+      targetPseudo: target.pseudo || target.firstName,
+    };
+    io.to(`game:${game.id}`).emit('capture:proximityDeclined', declinedPayload);
+    broadcastGame(game.id);
+    return reply({
+      ok: true,
+      accepted: false,
+      declined: true,
+      requestId: pending.requestId,
+    });
   });
 
   // Détresse : le joueur sort du jeu (ni capturable, ni pingé, zone gelée, ne compte plus pour la victoire).
@@ -3107,6 +3830,7 @@ io.on('connection', (socket) => {
       reason: reason === 'battery' ? 'battery' : 'other',
     };
     setPaused(p, true, now);
+    clearPendingCapturesForUser(game, p.userId);
     saveStore(store);
     const mgrId = managerUserId(game);
     emitToUser(game.id, mgrId, 'help:raised', {
@@ -3293,8 +4017,16 @@ function shutdown(signal) {
   saveStore(store);
   flushTraces();
   io.close();
-  server.close(() => process.exit(0));
-  setTimeout(() => process.exit(0), 5000).unref();
+  server.close(() => {
+    closePushDb();
+    closeStoreDb();
+    process.exit(0);
+  });
+  setTimeout(() => {
+    closePushDb();
+    closeStoreDb();
+    process.exit(0);
+  }, 5000).unref();
 }
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));

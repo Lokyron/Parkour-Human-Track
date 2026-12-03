@@ -69,10 +69,12 @@ function ensureDb(dbPath) {
       passwordParams TEXT,
       mustResetPassword INTEGER NOT NULL DEFAULT 0,
       emailVerifiedAt INTEGER,
+      tokenVersion INTEGER NOT NULL DEFAULT 0,
+      lastTotpStep INTEGER,
       createdAt INTEGER NOT NULL
     );
   `);
-  // Migration douce : ajouter avatarId et colonnes TOTP si la base existait déjà.
+  // Migration douce : ajouter avatarId et colonnes TOTP / tokenVersion si la base existait déjà.
   const cols = db.prepare('PRAGMA table_info(users)').all();
   if (!cols.some((c) => c.name === 'avatarId')) {
     db.exec("ALTER TABLE users ADD COLUMN avatarId TEXT NOT NULL DEFAULT 'ghost'");
@@ -82,6 +84,12 @@ function ensureDb(dbPath) {
   }
   if (!cols.some((c) => c.name === 'totpEnabled')) {
     db.exec('ALTER TABLE users ADD COLUMN totpEnabled INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!cols.some((c) => c.name === 'lastTotpStep')) {
+    db.exec('ALTER TABLE users ADD COLUMN lastTotpStep INTEGER');
+  }
+  if (!cols.some((c) => c.name === 'tokenVersion')) {
+    db.exec('ALTER TABLE users ADD COLUMN tokenVersion INTEGER NOT NULL DEFAULT 0');
   }
   db.exec(`
 
@@ -221,6 +229,7 @@ function rowToUser(row) {
     emailVerifiedAt: row.emailVerifiedAt || null,
     avatarId: row.avatarId || 'ghost',
     totpEnabled: Boolean(row.totpEnabled),
+    tokenVersion: Number(row.tokenVersion || 0),
     createdAt: row.createdAt,
     guest: false,
   };
@@ -355,9 +364,15 @@ export async function changeUserPassword({ userId, currentPassword, newPassword 
 
   const { hash, salt, params } = await hashPassword(newPassword);
   ensureDb()
-    .prepare('UPDATE users SET passwordHash = ?, passwordSalt = ?, passwordParams = ?, mustResetPassword = 0 WHERE id = ?')
+    .prepare('UPDATE users SET passwordHash = ?, passwordSalt = ?, passwordParams = ?, mustResetPassword = 0, tokenVersion = tokenVersion + 1 WHERE id = ?')
     .run(hash, salt, params, userId);
   return { user: getUserById(userId) };
+}
+
+export async function verifyUserPassword(userId, password) {
+  const row = getRawUserById(userId);
+  if (!row) return false;
+  return verifyPassword(password, row);
 }
 
 export async function authenticateAccount(identifier, password) {
@@ -415,7 +430,7 @@ export async function consumePasswordResetToken(rawToken, newPassword) {
   }
   d.prepare(`
     UPDATE users
-    SET passwordHash = ?, passwordSalt = ?, passwordParams = ?, mustResetPassword = 0
+    SET passwordHash = ?, passwordSalt = ?, passwordParams = ?, mustResetPassword = 0, tokenVersion = tokenVersion + 1
     WHERE id = ?
   `).run(hash, salt, params, entry.userId);
 
@@ -749,7 +764,7 @@ export function getRawUserById(userId) {
 
 export function setPendingTotpSecret(userId, secret) {
   ensureDb()
-    .prepare('UPDATE users SET totpSecret = ?, totpEnabled = 0 WHERE id = ?')
+    .prepare('UPDATE users SET totpSecret = ?, totpEnabled = 0, lastTotpStep = NULL WHERE id = ?')
     .run(secret, userId);
 }
 
@@ -762,9 +777,17 @@ export function enableTotp(userId) {
 
 export function disableTotp(userId) {
   ensureDb()
-    .prepare('UPDATE users SET totpSecret = NULL, totpEnabled = 0 WHERE id = ?')
+    .prepare('UPDATE users SET totpSecret = NULL, totpEnabled = 0, lastTotpStep = NULL WHERE id = ?')
     .run(userId);
   return getUserById(userId);
+}
+
+export function consumeTotpStep(userId, step) {
+  if (!userId || !Number.isInteger(step)) return false;
+  const res = ensureDb()
+    .prepare('UPDATE users SET lastTotpStep = ? WHERE id = ? AND (lastTotpStep IS NULL OR lastTotpStep < ?)')
+    .run(step, userId, step);
+  return res.changes > 0;
 }
 
 export function deleteUserAccount(userId) {

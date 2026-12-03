@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   BatteryLow,
+  Bell,
   Check,
   Compass,
   Copy,
@@ -16,6 +17,7 @@ import {
   Flag,
   Heart,
   LifeBuoy,
+  Lock,
   LogOut,
   MapPin,
   Maximize2,
@@ -38,6 +40,7 @@ import {
   Timer,
   Trash2,
   Trophy,
+  Unlock,
   Users,
   Video,
   VideoOff,
@@ -45,8 +48,12 @@ import {
   WifiOff,
   Wrench,
   X,
+  Zap,
 } from 'lucide-react';
+import { BOOST_EMOJI } from '../../shared/boosts.js';
 import { useRtcStar } from '../hooks/useRtcStar.js';
+import { mergeGamePositions } from '../positions.js';
+import { subscribeWebPush } from '../pwa.js';
 import ConfirmButton from './ConfirmButton.jsx';
 import GameMap from './GameMap.jsx';
 import SettingsPanel, { FeedbackToggle } from './SettingsPanel.jsx';
@@ -102,27 +109,6 @@ const BEACON_BUTTONS = [
   { kind: 'backup', label: 'Renfort', emoji: '⚡', color: '#f59e0b' },
 ];
 const BEACON_META = Object.fromEntries(BEACON_BUTTONS.map((b) => [b.kind, b]));
-
-// Icônes de repère pour les bonus de terrain (selon kind renvoyé par le serveur)
-const BOOST_EMOJI = {
-  blackout: '🕶️',
-  radar_blackout: '🕶️',
-  blackout_radar: '🕶️',
-  compass: '🧭',
-  hot_trail: '🧭',
-  piste_chaude: '🧭',
-  zone_shield: '🛡️',
-  shield: '🛡️',
-  bouclier_zone: '🛡️',
-  siren: '🚨',
-  sirene: '🚨',
-  decoy: '🎭',
-  radar_ping: '📡',
-  radar_reverse: '👁️',
-  quick_scan: '📡',
-  spotlight: '🔦',
-  ghost: '👻',
-};
 
 const COMPASS_DIRS = [
   { label: 'N', arrow: '↑' },
@@ -742,6 +728,23 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm, onJoinGame
   const [userInteracted, setUserInteracted] = useState(
     () => typeof navigator !== 'undefined' && Boolean(navigator.userActivation?.hasBeenActive)
   );
+  const pushSupported =
+    typeof window !== 'undefined' &&
+    'PushManager' in window &&
+    'Notification' in window;
+  const [pushPermission, setPushPermission] = useState(() =>
+    typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'default'
+  );
+  const [pushPending, setPushPending] = useState(false);
+  const pushSyncedRef = useRef(false);
+  const [pocketMode, setPocketMode] = useState(false);
+  const [unlockProgress, setUnlockProgress] = useState(0);
+  const unlockTimerRef = useRef(null);
+  const unlockStartRef = useRef(0);
+  const [proximitySendingId, setProximitySendingId] = useState(null);
+  const [proximityDeclinedMsg, setProximityDeclinedMsg] = useState('');
+  const [respondingCapture, setRespondingCapture] = useState(false);
+  const lastCaptureReqKeyRef = useRef('');
 
   const shownBandRef = useRef(null);
   const bandTimerRef = useRef(null);
@@ -773,6 +776,48 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm, onJoinGame
   }, [gameId]);
 
   useEffect(() => {
+    if (!pushSupported || pushPermission !== 'granted' || pushSyncedRef.current) return;
+    pushSyncedRef.current = true;
+    subscribeWebPush({ gameId }).catch(() => {});
+  }, [pushSupported, pushPermission, gameId]);
+
+  function cancelPocketUnlock() {
+    if (unlockTimerRef.current) {
+      clearInterval(unlockTimerRef.current);
+      unlockTimerRef.current = null;
+    }
+    unlockStartRef.current = 0;
+    setUnlockProgress(0);
+  }
+
+  function startPocketUnlock(e) {
+    if (e?.button != null && e.button !== 0) return;
+    e?.preventDefault?.();
+    if (unlockTimerRef.current) return;
+    const durationMs = 1000;
+    unlockStartRef.current = Date.now();
+    setUnlockProgress(5);
+    unlockTimerRef.current = setInterval(() => {
+      const elapsed = Date.now() - unlockStartRef.current;
+      const pct = Math.min(100, Math.round((elapsed / durationMs) * 100));
+      setUnlockProgress(pct);
+      if (elapsed >= durationMs) {
+        cancelPocketUnlock();
+        setPocketMode(false);
+      }
+    }, 40);
+  }
+
+  useEffect(() => {
+    if (game?.status !== 'running') {
+      cancelPocketUnlock();
+      setPocketMode(false);
+    }
+  }, [game?.status]);
+
+  useEffect(() => () => cancelPocketUnlock(), []);
+
+  useEffect(() => {
     if (!game?.paused || game?.status !== 'running') {
       setPauseDismissed(false);
       return;
@@ -786,6 +831,57 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm, onJoinGame
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
+
+  const rawPendingCaptureReq =
+    game?.status === 'running' &&
+    meInGame &&
+    !meInGame.eliminated &&
+    !meInGame.extracted &&
+    !meInGame.captured &&
+    !game.paused &&
+    meInGame.pendingCaptureRequest
+      ? meInGame.pendingCaptureRequest
+      : null;
+  const pendingCaptureReq =
+    rawPendingCaptureReq && (!rawPendingCaptureReq.expiresAt || rawPendingCaptureReq.expiresAt > now)
+      ? rawPendingCaptureReq
+      : null;
+  const pendingCaptureReqKey = pendingCaptureReq
+    ? `${pendingCaptureReq.requestId || pendingCaptureReq.id || pendingCaptureReq.hunterUserId || pendingCaptureReq.hunterId || 'req'}:${pendingCaptureReq.expiresAt || ''}`
+    : '';
+
+  useEffect(() => {
+    if (!pendingCaptureReqKey) {
+      lastCaptureReqKeyRef.current = '';
+      setRespondingCapture(false);
+      return;
+    }
+    if (lastCaptureReqKeyRef.current !== pendingCaptureReqKey) {
+      lastCaptureReqKeyRef.current = pendingCaptureReqKey;
+      setRespondingCapture(false);
+      cancelPocketUnlock();
+      setPocketMode(false);
+      buzz('zone-2', { critical: true });
+    }
+  }, [pendingCaptureReqKey]);
+
+  useEffect(() => {
+    if (!proximityDeclinedMsg) return undefined;
+    const id = setTimeout(() => setProximityDeclinedMsg(''), 5000);
+    return () => clearTimeout(id);
+  }, [proximityDeclinedMsg]);
+
+  useEffect(() => {
+    if (!proximitySendingId) return undefined;
+    const id = setTimeout(() => setProximitySendingId(null), 1500);
+    return () => clearTimeout(id);
+  }, [proximitySendingId]);
+
+  useEffect(() => {
+    if (!respondingCapture) return undefined;
+    const id = setTimeout(() => setRespondingCapture(false), 2000);
+    return () => clearTimeout(id);
+  }, [respondingCapture]);
 
   // Fermeture des modales/tiroirs à la touche Échap
   useEffect(() => {
@@ -907,6 +1003,8 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm, onJoinGame
         setShowScanner(false);
         setActiveDrawer(null);
         setConfirmBoost(null);
+        setProximitySendingId(null);
+        setProximityDeclinedMsg('');
       } else if (Array.isArray(state.beacons)) {
         setLiveBeacons((prev) => {
           const t = Date.now();
@@ -924,6 +1022,10 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm, onJoinGame
         });
       }
       setError('');
+    });
+
+    s.on('game:positions', (payload) => {
+      setGame((prev) => mergeGamePositions(prev, payload));
     });
 
     s.on('connect_error', () => {
@@ -1072,6 +1174,16 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm, onJoinGame
         setNotice({ tone: 'info', text: 'La chasse commence !' });
       }
       if (phase === 'extraction') setNotice({ tone: 'info', text: 'Le point d’extraction est apparu !' });
+    });
+    s.on('capture:proximityDeclined', (payload) => {
+      setProximitySendingId(null);
+      const who = payload?.targetPseudo || payload?.pseudo || payload?.targetName || payload?.name;
+      const text = who
+        ? `${who} : Capture refusée — utilise le QR code !`
+        : 'Capture refusée — utilise le QR code !';
+      buzz('zone-1');
+      setNotice({ tone: 'warn', text });
+      setProximityDeclinedMsg(text);
     });
 
     return () => {
@@ -1380,6 +1492,24 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm, onJoinGame
   const myInventory = Array.isArray(game?.myInventory) ? game.myInventory : [];
   const myEffects = game?.myEffects || null;
   const hasBoosts = game?.status === 'running' && iAmIn && myInventory.length > 0;
+  const proximityTargets =
+    game?.status === 'running' &&
+    meInGame &&
+    !meInGame.eliminated &&
+    !meInGame.extracted &&
+    myRole === 'hunter' &&
+    !game.paused &&
+    !isRally &&
+    Array.isArray(meInGame.proximityTargets)
+      ? meInGame.proximityTargets.filter((t) => t && (t.userId || t.targetUserId))
+      : [];
+  const showProximityBar =
+    game?.status === 'running' &&
+    myRole === 'hunter' &&
+    iAmIn &&
+    !game.paused &&
+    !isRally &&
+    (proximityTargets.length > 0 || Boolean(proximityDeclinedMsg));
 
   const blackoutRaw = myEffects?.blackout;
   const blackoutUntil = Number.isFinite(myEffects?.blackoutUntil)
@@ -1684,6 +1814,29 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm, onJoinGame
     }
   }
 
+  function handleProximityCaptureRequest(targetUserId) {
+    if (!socket || !game?.id || !targetUserId) return;
+    setProximitySendingId(targetUserId);
+    setProximityDeclinedMsg('');
+    socket.emit('capture:proximityRequest', {
+      gameId: game.id,
+      targetUserId,
+    });
+  }
+
+  function handleProximityRespond(accept) {
+    if (!socket || !pendingCaptureReq || respondingCapture) return;
+    setRespondingCapture(true);
+    const requestId = pendingCaptureReq.requestId || pendingCaptureReq.id;
+    const hunterUserId = pendingCaptureReq.hunterUserId || pendingCaptureReq.hunterId;
+    socket.emit('capture:proximityRespond', {
+      gameId: game?.id || gameId,
+      accept: Boolean(accept),
+      ...(requestId ? { requestId } : {}),
+      ...(hunterUserId ? { hunterUserId } : {}),
+    });
+  }
+
   function handleMapClick(lat, lng) {
     if (pickMode === 'zone' && isOrganizer && socket) {
       socket.emit('game:setZone', {
@@ -1821,6 +1974,86 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm, onJoinGame
     const next = theme === 'light' ? 'dark' : 'light';
     setTheme(setThemePreference(next));
   }
+
+  async function handleEnablePush() {
+    if (pushPending) return;
+    setPushPending(true);
+    try {
+      const result = await subscribeWebPush({ gameId });
+      const nextPerm =
+        typeof window !== 'undefined' && 'Notification' in window
+          ? Notification.permission
+          : pushPermission;
+      setPushPermission(nextPerm);
+      if (result.ok) {
+        pushSyncedRef.current = true;
+        setNotice({ tone: 'info', text: 'Alertes en poche (Push) activées.' });
+      } else if (result.reason === 'denied') {
+        setNotice({
+          tone: 'warn',
+          text: 'Notifications bloquées : autorise-les dans les réglages de ton navigateur pour recevoir les alertes en poche.',
+        });
+      } else if (result.reason === 'unavailable' || result.reason === 'subscribe-failed') {
+        setNotice({
+          tone: 'warn',
+          text: 'Les alertes Push ne sont pas disponibles sur ce serveur pour le moment.',
+        });
+      } else if (result.reason === 'insecure') {
+        setNotice({
+          tone: 'warn',
+          text: 'Les alertes Push nécessitent une connexion HTTPS sécurisée.',
+        });
+      }
+    } finally {
+      setPushPending(false);
+    }
+  }
+
+  const rawLives = Number.isFinite(meInGame?.lives) ? Math.max(0, meInGame.lives) : 0;
+  const configuredMaxLives = [
+    meInGame?.maxLives,
+    game?.maxLives,
+    game?.settings?.maxLives,
+    game?.settings?.lives,
+  ].find((v) => Number.isFinite(v) && v > 0);
+  const maxLives = Math.min(10, Math.max(rawLives, configuredMaxLives ?? 2));
+
+  const pushButton = pushSupported && pushPermission !== 'granted' && (
+    <button
+      type="button"
+      onClick={handleEnablePush}
+      disabled={pushPending}
+      title={
+        pushPermission === 'denied'
+          ? 'Notifications bloquées dans les réglages du navigateur'
+          : 'Activer les alertes en poche (Push)'
+      }
+      aria-label="Activer les alertes en poche (Push)"
+      className="btn-cyber btn-ghost shrink-0 p-2 min-h-[36px] min-w-[36px] sm:px-2.5 flex items-center justify-center gap-1 text-xs cursor-pointer"
+    >
+      <Bell className={`w-3.5 h-3.5 shrink-0 ${pushPermission === 'denied' ? 'text-muted' : 'text-cyan'}`} />
+      <span className="sm:hidden">{pushPending ? '…' : 'Push'}</span>
+      <span className="hidden sm:inline">{pushPending ? 'Activation…' : 'Alertes en poche (Push)'}</span>
+    </button>
+  );
+
+  const pocketButton = (
+    <button
+      type="button"
+      onClick={() => {
+        setActiveDrawer(null);
+        setConfirmBoost(null);
+        cancelPocketUnlock();
+        setPocketMode(true);
+      }}
+      title="Activer le Mode Poche (verrouille l’écran contre les touches accidentelles)"
+      aria-label="Activer le Mode Poche"
+      className="btn-cyber btn-ghost shrink-0 p-2 min-h-[36px] min-w-[36px] sm:px-2.5 flex items-center justify-center gap-1 text-xs cursor-pointer"
+    >
+      <Lock className="w-3.5 h-3.5 shrink-0 text-violet" />
+      <span>Poche</span>
+    </button>
+  );
 
   const themeButton = (
     <button
@@ -2061,11 +2294,19 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm, onJoinGame
     </>
   );
 
+  const minPlayers = game.settings?.expressMode ? 2 : MIN_PLAYERS;
+
   return (
     <div
       className={`min-h-screen max-w-4xl mx-auto px-3 pt-3 flex flex-col ${
         isRunning
-          ? `gap-2.5 ${hasBoosts ? 'pb-[calc(8.75rem+env(safe-area-inset-bottom,0px))]' : 'pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))]'}`
+          ? `gap-2.5 ${
+              showProximityBar && hasBoosts
+                ? 'pb-[calc(13rem+env(safe-area-inset-bottom,0px))]'
+                : showProximityBar || hasBoosts
+                  ? 'pb-[calc(9.5rem+env(safe-area-inset-bottom,0px))]'
+                  : 'pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))]'
+            }`
           : 'gap-4 pb-6'
       } ${roleThemeClass}`}
     >
@@ -2105,11 +2346,14 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm, onJoinGame
                 {roleHeaderBadge.label}
               </span>
               {meInGame && iAmIn && (
-                <span className="inline-flex items-center gap-1 shrink-0" aria-label={`${meInGame.lives} vie(s) restante(s)`}>
-                  {[0, 1].map((i) => (
+                <span
+                  className="inline-flex items-center gap-1 shrink-0"
+                  aria-label={`${rawLives} vie(s) restante(s) sur ${maxLives}`}
+                >
+                  {Array.from({ length: maxLives }, (_, i) => i).map((i) => (
                     <Heart
                       key={i}
-                      className={`w-4 h-4 ${i < meInGame.lives ? 'heart text-danger fill-danger' : 'heart-lost text-muted'}`}
+                      className={`w-4 h-4 ${i < rawLives ? 'heart text-danger fill-danger' : 'heart-lost text-muted'}`}
                     />
                   ))}
                 </span>
@@ -2120,6 +2364,8 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm, onJoinGame
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">
+              {pushButton}
+              {pocketButton}
               {themeButton}
               {game.gmUserId && showPlayerComms && (
                 rtc.joined ? (
@@ -2217,6 +2463,7 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm, onJoinGame
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
+            {pushButton}
             {themeButton}
             {gpsChip}
           </div>
@@ -2669,10 +2916,10 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm, onJoinGame
                 {isOrganizer && game.status === 'lobby' && (
                   <button
                     onClick={() => socket?.emit('game:start', { gameId })}
-                    disabled={connectedCount < MIN_PLAYERS || connectedCount <= (game.huntedCount || 1)}
+                    disabled={connectedCount < minPlayers || connectedCount <= (game.huntedCount || 1)}
                     title={
-                      connectedCount < MIN_PLAYERS
-                        ? `Il faut au moins ${MIN_PLAYERS} joueurs connectés (actuellement ${connectedCount})`
+                      connectedCount < minPlayers
+                        ? `Il faut au moins ${minPlayers} joueurs connectés (actuellement ${connectedCount})`
                         : `${game.huntedCount || 1} chassé(s) réglé(s) pour ${connectedCount} joueur(s) : réduis le nombre de chassés à ${Math.max(1, connectedCount - 1)} au plus`
                     }
                     className="btn-cyber btn-primary inline-flex items-center gap-1.5 min-h-[44px] px-3.5 text-xs disabled:opacity-40"
@@ -2684,9 +2931,17 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm, onJoinGame
               </div>
 
               {game.status === 'lobby' && (
-                <p className="text-xs text-muted card-sub px-3 py-2">
-                  {game.huntedCount || 1} chassé(s) tiré(s) au sort au lancement parmi les {connectedCount} joueur(s) connecté(s) ; tous les autres seront chasseurs.
-                </p>
+                <div className="text-xs text-muted card-sub px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    {game.huntedCount || 1} chassé(s) tiré(s) au sort au lancement parmi les {connectedCount} joueur(s) connecté(s) ; tous les autres seront chasseurs.
+                  </span>
+                  {Boolean(game.settings?.expressMode) && (
+                    <span className="badge badge-cyan inline-flex items-center gap-1">
+                      <Zap className="w-3 h-3 shrink-0" />
+                      Express • Duel dès 2 joueurs
+                    </span>
+                  )}
+                </div>
               )}
 
               {meInGame && game.status === 'lobby' && (
@@ -2840,6 +3095,56 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm, onJoinGame
           className="fixed bottom-0 inset-x-0 z-[1500] pht-bottom-bar backdrop-blur-md border-t border-violet/35"
           style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom, 0px))' }}
         >
+          {showProximityBar && (
+            <div className="max-w-4xl mx-auto px-2.5 pt-2 pb-1.5 border-b border-danger/30 space-y-1.5">
+              {proximityDeclinedMsg && (
+                <p
+                  role="alert"
+                  className="text-xs font-semibold text-amber-100 bg-amber-500/20 border border-amber-400/50 rounded-xl px-3 py-1.5 flex items-center justify-between gap-2"
+                >
+                  <span>{proximityDeclinedMsg}</span>
+                  <button
+                    type="button"
+                    onClick={() => setProximityDeclinedMsg('')}
+                    className="text-muted hover:text-ink p-0.5 cursor-pointer"
+                    aria-label="Fermer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </p>
+              )}
+              {proximityTargets.map((target) => {
+                const targetUserId = target.userId || target.targetUserId;
+                const targetName = target.pseudo || target.name || target.firstName || 'Chassé';
+                const rawDist = target.distanceMeters ?? target.distance;
+                const distLabel = Number.isFinite(Number(rawDist))
+                  ? `${Math.max(0, Math.round(Number(rawDist)))} m`
+                  : '< 10 m';
+                const isPending = Boolean(target.pending) || proximitySendingId === targetUserId;
+                return (
+                  <button
+                    key={targetUserId}
+                    type="button"
+                    disabled={isPending}
+                    onClick={() => handleProximityCaptureRequest(targetUserId)}
+                    className={`btn-cyber w-full min-h-[52px] px-4 text-sm font-bold ${
+                      isPending
+                        ? 'btn-ghost border-amber-400/60 text-amber-200'
+                        : 'btn-danger shadow-[0_0_24px_rgba(255,42,95,0.45)] border border-rose-300/40'
+                    }`}
+                  >
+                    <Crosshair className="w-5 h-5 shrink-0" />
+                    <span className="truncate">
+                      {isPending
+                        ? `Confirmation demandée à ${targetName}…`
+                        : `Capturer ${targetName} (${distLabel})`}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           {hasBoosts && !game.paused && (
             <div className="max-w-4xl mx-auto px-2.5 pt-2 flex items-center gap-1.5 overflow-x-auto border-b border-amber-400/15 pb-1.5">
               <button
@@ -3484,6 +3789,171 @@ export default function GameRoom({ gameId, user, onLeave, onBecomeGm, onJoinGame
           onBack={onLeave}
         />
       )}
+
+      {isRunning &&
+        pocketMode &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Mode Poche actif"
+            className="fixed inset-0 z-[2800] bg-black text-slate-300 flex flex-col items-center justify-between px-6 text-center select-none touch-none"
+            style={{
+              backgroundColor: '#000000',
+              paddingTop: 'max(2rem, env(safe-area-inset-top, 0px))',
+              paddingBottom: 'max(2.5rem, env(safe-area-inset-bottom, 0px))',
+            }}
+            onContextMenu={(e) => e.preventDefault()}
+          >
+            <div className="flex flex-col items-center gap-2 mt-4">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-slate-800 bg-slate-950 text-[11px] font-tech tracking-wider text-slate-400">
+                <Lock className="w-3.5 h-3.5 text-slate-500" />
+                MODE POCHE ACTIF
+              </span>
+              <p className="text-xs text-slate-500 max-w-xs leading-relaxed">
+                Écran verrouillé contre les touches accidentelles. GPS et alertes critiques restent actifs.
+              </p>
+            </div>
+
+            <div className="flex flex-col items-center gap-3 my-auto">
+              <p className="font-tech text-3xl font-bold text-slate-400 tabular-nums">
+                {formatCountdown(isRally ? rallyRemainingMs : remainingGameMs)}
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] font-tech">
+                <span
+                  className={`px-2.5 py-1 rounded-full border ${
+                    gpsStatus === 'active'
+                      ? 'border-slate-800 text-slate-400'
+                      : 'border-rose-900/70 text-rose-400'
+                  }`}
+                >
+                  {simMode ? 'Simu GPS' : gpsStatus === 'active' ? 'GPS OK' : 'GPS inactif'}
+                </span>
+                {game.paused && (
+                  <span className="px-2.5 py-1 rounded-full border border-amber-700/60 text-amber-300">
+                    Partie en pause
+                  </span>
+                )}
+                {zoneActive && (
+                  <span className="px-2.5 py-1 rounded-full border border-rose-700/70 text-rose-400 animate-pulse">
+                    HORS ZONE • {formatCountdown(zoneRemainingMs)}
+                  </span>
+                )}
+                {shownBand && PROXIMITY_STYLE[shownBand] && (
+                  <span className="px-2.5 py-1 rounded-full border border-rose-700/70 text-rose-300">
+                    {PROXIMITY_STYLE[shownBand].text}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="w-full max-w-xs space-y-2">
+              <button
+                type="button"
+                onPointerDown={startPocketUnlock}
+                onPointerUp={cancelPocketUnlock}
+                onPointerLeave={cancelPocketUnlock}
+                onPointerCancel={cancelPocketUnlock}
+                onBlur={cancelPocketUnlock}
+                onKeyDown={(e) => {
+                  if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) startPocketUnlock(e);
+                }}
+                onKeyUp={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') cancelPocketUnlock();
+                }}
+                onContextMenu={(e) => e.preventDefault()}
+                style={{ WebkitTouchCallout: 'none' }}
+                className="relative w-full min-h-[56px] rounded-2xl border border-slate-700 bg-slate-950 text-slate-200 font-semibold text-sm overflow-hidden flex items-center justify-center gap-2 cursor-pointer select-none touch-none active:border-cyan/60"
+              >
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-y-0 left-0 bg-cyan/25 transition-[width] duration-75 ease-linear"
+                  style={{ width: `${unlockProgress}%` }}
+                />
+                <span className="relative z-10 inline-flex items-center gap-2 px-4">
+                  <Unlock className="w-4 h-4 text-cyan shrink-0" />
+                  <span>
+                    {unlockProgress > 0
+                      ? `Déverrouillage… ${unlockProgress}%`
+                      : 'Maintenir 1 s pour déverrouiller'}
+                  </span>
+                </span>
+              </button>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {pendingCaptureReq &&
+        createPortal(
+          (() => {
+            const hunterName =
+              pendingCaptureReq.hunterPseudo ||
+              pendingCaptureReq.hunterName ||
+              pendingCaptureReq.pseudo ||
+              pendingCaptureReq.name ||
+              pendingCaptureReq.firstName ||
+              'Un chasseur';
+            const rawDist = pendingCaptureReq.distanceMeters ?? pendingCaptureReq.distance;
+            const distText = Number.isFinite(Number(rawDist))
+              ? `${Math.max(0, Math.round(Number(rawDist)))} m`
+              : 'moins de 10 m';
+            const remSec = pendingCaptureReq.expiresAt
+              ? Math.max(1, Math.ceil((pendingCaptureReq.expiresAt - now) / 1000))
+              : null;
+            return (
+              <div
+                role="alertdialog"
+                aria-modal="true"
+                aria-labelledby="pht-proximity-capture-title"
+                className="fixed inset-0 z-[2850] bg-[#04050d]/92 backdrop-blur-md flex items-center justify-center p-4 animate-backdrop-in"
+              >
+                <div className="panel border-2 border-danger max-w-sm w-full p-5 space-y-4 shadow-[0_0_50px_rgba(255,42,95,0.45)] animate-modal-in text-center">
+                  <div className="mx-auto w-14 h-14 rounded-2xl bg-danger/20 border border-danger/60 text-danger flex items-center justify-center">
+                    <Crosshair className="w-7 h-7" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <p className="font-tech text-[11px] uppercase tracking-widest text-danger font-bold">
+                      Capture de proximité
+                    </p>
+                    <h2
+                      id="pht-proximity-capture-title"
+                      className="font-display text-xl font-extrabold text-ink leading-snug"
+                    >
+                      {hunterName} te touche à {distText} !
+                    </h2>
+                    {remSec != null && (
+                      <p className="font-tech text-xs text-muted">
+                        Réponse attendue sous {remSec} s
+                      </p>
+                    )}
+                  </div>
+                  <div className="space-y-2.5 pt-1">
+                    <button
+                      type="button"
+                      disabled={respondingCapture}
+                      onClick={() => handleProximityRespond(true)}
+                      className="btn-cyber btn-danger w-full min-h-[54px] text-sm font-bold"
+                    >
+                      <Check className="w-4 h-4 shrink-0" />
+                      Confirmer ma capture
+                    </button>
+                    <button
+                      type="button"
+                      disabled={respondingCapture}
+                      onClick={() => handleProximityRespond(false)}
+                      className="btn-cyber btn-ghost w-full min-h-[48px] text-sm"
+                    >
+                      <X className="w-4 h-4 shrink-0" />
+                      Faux signal (continuer)
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })(),
+          document.body
+        )}
     </div>
   );
 }

@@ -1,4 +1,7 @@
+import { useState } from 'react';
+import { Zap } from 'lucide-react';
 import AnimatedBg from './AnimatedBg.jsx';
+import { ExpressGameModal } from './ExpressGameCreator.jsx';
 import HumanTrackLogo from './HumanTrackLogo.jsx';
 
 const FEATURES = [
@@ -28,7 +31,15 @@ const FEATURES = [
   },
 ];
 
-export default function LandingScreen({ onSelectMode, onOpenLegal }) {
+export default function LandingScreen({
+  onSelectMode,
+  onOpenLegal,
+  onExpressCreated,
+  onEnterGame,
+  initialPseudo = '',
+}) {
+  const [expressOpen, setExpressOpen] = useState(false);
+
   return (
     <div className="relative min-h-screen flex flex-col">
       <AnimatedBg />
@@ -67,32 +78,44 @@ export default function LandingScreen({ onSelectMode, onOpenLegal }) {
               Transformez n’importe quel quartier, parc ou terrain en jeu de traque GPS grandeur nature, entre amis ou en grand événement. Chasseurs connectés, cibles sous ping intermittent, zone qui se resserre et poste de commandement Game Master.
             </p>
 
-            <div className="flex flex-wrap gap-3.5 mb-4">
-              <button
-                type="button"
-                onClick={() => onSelectMode('guest')}
-                className="btn-cyber btn-primary px-6 min-h-[52px] text-sm"
-              >
-                Rejoindre avec un code
-              </button>
-              <button
-                type="button"
-                onClick={() => onSelectMode('login')}
-                className="btn-cyber btn-ghost px-6 min-h-[52px] text-sm"
-              >
-                Se connecter
-              </button>
-              <button
-                type="button"
-                onClick={() => onSelectMode('register')}
-                className="btn-cyber btn-admin px-6 min-h-[52px] text-sm"
-              >
-                Créer un compte
-              </button>
+            <div className="space-y-3 mb-4">
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setExpressOpen(true)}
+                  className="btn-cyber btn-primary px-7 min-h-[56px] text-base font-bold shadow-[0_0_26px_rgba(0,229,255,0.42)] w-full sm:w-auto"
+                >
+                  <Zap className="w-5 h-5 shrink-0" />
+                  Partie Express (2 taps)
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={() => onSelectMode('guest')}
+                  className="btn-cyber btn-ghost border-cyan/45 px-5 min-h-[48px] text-sm"
+                >
+                  Rejoindre avec un code
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSelectMode('login')}
+                  className="btn-cyber btn-ghost px-5 min-h-[48px] text-sm"
+                >
+                  Se connecter
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSelectMode('register')}
+                  className="btn-cyber btn-admin px-5 min-h-[48px] text-sm"
+                >
+                  Créer un compte
+                </button>
+              </div>
             </div>
 
             <p className="text-xs text-muted max-w-lg">
-              Rejoins une partie en invité avec un simple code, ou crée un compte pour organiser tes parties, piloter en tant que Game Master et conserver ton historique.
+              Lance une Partie Express en 2 taps sans inscription, rejoins une partie avec un code, ou crée un compte pour piloter en tant que Game Master et conserver ton historique.
             </p>
           </div>
         </main>
@@ -129,6 +152,17 @@ export default function LandingScreen({ onSelectMode, onOpenLegal }) {
           </div>
         </footer>
       </div>
+
+      <ExpressGameModal
+        open={expressOpen}
+        initialPseudo={initialPseudo}
+        onClose={() => setExpressOpen(false)}
+        onCreated={(data) => {
+          setExpressOpen(false);
+          if (onExpressCreated) onExpressCreated(data.game.id, data.user);
+          else onEnterGame?.(data.game.id, false, data.user);
+        }}
+      />
     </div>
   );
 }

@@ -56,18 +56,26 @@ export function hotp(secret, counter) {
   return String(code % 1_000_000).padStart(6, '0');
 }
 
-export function verifyTotp(secret, candidate, { window = 1, now = Date.now() } = {}) {
+export function verifyTotpStep(secret, candidate, { window = 1, now = Date.now(), lastStep = null } = {}) {
   const clean = String(candidate || '').replace(/\s+/g, '');
-  if (!/^\d{6}$/.test(clean) || !secret) return false;
-  const step = Math.floor(now / 30_000);
+  if (!/^\d{6}$/.test(clean) || !secret) return null;
+  const baseStep = Math.floor(now / 30_000);
   const a = Buffer.from(clean);
   for (let w = -window; w <= window; w += 1) {
-    const expected = Buffer.from(hotp(secret, step + w));
+    const step = baseStep + w;
+    if (lastStep !== null && Number.isFinite(lastStep) && step <= lastStep) {
+      continue;
+    }
+    const expected = Buffer.from(hotp(secret, step));
     if (a.length === expected.length && crypto.timingSafeEqual(a, expected)) {
-      return true;
+      return step;
     }
   }
-  return false;
+  return null;
+}
+
+export function verifyTotp(secret, candidate, opts = {}) {
+  return verifyTotpStep(secret, candidate, opts) !== null;
 }
 
 export function buildOtpAuthUri({ secret, label, issuer = 'Human Track' }) {

@@ -46,12 +46,15 @@ function sign(payload) {
   return crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
 }
 
-export function createToken(userId, ttlMs) {
-  const payload = Buffer.from(JSON.stringify({ uid: userId, exp: Date.now() + ttlMs })).toString('base64url');
+export function createToken(userId, ttlMs, tokenVersion = 0) {
+  const tv = Number.isInteger(tokenVersion) ? tokenVersion : Number(tokenVersion || 0);
+  const payload = Buffer.from(
+    JSON.stringify({ uid: userId, exp: Date.now() + ttlMs, tv })
+  ).toString('base64url');
   return `${payload}.${sign(payload)}`;
 }
 
-export function verifyToken(token) {
+export function verifyTokenPayload(token) {
   if (typeof token !== 'string') return null;
   const [payload, sig] = token.split('.');
   if (!payload || !sig) return null;
@@ -62,10 +65,15 @@ export function verifyToken(token) {
   try {
     const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf-8'));
     if (!data.uid || typeof data.exp !== 'number' || data.exp < Date.now()) return null;
-    return data.uid;
+    if (typeof data.tv !== 'number' || !Number.isInteger(data.tv)) return null;
+    return { uid: data.uid, tv: data.tv, exp: data.exp };
   } catch {
     return null;
   }
+}
+
+export function verifyToken(token) {
+  return verifyTokenPayload(token)?.uid || null;
 }
 
 export function parseCookies(header = '') {
@@ -80,13 +88,17 @@ export function parseCookies(header = '') {
   return out;
 }
 
+export function sessionFromCookieHeader(header) {
+  return verifyTokenPayload(parseCookies(header)[COOKIE_NAME]);
+}
+
 export function userIdFromCookieHeader(header) {
   return verifyToken(parseCookies(header)[COOKIE_NAME]);
 }
 
-export function setSessionCookie(req, res, userId, ttlMs) {
+export function setSessionCookie(req, res, userId, ttlMs, tokenVersion = 0) {
   const parts = [
-    `${COOKIE_NAME}=${createToken(userId, ttlMs)}`,
+    `${COOKIE_NAME}=${createToken(userId, ttlMs, tokenVersion)}`,
     'Path=/',
     'HttpOnly',
     'SameSite=Lax',
@@ -109,31 +121,50 @@ export function checkAdminPassword(candidate) {
   return crypto.timingSafeEqual(a, b);
 }
 
-// Limiteur simple en mémoire : N échecs max par IP sur une fenêtre glissante.
+// Limiteur simple en mémoire : N échecs max par clé sur une fenêtre glissante.
 const failures = new Map();
 const WINDOW_MS = 10 * 60 * 1000;
 const MAX_FAILURES = 5;
 
-export function isRateLimited(ip) {
-  const entry = failures.get(ip);
+export function isRateLimited(key, max = MAX_FAILURES) {
+  const entry = failures.get(key);
   if (!entry) return false;
-  if (Date.now() - entry.first > WINDOW_MS) {
-    failures.delete(ip);
+  if (Date.now() > entry.expiresAt) {
+    failures.delete(key);
     return false;
   }
-  return entry.count >= MAX_FAILURES;
+  return entry.count >= max;
 }
 
-export function recordFailure(ip) {
+export function recordFailure(key, windowMs = WINDOW_MS) {
   const now = Date.now();
-  const entry = failures.get(ip);
-  if (!entry || now - entry.first > WINDOW_MS) {
-    failures.set(ip, { first: now, count: 1 });
+  const entry = failures.get(key);
+  if (!entry || now > entry.expiresAt) {
+    failures.set(key, { first: now, expiresAt: now + windowMs, count: 1 });
   } else {
     entry.count += 1;
   }
 }
 
-export function clearFailures(ip) {
-  failures.delete(ip);
+export function clearFailures(key) {
+  failures.delete(key);
 }
+
+export function purgeExpiredFailures(now = Date.now()) {
+  let purged = 0;
+  for (const [key, entry] of failures.entries()) {
+    if (now > entry.expiresAt) {
+      failures.delete(key);
+      purged += 1;
+    }
+  }
+  return purged;
+}
+
+export function getFailureMapSize() {
+  return failures.size;
+}
+
+setInterval(() => {
+  purgeExpiredFailures();
+}, 5 * 60 * 1000).unref();

@@ -365,24 +365,24 @@
           <div class="kpi-sub">Pilotage & sécurité grands groupes</div>
         </div>
         <div class="kpi">
-          <div class="kpi-label">Vagues 1 &amp; 2</div>
-          <div class="kpi-value" style="color: var(--green);">Terminées ✅</div>
-          <div class="kpi-sub">Tests E2E, unitaires &amp; Build OK</div>
+          <div class="kpi-label">Lots 1 à 4</div>
+          <div class="kpi-value" style="color: var(--green);">Terminés ✅</div>
+          <div class="kpi-sub">Express, Proximité, Push, SQLite OK</div>
         </div>
         <div class="kpi">
-          <div class="kpi-label">Prochain cap</div>
-          <div class="kpi-value" style="color: var(--amber);">Vague 3</div>
-          <div class="kpi-sub">Web Push, SQLite, Sécurité &amp; Décisions</div>
+          <div class="kpi-label">Plus tard (Communauté)</div>
+          <div class="kpi-value" style="color: var(--amber);">2 chantiers</div>
+          <div class="kpi-sub">Mode Solo/IA &amp; Parties publiques</div>
         </div>
       </div>
 
       <div class="progress-box">
         <div class="progress-head">
           <span>Avancement global de la feuille de route</span>
-          <strong id="progress-label">19 actions réalisées • Vagues 1 &amp; 2 terminées</strong>
+          <strong id="progress-label">30 actions réalisées • Express &amp; Proximité inclus</strong>
         </div>
         <div class="progress-track">
-          <div class="progress-fill" id="progress-fill" style="width: 74%;"></div>
+          <div class="progress-fill" id="progress-fill" style="width: 94%;"></div>
         </div>
       </div>
     </div>
@@ -404,11 +404,47 @@
     <section id="changelog">
       <div class="sec-header">
         <span class="sec-num">02</span>
-        <h2>Journal des modifications déjà effectuées (Lots 1 &amp; 2)</h2>
+        <h2>Journal des modifications déjà effectuées (Lots 1, 2 &amp; 3)</h2>
       </div>
       <div class="callout callout-good">
-        <div class="callout-title">Validé par <code>npm test</code> (5 suites OK), <code>node tools/test-wave2.mjs</code> (E2E OK) et <code>npm run build</code> (54 fichiers précachés)</div>
-        Toutes les modifications ci-dessous ont été implémentées sans toucher au mode Game Master (<code>src/components/gm/*</code> intact).
+        <div class="callout-title">Validé par <code>npm test</code>, <code>test-wave2.mjs</code>, <code>test-wave3.mjs</code>, <code>test-wave4.mjs</code> et <code>npm run build</code> (54 fichiers précachés)</div>
+        Toutes les modifications ci-dessous ont été implémentées sans toucher à l'interface du mode Game Master (<code>GmWorkspace</code>, <code>GmDesktop</code>, <code>GmMobile</code>, <code>GmCommsPanel</code> intacts).
+      </div>
+      <div class="grid-2" style="margin-bottom: 16px;">
+        <div class="card">
+          <div class="card-title">Lot 4 — Partie Express (2 taps) &amp; Duel <span class="badge b-done">Fait ✅</span></div>
+          <ul>
+            <li><strong>Route <code>POST /api/games/express</code></strong> : création en 2 taps (y compris sans compte via invité auto), presets <em>Parc 15 min</em>, <em>Quartier 30 min</em>, <em>Zombie 20 min</em>, ralliement <code>0 s</code>, Duel dès <code>2 joueurs</code>, centrage GPS auto.</li>
+            <li><strong>UI Express (<code>ExpressGameCreator.jsx</code>)</strong> : accessible dès <code>LandingScreen.jsx</code> et <code>DashboardScreen.jsx</code> pour tous les joueurs, sans altérer le mode GM (3 joueurs min conservé).</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-title">Lot 4 — Capture de proximité (&lt; 10 m) <span class="badge b-done">Fait ✅</span></div>
+          <ul>
+            <li><strong>Modes configurables (<code>proximityCaptureMode</code>)</strong> : <code>off</code> (QR seul), <code>confirm</code> (confirmation 1-tap du chassé sous 15 s, défaut Express) ou <code>instant</code>.</li>
+            <li><strong>UX Terrain (<code>GameRoom.jsx</code>)</strong> : bouton rapide chasseur <em>« Capturer [Pseudo] (X m) »</em>, modale urgente côté chassé, et repli QR code conservé.</li>
+          </ul>
+        </div>
+      </div>
+      <div class="grid-2" style="margin-bottom: 16px;">
+        <div class="card">
+          <div class="card-title">Lot 3 — Frontend : Résilience, WebRTC, Push &amp; Mode Poche <span class="badge b-done">Fait ✅</span></div>
+          <ul>
+            <li><strong>WebRTC <em>perfect negotiation</em> (<code>useRtcStar.js</code>)</strong> : négociation symétrique GM ↔ joueur, conservation des appels P2P si ICE reste connecté lors d'une coupure WS, et non-mise en cache des échecs <code>/api/rtc-config</code>.</li>
+            <li><strong>Web Push (<code>public/sw.js</code>, <code>src/pwa.js</code>, <code>GameRoom.jsx</code>)</strong> : listeners <code>push</code> + <code>notificationclick</code>, <code>subscribeWebPush()</code> et bouton <em>Alertes en poche (Push)</em> dans l'en-tête.</li>
+            <li><strong>Mode Poche &amp; Cœurs dynamiques (<code>GameRoom.jsx</code>)</strong> : écran de verrouillage tactile anti-faux-appuis (maintien 1 s) et affichage dynamique du nombre de vies.</li>
+            <li><strong>Deltas &amp; Contrat unique</strong> : écoute de <code>game:positions</code> (<code>src/positions.js</code>) et consommation de <code>shared/boosts.js</code> dans <code>GameRoom</code>, <code>GameMap</code> et <code>useGmGame</code>.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-title">Lot 3 — Backend : SQLite, Push VAPID, Sécurité &amp; Deltas <span class="badge b-done">Fait ✅</span></div>
+          <ul>
+            <li><strong>Store SQLite (<code>server/store.js</code>)</strong> : migration hors <code>data.json</code> vers <code>DATA_DIR/games.db</code> (WAL, import auto de <code>data.json</code>, transactions ciblées, purge TTL 24 h des invités).</li>
+            <li><strong>Web Push VAPID natif (<code>server/push.js</code>)</strong> : génération/persistance P-256, JWT ES256 + chiffrement <code>aes128gcm</code> RFC 8291 pur <code>node:crypto</code>, déclenché sur alertes critiques.</li>
+            <li><strong>Durcissement Sécurité</strong> : anti-rejeu TOTP (<code>lastTotpStep</code>), révocation de sessions via <code>tokenVersion</code>, mot de passe requis pour <code>/api/admin/totp/setup</code>, rate-limit cloisonné <code>ip:id</code> + purge <code>failures</code>, timeout 5 s dans <code>mailer.js</code>.</li>
+            <li><strong>Deltas <code>game:positions</code></strong> : diffusion légère filtrée par rôle sur <code>player:position</code> sans resérialiser tout <code>game</code>, + <code>tools/test-wave3.mjs</code>.</li>
+          </ul>
+        </div>
       </div>
       <div class="grid-2" style="margin-bottom: 16px;">
         <div class="card">
@@ -661,35 +697,35 @@
               <td><strong>Rejeu GPS & Redraw Leaflet</strong><br><code>GameRoom.jsx</code>, <code>GameMap.jsx</code></td>
               <td>Émission bloquée hors-ligne ; marqueurs Leaflet patchés par <code>layersMapRef</code>.</td>
             </tr>
-            <tr data-status="todo">
-              <td><span class="badge b-todo">À faire</span></td>
+            <tr data-status="done">
+              <td><span class="badge b-done">Fait ✅</span></td>
               <td><span class="badge b-crit">Critique</span></td>
-              <td><strong><code>saveStore()</code> synchrone & <code>data.json</code></strong><br><code>server/store.js:62</code></td>
-              <td>Migrer les parties et invités (avec TTL 24h) vers SQLite, ou Postgres/Redis à grande échelle.</td>
+              <td><strong><code>saveStore()</code> synchrone &amp; <code>data.json</code></strong><br><code>server/store.js</code></td>
+              <td>Migré vers SQLite (<code>games.db</code> WAL), import auto <code>data.json</code> et purge TTL 24 h des invités.</td>
             </tr>
-            <tr data-status="todo">
-              <td><span class="badge b-todo">À faire</span></td>
+            <tr data-status="done">
+              <td><span class="badge b-done">Fait ✅</span></td>
               <td><span class="badge b-crit">Critique</span></td>
-              <td><strong>Coupure en poche (iOS/Android)</strong><br><code>public/sw.js</code></td>
-              <td>Implémenter les notifications <strong>Web Push (VAPID)</strong> pour réveiller le joueur en poche.</td>
+              <td><strong>Coupure en poche (iOS/Android)</strong><br><code>server/push.js</code>, <code>public/sw.js</code></td>
+              <td>Notifications <strong>Web Push (VAPID)</strong> natives implémentées + <strong>Mode Poche</strong> tactile en course.</td>
             </tr>
-            <tr data-status="todo">
-              <td><span class="badge b-todo">À faire</span></td>
+            <tr data-status="done">
+              <td><span class="badge b-done">Fait ✅</span></td>
               <td><span class="badge b-maj">Majeur</span></td>
-              <td><strong>Durcissement TOTP, Sessions & Rate-limit</strong><br><code>totp.js</code>, <code>auth.js</code></td>
-              <td>Anti-rejeu <code>lastTotpStep</code>, <code>tokenVersion</code> pour révoquer les cookies, clé rate-limit <code>ip:identifier</code> pour les ateliers sur Wi-Fi partagé.</td>
+              <td><strong>Durcissement TOTP, Sessions &amp; Rate-limit</strong><br><code>totp.js</code>, <code>auth.js</code>, <code>accounts.js</code></td>
+              <td>Anti-rejeu <code>lastTotpStep</code>, <code>tokenVersion</code>, rate-limit <code>ip:identifier</code>, timeout <code>mailer.js</code>.</td>
             </tr>
-            <tr data-status="todo">
-              <td><span class="badge b-todo">À faire</span></td>
+            <tr data-status="done">
+              <td><span class="badge b-done">Fait ✅</span></td>
               <td><span class="badge b-maj">Majeur</span></td>
               <td><strong>Renégociation WebRTC</strong><br><code>src/hooks/useRtcStar.js</code></td>
-              <td>Implémenter <em>perfect negotiation</em> et ne pas détruire les appels P2P si ICE reste connecté.</td>
+              <td><em>Perfect negotiation</em> implémentée, P2P conservé si ICE connecté, cache ICE sain uniquement.</td>
             </tr>
-            <tr data-status="todo">
-              <td><span class="badge b-todo">À faire</span></td>
+            <tr data-status="done">
+              <td><span class="badge b-done">Fait ✅</span></td>
               <td><span class="badge b-moy">Moyen</span></td>
-              <td><strong>Dette & Monolithes</strong><br><code>server/index.js</code>, <code>GameRoom.jsx</code></td>
-              <td>Découper en modules, unifier les 4 définitions de Boosts/Malus dans <code>shared/boosts.js</code>, corriger les cœurs figés sur 2 vies.</td>
+              <td><strong>Contrat Boosts &amp; Cœurs dynamiques</strong><br><code>shared/boosts.js</code>, <code>GameRoom.jsx</code></td>
+              <td>4 définitions unifiées dans <code>shared/boosts.js</code> et affichage dynamique des cœurs de vie.</td>
             </tr>
           </tbody>
         </table>
@@ -723,15 +759,15 @@
           <div class="task-item"><span>OAuth Google / Apple (clés externes requises)</span><span class="badge b-todo">À faire</span></div>
         </div>
         <div class="card">
-          <div class="card-title">Vague 3 &amp; Décisions Produit <span class="badge b-cut">À venir</span></div>
-          <div class="task-item"><span>Mode Partie Express sans GM (2 taps)</span><span class="badge b-think">Réflexion</span></div>
-          <div class="task-item"><span>Mode Solo / Défi IA</span><span class="badge b-think">Réflexion</span></div>
-          <div class="task-item"><span>Capture de proximité (&lt; 10 m)</span><span class="badge b-think">Réflexion</span></div>
-          <div class="task-item"><span>Parties publiques « Autour de moi »</span><span class="badge b-think">Réflexion</span></div>
-          <div class="task-item"><span>Notifications Web Push (VAPID) iOS/Android</span><span class="badge b-todo">À faire</span></div>
-          <div class="task-item"><span>Migrer <code>data.json</code> vers SQLite + Deltas O(N)</span><span class="badge b-todo">À faire</span></div>
-          <div class="task-item"><span>Durcissement TOTP, Sessions &amp; Rate-limit</span><span class="badge b-todo">À faire</span></div>
-          <div class="task-item"><span>Modularisation &amp; <code>shared/boosts.js</code></span><span class="badge b-todo">À faire</span></div>
+          <div class="card-title">Vague 3 &amp; 4 : Échelle &amp; Express <span class="badge b-done">Terminées ✅</span></div>
+          <div class="task-item"><span class="task-done-text">Notifications Web Push (VAPID) + Mode Poche</span><span class="badge b-done">Fait</span></div>
+          <div class="task-item"><span class="task-done-text">Migrer <code>data.json</code> vers SQLite + Deltas O(N)</span><span class="badge b-done">Fait</span></div>
+          <div class="task-item"><span class="task-done-text">Durcissement TOTP, Sessions &amp; Rate-limit</span><span class="badge b-done">Fait</span></div>
+          <div class="task-item"><span class="task-done-text">WebRTC <em>perfect negotiation</em> &amp; <code>shared/boosts.js</code></span><span class="badge b-done">Fait</span></div>
+          <div class="task-item"><span class="task-done-text">Mode Partie Express (2 taps, Duel 2 joueurs)</span><span class="badge b-done">Fait</span></div>
+          <div class="task-item"><span class="task-done-text">Capture de proximité (&lt; 10 m)</span><span class="badge b-done">Fait</span></div>
+          <div class="task-item"><span>Mode Solo / Défi IA (communauté plus grande)</span><span class="badge b-think">Plus tard</span></div>
+          <div class="task-item"><span>Parties publiques « Autour de moi » (communauté)</span><span class="badge b-think">Plus tard</span></div>
         </div>
       </div>
     </section>

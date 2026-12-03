@@ -13,17 +13,7 @@ export const LIVES = 2;
 // à l'homme n'a pas de sens : il faut au moins un chassé et deux chasseurs.
 export const MIN_PLAYERS = 3;
 
-export const BOOST_CATALOG = {
-  ghost: { kind: 'ghost', category: 'bonus', role: 'hunted', label: 'Brouilleur', desc: 'Annule ton prochain ping GPS.' },
-  decoy: { kind: 'decoy', category: 'bonus', role: 'hunted', label: 'Leurre', desc: 'Pose un faux ping de chassé ici pendant 60 s.' },
-  radar_reverse: { kind: 'radar_reverse', category: 'bonus', role: 'hunted', label: '6e Sens', desc: 'Révèle les chasseurs en direct pendant 15 s.' },
-  zone_shield: { kind: 'zone_shield', category: 'bonus', role: 'hunted', label: 'Passe-muraille', desc: 'Gèle ton chrono hors-zone pendant 45 s.' },
-  quick_scan: { kind: 'quick_scan', category: 'bonus', role: 'hunter', label: 'Scan Rapide', desc: 'Déclenche un ping immédiat sur les chassés.' },
-  compass: { kind: 'compass', category: 'bonus', role: 'hunter', label: 'Piste Chaude', desc: 'Indique distance et cap du chassé le plus proche (20 s).' },
-  spotlight: { kind: 'spotlight', category: 'malus', role: 'any', label: 'Balise Active', desc: 'Révèle ta position GPS en direct pendant 25 s.' },
-  blackout: { kind: 'blackout', category: 'malus', role: 'any', label: 'Blackout Radar', desc: 'Masque la carte et les pings pendant 20 s.' },
-  siren: { kind: 'siren', category: 'malus', role: 'any', label: 'Sirène', desc: 'Fait sonner une alerte sonore sur ton téléphone (10 s).' },
-};
+export { BOOST_CATALOG } from '../shared/boosts.js';
 
 export const DEFAULT_SETTINGS = {
   durationSeconds: 1800,
@@ -48,6 +38,9 @@ export const DEFAULT_SETTINGS = {
   boostDropCount: 4,
   autoRevealStats: false,
   enableComms: false,
+  expressMode: false,
+  minPlayers: MIN_PLAYERS,
+  proximityCaptureMode: 'off', // 'off' | 'confirm' | 'instant'
 };
 
 const LIMITS = {
@@ -64,14 +57,17 @@ const LIMITS = {
   holdSeconds: [0, 3600],
   extractionLeadSeconds: [30, 3600],
   boostDropCount: [0, 20],
+  minPlayers: [2, 10],
 };
 
 // Valide et fusionne des réglages partiels dans les réglages existants.
 export function mergeSettings(current, patch = {}) {
   const out = { ...DEFAULT_SETTINGS, ...(current || {}) };
   for (const [key, [min, max]] of Object.entries(LIMITS)) {
-    if (patch[key] === undefined) continue;
-    const n = Number(patch[key]);
+    const raw = patch[key];
+    if (raw === undefined || raw === null || typeof raw === 'boolean') continue;
+    if (typeof raw === 'string' && raw.trim() === '') continue;
+    const n = Number(raw);
     if (Number.isFinite(n)) out[key] = Math.round(Math.min(max, Math.max(min, n)));
   }
   if (typeof patch.organizerPlays === 'boolean') out.organizerPlays = patch.organizerPlays;
@@ -80,12 +76,27 @@ export function mergeSettings(current, patch = {}) {
   if (typeof patch.boostsEnabled === 'boolean') out.boostsEnabled = patch.boostsEnabled;
   if (typeof patch.autoRevealStats === 'boolean') out.autoRevealStats = patch.autoRevealStats;
   if (typeof patch.enableComms === 'boolean') out.enableComms = patch.enableComms;
+  if (typeof patch.expressMode === 'boolean') out.expressMode = patch.expressMode;
   if (patch.gameMode === 'classic' || patch.gameMode === 'zombie') out.gameMode = patch.gameMode;
   if (patch.rallyMode === 'shared' || patch.rallyMode === 'individual') out.rallyMode = patch.rallyMode;
   else if (patch.rallyMode === 'common') out.rallyMode = 'shared';
   else if (patch.rallyMode === 'separate') out.rallyMode = 'individual';
   if (patch.reunionMode === 'random' || patch.reunionMode === 'manual' || patch.reunionMode === 'gm') {
     out.reunionMode = patch.reunionMode;
+  }
+  if (
+    patch.proximityCaptureMode === 'off' ||
+    patch.proximityCaptureMode === 'confirm' ||
+    patch.proximityCaptureMode === 'instant'
+  ) {
+    out.proximityCaptureMode = patch.proximityCaptureMode;
+  }
+  const [minP, maxP] = LIMITS.minPlayers;
+  const curMin = Number(out.minPlayers);
+  out.minPlayers = Number.isFinite(curMin) ? Math.round(Math.min(maxP, Math.max(minP, curMin))) : MIN_PLAYERS;
+  out.expressMode = Boolean(out.expressMode);
+  if (!['off', 'confirm', 'instant'].includes(out.proximityCaptureMode)) {
+    out.proximityCaptureMode = DEFAULT_SETTINGS.proximityCaptureMode;
   }
   return out;
 }

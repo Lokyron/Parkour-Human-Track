@@ -227,6 +227,12 @@ function AppContent() {
     }
   }
 
+  function handleExpressCreated(gameId, createdUser) {
+    if (createdUser) setUser(createdUser);
+    setAuthMode(null);
+    enterGame(gameId, false);
+  }
+
   async function handleLogout() {
     try {
       await fetch('/api/auth/logout', { method: 'POST' });
@@ -318,7 +324,11 @@ function AppContent() {
         <>
           {banner}
           {updateBanner}
-          <LandingScreen onSelectMode={openAuthMode} onOpenLegal={openLegal} />
+          <LandingScreen
+            onSelectMode={openAuthMode}
+            onOpenLegal={openLegal}
+            onExpressCreated={handleExpressCreated}
+          />
         </>
       );
     }
@@ -422,6 +432,7 @@ function AppContent() {
       {updateBanner}
       <DashboardScreen
         user={user}
+        onUserUpdated={(next) => next && setUser(next)}
         onLogout={handleLogout}
         onJoinGame={enterGame}
         onOpenAccount={() => {

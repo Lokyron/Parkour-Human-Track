@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Settings2, MapPin, CircleDot, Flag, ChevronDown, SlidersHorizontal } from 'lucide-react';
+import { Settings2, MapPin, CircleDot, Flag, ChevronDown, SlidersHorizontal, Zap } from 'lucide-react';
 import { buzz, canVibrate, isEnabled, setEnabled, unlockAudio } from '../feedback.js';
 
 // Champ numérique qui n'envoie la valeur qu'à la validation (sortie du champ ou Entrée).
@@ -124,13 +124,45 @@ function ChoiceGroup({ options, value, onChange, disabled, compact = false }) {
   );
 }
 
+const PROXIMITY_CAPTURE_OPTIONS = [
+  { id: 'off', label: 'Désactivée (QR code uniquement)' },
+  { id: 'confirm', label: 'Confirmation du chassé (1 tap)' },
+  { id: 'instant', label: 'Capture instantanée' },
+];
+
+const PROXIMITY_CAPTURE_HINT = {
+  off: 'Le chasseur doit scanner le QR code du chassé (ou saisir son code) pour capturer.',
+  confirm: 'À moins de 10 m, le chasseur demande la capture et le chassé confirme en 1 tap (QR code toujours utilisable).',
+  instant: 'À moins de 10 m, un tap du chasseur valide immédiatement la capture.',
+};
+
+function ProximityCaptureControl({ title, value, onChange, disabled, compact }) {
+  return (
+    <div className="space-y-2.5 min-w-0">
+      <p className="hud-label text-violet">{title}</p>
+      <ChoiceGroup
+        compact={compact}
+        value={value}
+        disabled={disabled}
+        onChange={onChange}
+        options={PROXIMITY_CAPTURE_OPTIONS}
+      />
+      <p className="text-[10px] text-muted break-words">
+        {PROXIMITY_CAPTURE_HINT[value] || PROXIMITY_CAPTURE_HINT.off}
+      </p>
+    </div>
+  );
+}
+
 export default function SettingsPanel({ game, editable, compact = false, onUpdate, onSetZone, pickMode, setPickMode }) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const s = game.settings || {};
   const zone = game.zone;
+  const isExpress = Boolean(s.expressMode);
   const gameMode = s.gameMode || 'classic';
   const rallyMode = s.rallyMode || 'shared';
   const reunionMode = s.reunionMode || 'random';
+  const proximityCapture = PROXIMITY_CAPTURE_HINT[s.proximityCapture] ? s.proximityCapture : 'off';
   // Un nombre de chassés supérieur au nombre de joueurs rend la partie impossible à lancer.
   // Le dire ici, au moment du réglage, plutôt que de laisser l'organisateur buter dessus.
   const connectedCount = (game.players || []).filter((p) => p.connected).length;
@@ -152,6 +184,15 @@ export default function SettingsPanel({ game, editable, compact = false, onUpdat
           {editable ? 'Modifiables jusqu’au lancement' : 'Définis par l’organisateur'}
         </span>
       </div>
+
+      {isExpress && (
+        <div className="rounded-xl border border-cyan/45 bg-cyan/10 px-3 py-2.5 text-xs text-ink flex items-start gap-2 min-w-0">
+          <Zap className="w-4 h-4 text-cyan shrink-0 mt-0.5" />
+          <p className="text-[11px] sm:text-xs text-ink break-words leading-snug">
+            <strong className="text-cyan">Mode Express</strong> : Duel dès 2 joueurs, ralliement 0 s, stats immédiates
+          </p>
+        </div>
+      )}
 
       {/* 1. Mode de jeu */}
       <div className="space-y-2.5 min-w-0">
@@ -226,6 +267,16 @@ export default function SettingsPanel({ game, editable, compact = false, onUpdat
         </div>
       </div>
 
+      {isExpress && (
+        <ProximityCaptureControl
+          title="4. Capture de proximité (< 10 m)"
+          value={proximityCapture}
+          onChange={(mode) => set({ proximityCapture: mode })}
+          disabled={ro}
+          compact={compact}
+        />
+      )}
+
       {/* Accordéon Paramètres avancés (Expert) — replié par défaut */}
       <div className="card-sub overflow-hidden min-w-0">
         <button
@@ -245,7 +296,7 @@ export default function SettingsPanel({ game, editable, compact = false, onUpdat
                 )}
               </div>
               <p className="text-[11px] text-muted truncate">
-                Paliers, frôlements, ralliement, stats auto, radio WebRTC, boosts…
+                Proximité (&lt; 10 m), paliers, ralliement, stats auto, radio WebRTC, boosts…
               </p>
             </div>
           </div>
@@ -256,6 +307,16 @@ export default function SettingsPanel({ game, editable, compact = false, onUpdat
 
         {advancedOpen && (
           <div id="pht-expert-settings" className="px-3.5 pb-4 pt-3 border-t border-violet/20 space-y-5 animate-slide-down">
+            {!isExpress && (
+              <ProximityCaptureControl
+                title="Capture de proximité (< 10 m)"
+                value={proximityCapture}
+                onChange={(mode) => set({ proximityCapture: mode })}
+                disabled={ro}
+                compact={compact}
+              />
+            )}
+
             <Group compact={compact} title="Joueurs et rythme">
               <NumberField
                 compact={compact}

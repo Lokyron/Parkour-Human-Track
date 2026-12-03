@@ -4,7 +4,7 @@ const DEFAULT_RTC_CONFIG = {
   iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
 };
 
-// Cache module pour ne récupérer la configuration ICE (STUN + TURN) qu'une seule fois.
+// Cache module pour ne récupérer la configuration ICE (STUN + TURN) qu'une seule fois en cas de succès.
 let cachedRtcConfig = null;
 let rtcConfigPromise = null;
 
@@ -14,13 +14,11 @@ async function getRtcConfig() {
     rtcConfigPromise = (async () => {
       try {
         if (typeof fetch !== 'function') {
-          cachedRtcConfig = DEFAULT_RTC_CONFIG;
-          return cachedRtcConfig;
+          return DEFAULT_RTC_CONFIG;
         }
         const res = await fetch('/api/rtc-config');
         if (!res.ok) {
-          cachedRtcConfig = DEFAULT_RTC_CONFIG;
-          return cachedRtcConfig;
+          return DEFAULT_RTC_CONFIG;
         }
         const data = await res.json();
         const iceServers =
@@ -30,8 +28,9 @@ async function getRtcConfig() {
         cachedRtcConfig = { iceServers };
         return cachedRtcConfig;
       } catch {
-        cachedRtcConfig = DEFAULT_RTC_CONFIG;
-        return cachedRtcConfig;
+        return DEFAULT_RTC_CONFIG;
+      } finally {
+        rtcConfigPromise = null;
       }
     })();
   }
@@ -104,11 +103,13 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
   const peersRef = useRef([]);
   const socketRef = useRef(socket);
   const gameIdRef = useRef(gameId);
+  const userIdRef = useRef(userId);
   const gmUserIdRef = useRef(gmUserId);
   const isGmRef = useRef(isGm);
 
   socketRef.current = socket;
   gameIdRef.current = gameId;
+  userIdRef.current = userId;
   gmUserIdRef.current = gmUserId;
   isGmRef.current = isGm;
 
@@ -292,9 +293,10 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
         if (alreadyCreated) return alreadyCreated;
 
         const pc = new RTCPeerConnection(rtcConfig);
-        pc._initiator = Boolean(initiator);
         pc._hasConnected = false;
-        pc._allowRestartOffer = false;
+        pc._makingOffer = false;
+        pc._ignoreOffer = false;
+        pc._isSettingRemoteAnswerPending = false;
         pc._lastIceRestartAt = 0;
 
         let hasLocalAudio = false;
@@ -327,8 +329,18 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
         };
 
         pc.ontrack = (e) => {
-          const stream = e.streams?.[0] || new MediaStream([e.track]);
-          setRemoteStreams((prev) => ({ ...prev, [targetId]: stream }));
+          setRemoteStreams((prev) => {
+            const incoming = e.streams?.[0];
+            if (incoming) return { ...prev, [targetId]: incoming };
+            const existing = prev[targetId];
+            if (existing) {
+              if (!existing.getTracks().some((t) => t.id === e.track.id)) {
+                existing.addTrack(e.track);
+              }
+              return { ...prev };
+            }
+            return { ...prev, [targetId]: new MediaStream([e.track]) };
+          });
         };
 
         pc.oniceconnectionstatechange = () => {
@@ -339,7 +351,6 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
             const now = Date.now();
             if (now - pc._lastIceRestartAt > 2000 && typeof pc.restartIce === 'function') {
               pc._lastIceRestartAt = now;
-              if (!pc._initiator) pc._allowRestartOffer = true;
               try {
                 pc.restartIce();
               } catch {
@@ -352,19 +363,20 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
 
         pc.onnegotiationneeded = async () => {
           const sock = socketRef.current;
-          if (!sock || (!pc._initiator && !pc._allowRestartOffer)) return;
+          if (!sock || sock.connected === false) return;
           if (pc.signalingState !== 'stable' || pc._makingOffer) return;
           try {
             pc._makingOffer = true;
-            pc._allowRestartOffer = false;
             const offer = await pc.createOffer();
             if (pc.signalingState !== 'stable') return;
             await pc.setLocalDescription(offer);
-            sock.emit('rtc:offer', {
-              gameId: gameIdRef.current,
-              targetUserId: targetId,
-              sdp: pc.localDescription,
-            });
+            if (pc.localDescription) {
+              sock.emit('rtc:offer', {
+                gameId: gameIdRef.current,
+                targetUserId: targetId,
+                sdp: pc.localDescription,
+              });
+            }
           } catch {
             // ignore
           } finally {
@@ -397,7 +409,7 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
       const genAtStart = sessionGenRef.current;
       const pc = await getOrCreatePc(gmId, true);
       if (!pc || sessionGenRef.current !== genAtStart || !joinedRef.current) return;
-      if (pc.signalingState === 'stable' && !pc.localDescription && !pc._makingOffer) {
+      if (pc.signalingState === 'stable' && !pc.localDescription && !pc.remoteDescription && !pc._makingOffer) {
         pc._makingOffer = true;
         try {
           const offerOptions =
@@ -431,8 +443,11 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
     function onConnect() {
       socketDisconnectedRef.current = false;
       if (!joinedRef.current) return;
-      // Le serveur a retiré nos anciennes connexions à la coupure : on repart sur des PCs propres.
-      for (const peerId of [...pcsRef.current.keys()]) {
+      // Conserve les RTCPeerConnection P2P déjà établies lors d'une reconnexion Socket.IO.
+      for (const [peerId, pc] of [...pcsRef.current.entries()]) {
+        if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+          continue;
+        }
         cleanupPeer(peerId);
       }
       socket.emit('rtc:join', { gameId: gameIdRef.current });
@@ -478,10 +493,19 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
       try {
         const pc = await getOrCreatePc(fromUserId, false);
         if (!pc) return;
-        const offerCollision = Boolean(pc._makingOffer || pc.signalingState !== 'stable');
-        const polite = !pc._initiator;
-        if (offerCollision && !polite) return;
-        if (offerCollision && polite) {
+        const polite = String(userIdRef.current ?? '') < String(fromUserId ?? '');
+        const readyForOffer =
+          !pc._makingOffer &&
+          (pc.signalingState === 'stable' || pc._isSettingRemoteAnswerPending);
+        const offerCollision = sdp.type === 'offer' && !readyForOffer;
+
+        pc._ignoreOffer = !polite && offerCollision;
+        if (pc._ignoreOffer) {
+          pendingCandidatesRef.current.delete(fromUserId);
+          return;
+        }
+
+        if (offerCollision && polite && pc.signalingState !== 'stable') {
           await pc.setLocalDescription({ type: 'rollback' });
         }
         await pc.setRemoteDescription(new RTCSessionDescription(sdp));
@@ -502,16 +526,21 @@ export function useRtcStar({ socket, gameId, userId, gmUserId, isGm }) {
       const pc = pcsRef.current.get(fromUserId);
       if (!pc || !sdp) return;
       try {
+        pc._ignoreOffer = false;
+        pc._isSettingRemoteAnswerPending = true;
         await pc.setRemoteDescription(new RTCSessionDescription(sdp));
         await flushPendingCandidates(fromUserId, pc);
       } catch {
         // ignore
+      } finally {
+        pc._isSettingRemoteAnswerPending = false;
       }
     }
 
     async function onIce({ fromUserId, candidate }) {
       if (!fromUserId || !candidate) return;
       const pc = pcsRef.current.get(fromUserId);
+      if (pc?._ignoreOffer) return;
       // Si l'offre distante n'est pas encore posée, on met le candidat en file pour ce pair.
       if (!pc || !pc.remoteDescription) {
         const queue = pendingCandidatesRef.current.get(fromUserId) || [];

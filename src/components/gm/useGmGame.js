@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
+import { BOOST_CATALOG, BOOST_GROUPS, BOOST_ITEMS } from '../../../shared/boosts.js';
 import { buzz, unlockAudio } from '../../feedback.js';
+import { mergeGamePositions } from '../../positions.js';
 import { normalizeTraces, traceColor } from '../EndStats.jsx';
 
 export function formatCountdown(ms) {
@@ -206,38 +208,10 @@ export function winnerLabelOf(game) {
   return 'Partie terminée';
 }
 
-// Catalogue des boosts & malus posables manuellement par le Game Master en cours de partie.
-export const BOOST_ITEMS = [
-  { kind: 'ghost', label: 'Fantôme', emoji: '👻', category: 'bonus', hint: 'Invisible aux prochains pings' },
-  { kind: 'decoy', label: 'Leurre', emoji: '🎭', category: 'bonus', hint: 'Pose une fausse position' },
-  { kind: 'radar_reverse', label: 'Radar inversé', emoji: '📡', category: 'bonus', hint: 'Révèle les adversaires' },
-  { kind: 'zone_shield', label: 'Bouclier zone', emoji: '🛡️', category: 'bonus', hint: 'Protège hors zone' },
-  { kind: 'quick_scan', label: 'Scan rapide', emoji: '🔍', category: 'bonus', hint: 'Scan immédiat' },
-  { kind: 'compass', label: 'Boussole', emoji: '🧭', category: 'bonus', hint: 'Indique la direction cible' },
-  { kind: 'spotlight', label: 'Projecteur', emoji: '🔦', category: 'malus', hint: 'Expose la position en direct' },
-  { kind: 'blackout', label: 'Blackout', emoji: '🌑', category: 'malus', hint: 'Brouille la carte' },
-  { kind: 'siren', label: 'Sirène', emoji: '🚨', category: 'malus', hint: 'Déclenche une alerte sonore' },
-];
-
-export const BOOST_GROUPS = [
-  {
-    category: 'bonus',
-    label: 'Bonus',
-    headingClass: 'text-emerald-300',
-    activeClass: 'btn-primary',
-    idleClass: 'btn-ghost',
-  },
-  {
-    category: 'malus',
-    label: 'Malus',
-    headingClass: 'text-rose-300',
-    activeClass: 'btn-danger',
-    idleClass: 'btn-ghost border-danger/30 hover:border-danger/60',
-  },
-];
+export { BOOST_GROUPS, BOOST_ITEMS };
 
 export function getBoostItem(kind) {
-  return BOOST_ITEMS.find((b) => b.kind === kind) || null;
+  return BOOST_CATALOG[kind] || null;
 }
 
 export function useGmGame({ gameId, user, onLeave }) {
@@ -342,6 +316,9 @@ export function useGmGame({ gameId, user, onLeave }) {
         }
         return changed ? next : prev;
       });
+    });
+    s.on('game:positions', (payload) => {
+      setGame((prev) => mergeGamePositions(prev, payload));
     });
     s.on('game:error', ({ message }) => setError(message || 'Erreur serveur.'));
     s.on('connect_error', () => {

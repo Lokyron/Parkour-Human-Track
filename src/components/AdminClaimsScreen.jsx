@@ -160,8 +160,14 @@ export default function AdminClaimsScreen({ user, onUserUpdated, onBack, onLogou
   async function handleStartTotp() {
     setError('');
     setAdminNotice('');
+    const password = window.prompt('Mot de passe administrateur actuel requis pour configurer la 2FA :');
+    if (!password) return;
     try {
-      const res = await fetch('/api/admin/totp/setup', { method: 'POST' });
+      const res = await fetch('/api/admin/totp/setup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password }),
+      });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Configuration impossible.');
       setTotpSetup(data);
