@@ -12,6 +12,7 @@ COPY --chown=node:node package*.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=builder /app/dist ./dist
 COPY --chown=node:node server/ ./server/
+COPY --chown=node:node shared/ ./shared/
 COPY --chown=node:node seed/ ./seed/
 ARG APP_VERSION=dev
 ENV APP_VERSION=${APP_VERSION}
