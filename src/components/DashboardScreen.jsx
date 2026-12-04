@@ -517,7 +517,8 @@ export default function DashboardScreen({
   }
 
   return (
-    <div className="min-h-screen max-w-2xl lg:max-w-[1440px] mx-auto px-4 lg:px-6 py-6 pb-24 md:pb-8 space-y-6 lg:space-y-4 animate-screen-in">
+    <>
+      <div className="min-h-screen max-w-2xl lg:max-w-[1440px] mx-auto px-4 lg:px-6 py-6 pb-24 md:pb-8 space-y-6 lg:space-y-4 animate-screen-in">
       <header className="panel flex items-center justify-between gap-3 px-4 lg:px-5 py-3">
         <div className="flex items-center gap-3">
           <AvatarBadge
@@ -1183,6 +1184,8 @@ export default function DashboardScreen({
         </aside>
       </main>
 
+      </div>
+
       <MobileBottomNav
         activeTab={mobileTab}
         isOrganizer={isOrganizer}
@@ -1192,6 +1195,6 @@ export default function DashboardScreen({
           else setMobileTab(tab);
         }}
       />
-    </div>
+    </>
   );
 }

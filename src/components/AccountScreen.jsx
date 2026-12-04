@@ -241,7 +241,8 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onUserUp
   }
 
   return (
-    <div className="min-h-screen px-4 py-6 pb-24 md:pb-8 max-w-2xl mx-auto space-y-5 animate-screen-in">
+    <>
+      <div className="min-h-screen px-4 py-6 pb-24 md:pb-8 max-w-2xl mx-auto space-y-5 animate-screen-in">
       <button
         type="button"
         onClick={onBack}
@@ -734,6 +735,8 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onUserUp
         </section>
       )}
 
+      </div>
+
       <MobileBottomNav
         activeTab="account"
         isOrganizer={!user.guest && user.platformRole === 'organizer'}
@@ -742,6 +745,6 @@ export default function AccountScreen({ user, onBack, onAccountDeleted, onUserUp
           if (tab !== 'account') onBack?.(tab);
         }}
       />
-    </div>
+    </>
   );
 }
